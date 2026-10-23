@@ -13,7 +13,8 @@
   let treeGeneration = 0;
   let editor = null;
   let bridgeSequence = 0;
-  let serverDirty = false, serverBusy = false;
+  let serverDirty = false, serverBusy = false, serverOperation = '';
+  const expandedPaths = new Set();
   const pendingQueries = new Map();
 
   addEventListener('message', (event) => {
@@ -23,6 +24,8 @@
     if (['fluigctl:diagram-pending', 'fluigctl:diagram-state'].includes(data.type) && typeof data.pending === 'boolean') {
       editor.pending = data.pending;
       $('mode').textContent = data.pending ? 'Diagrama · campos não salvos' : 'Diagrama editável';
+      $('mode').dataset.tone = data.pending ? 'warning' : 'info';
+      $('project-tab-state').textContent = data.pending ? ' · rascunho' : '';
       const query = pendingQueries.get(data.request);
       if (data.type === 'fluigctl:diagram-state' && typeof data.saving === 'boolean' && query?.editor === editor) query.complete({ pending: data.pending, saving: data.saving });
     }
@@ -54,7 +57,7 @@
   }
 
   addEventListener('beforeunload', (event) => {
-    if (editor?.pending || serverDirty || serverBusy) { event.preventDefault(); event.returnValue = ''; }
+    if (editor?.pending || serverDirty || serverOperation === 'saving') { event.preventDefault(); event.returnValue = ''; }
   });
 
   function closeSession(session, keepalive = false) {
@@ -66,8 +69,10 @@
     editor = null;
     $('diagram-frame').removeAttribute('src');
     $('diagram-viewer').hidden = true;
-    $('code').hidden = false;
+    $('code').hidden = true;
     $('mode').textContent = 'Código somente leitura';
+    $('mode').dataset.tone = 'info';
+    $('project-tab-state').textContent = '';
     if (old) void closeSession(old.session, keepalive).catch(() => {});
   }
 
@@ -77,6 +82,7 @@
     editor = { ...session, pending: false };
     $('code').hidden = true;
     $('diagram-viewer').hidden = false;
+    $('file-state').hidden = true;
     $('mode').textContent = 'Diagrama editável';
     // The original editor lives on a separate origin and cannot read our token.
     $('diagram-frame').src = url.href;
@@ -84,11 +90,11 @@
 
   function notice(message, error = false) {
     status.textContent = message;
-    status.classList.toggle('error', error);
+    status.dataset.tone = error ? 'error' : 'info';
   }
 
   async function api(path, options = {}) {
-    let response;
+    let response, result;
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
@@ -96,9 +102,18 @@
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
-    } catch { throw new Error('Sem conexão com o fluigctl. Confira o terminal e tente atualizar.'); }
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Não foi possível ler o projeto.');
+      // Headers alone are not an acknowledgement: the body may be interrupted too.
+      result = await response.json();
+    } catch {
+      const error = new Error('Sem conexão com o fluigctl. Confira o terminal e tente atualizar.');
+      error.network = true;
+      throw error;
+    }
+    if (!response.ok) {
+      const error = new Error(result.error || 'Não foi possível concluir a operação.');
+      error.status = response.status;
+      throw error;
+    }
     return result;
   }
 
@@ -109,14 +124,28 @@
     list.appendChild(item);
   }
 
+  function showFileState(kind, title, description) {
+    $('file-state').hidden = false;
+    $('file-state').dataset.kind = kind;
+    $('file-state-icon').textContent = kind === 'error' ? '!' : kind === 'loading' ? '◌' : '◇';
+    $('file-state-title').textContent = title;
+    $('file-state-description').textContent = description;
+    $('file-state-guide').hidden = true;
+    $('code').hidden = true;
+  }
+
   async function openFile(path) {
     const request = ++fileRequest;
     if (!(await canLeaveEditor(request)) || request !== fileRequest) return;
     selected = path;
     clearEditor();
     $('content').textContent = '';
-    $('file-name').textContent = path;
-    $('file-info').textContent = 'Lendo arquivo…';
+    $('file-name').textContent = path.split('/').at(-1);
+    $('file-path').textContent = path;
+    $('file-path').hidden = false;
+    $('file-info').textContent = 'Buscando a versão atual no disco.';
+    showFileState('loading', 'Abrindo arquivo…', 'O conteúdo é lido diretamente do projeto local.');
+    document.querySelector('.viewer').setAttribute('aria-busy', 'true');
     $('reload-file').disabled = true;
     for (const button of $('files').querySelectorAll('[data-file]')) {
       button.setAttribute('aria-current', button.dataset.file === path ? 'true' : 'false');
@@ -143,14 +172,22 @@
       };
       $('file-info').textContent = `${file.size} bytes · ${file.kind === 'text' ? 'UTF-8 · somente leitura' : messages[file.kind]}`;
       // Even authored HTML/SVG/JavaScript is text, never inserted as markup.
-      if (file.kind === 'text') $('content').textContent = file.content;
+      if (file.kind === 'text') {
+        $('content').textContent = file.content;
+        $('code').hidden = false;
+        $('file-state').hidden = true;
+      } else showFileState('unsupported', 'Prévia indisponível', messages[file.kind] || 'Este formato não tem visualização de texto.');
       notice('Arquivo consultado. Use “Reler arquivo” para buscar alterações no disco.');
     } catch (error) {
       if (request !== fileRequest) return;
-      $('file-info').textContent = error.message;
+      $('file-info').textContent = 'O arquivo não foi carregado.';
+      showFileState('error', 'Não foi possível abrir o arquivo', error.message);
       notice(error.message, true);
     } finally {
-      if (request === fileRequest) $('reload-file').disabled = false;
+      if (request === fileRequest) {
+        $('reload-file').disabled = false;
+        document.querySelector('.viewer').setAttribute('aria-busy', 'false');
+      }
     }
   }
 
@@ -164,34 +201,52 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'file-button';
-      button.textContent = `${entry.kind === 'directory' ? '▸' : '·'} ${entry.name}`;
+      const icon = document.createElement('span'), label = document.createElement('span');
+      icon.className = 'file-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = entry.kind === 'directory' ? '' : entry.name.toLowerCase().endsWith('.process') ? '◇' : '·';
+      label.className = 'file-label';
+      label.textContent = entry.name;
+      button.append(icon, label);
+      button.title = entry.path;
       item.appendChild(button);
       list.appendChild(item);
       if (entry.kind === 'file') {
         button.dataset.file = entry.path;
+        button.dataset.diagram = String(entry.name.toLowerCase().endsWith('.process'));
         button.setAttribute('aria-current', selected === entry.path ? 'true' : 'false');
         button.addEventListener('click', () => void openFile(entry.path));
       } else {
-        let children;
-        button.setAttribute('aria-expanded', 'false');
-        button.addEventListener('click', async () => {
-          if (children) {
-            children.hidden = !children.hidden;
-            button.setAttribute('aria-expanded', String(!children.hidden));
-            button.textContent = `${children.hidden ? '▸' : '▾'} ${entry.name}`;
-            return;
+        let children, loaded = false;
+        const expanded = (open) => {
+          button.setAttribute('aria-expanded', String(open));
+          if (open) expandedPaths.add(entry.path); else expandedPaths.delete(entry.path);
+          if (children) children.hidden = !open;
+        };
+        const openDirectory = async () => {
+          if (!children) {
+            children = document.createElement('ul');
+            children.setAttribute('aria-label', entry.path);
+            item.appendChild(children);
           }
-          children = document.createElement('ul');
-          children.setAttribute('aria-label', entry.path);
-          item.appendChild(children);
+          expanded(true);
+          if (loaded) return;
           button.disabled = true;
-          button.setAttribute('aria-expanded', 'true');
-          button.textContent = `▾ ${entry.name}`;
+          children.setAttribute('aria-busy', 'true');
+          children.replaceChildren();
           note(children, 'Carregando…');
-          try { await loadDirectory(entry.path, children, generation); }
-          catch (error) { children.replaceChildren(); note(children, error.message); }
-          finally { button.disabled = false; }
+          try { await loadDirectory(entry.path, children, generation); loaded = true; }
+          catch (error) {
+            children.replaceChildren();
+            note(children, `${error.message} Clique na pasta para tentar novamente.`);
+          } finally { button.disabled = false; children.setAttribute('aria-busy', 'false'); }
+        };
+        button.setAttribute('aria-expanded', 'false');
+        button.addEventListener('click', () => {
+          if (loaded && !children.hidden) expanded(false);
+          else void openDirectory();
         });
+        if (expandedPaths.has(entry.path)) await openDirectory();
       }
     }
     if (result.truncated) note(list, 'Listagem limitada. Há mais itens nesta pasta do que o limite da interface permite exibir.');
@@ -200,6 +255,7 @@
   async function refresh() {
     const generation = ++treeGeneration;
     $('refresh').disabled = true;
+    $('files').setAttribute('aria-busy', 'true');
     $('files').replaceChildren();
     note($('files'), 'Carregando…');
     notice('Atualizando arquivos…');
@@ -211,7 +267,9 @@
       $('files').replaceChildren();
       note($('files'), error.message);
       notice(error.message, true);
-    } finally { if (generation === treeGeneration) $('refresh').disabled = false; }
+    } finally {
+      if (generation === treeGeneration) { $('refresh').disabled = false; $('files').setAttribute('aria-busy', 'false'); }
+    }
   }
 
   $('diagram-fullscreen').addEventListener('click', () => {
@@ -233,16 +291,56 @@
       await refresh();
     } catch (error) { notice(error.message, true); }
   }
-  let serverCatalog = null, serverMode = 'create';
-  const serverNotice = (message) => { $('servers-status').textContent = message; };
+  let serverCatalog = null, serverMode = 'create', serverBaseline = '', editingServer = null;
+  function serverNotice(message, tone = 'info') {
+    $('servers-status').textContent = message;
+    $('servers-status').dataset.tone = tone;
+  }
+  function serverValues() {
+    return {
+      name: $('server-name').value, host: $('server-host').value, port: $('server-port').value,
+      username: $('server-username').value, passwordEnv: $('server-password-env').value,
+      ssl: $('server-ssl').checked, prod: $('server-prod').checked,
+    };
+  }
+  function updateServerDraft() {
+    serverDirty = !$('server-form').hidden && (JSON.stringify(serverValues()) !== serverBaseline || $('server-password').value.length > 0);
+    $('server-draft').hidden = !serverDirty;
+    $('server-tab-state').textContent = serverBusy ? ' · em andamento' : serverDirty ? ' · rascunho' : '';
+    const name = $('server-name').value;
+    $('server-password-env').placeholder = name ? `FLUIG_${name.toUpperCase().replace(/-/g, '_')}_PASSWORD` : 'Padrão do nome do servidor';
+  }
+  function serverActivity(operation = '') {
+    serverOperation = operation;
+    serverBusy = !!operation;
+    $('server-fields').disabled = serverBusy;
+    $('server-new').disabled = serverBusy || !serverCatalog;
+    $('servers-refresh').disabled = serverBusy;
+    $('servers-recovery').disabled = serverBusy;
+    $('server-save').textContent = operation === 'saving' ? 'Validando e salvando…' : 'Validar e salvar';
+    $('server-test').textContent = operation === 'testing' ? 'Testando…' : 'Testar conexão';
+    $('server-form').setAttribute('aria-busy', String(serverBusy));
+    $('servers-list').setAttribute('aria-busy', String(operation === 'loading'));
+    for (const button of $('servers-list').querySelectorAll('button')) button.disabled = serverBusy;
+    updateServerDraft();
+  }
   const discardServer = () => !serverDirty || confirm('Descartar os campos não salvos do cadastro de servidor?');
+  function hideServerForm() {
+    $('server-form').reset();
+    $('server-form').hidden = true;
+    $('server-empty').hidden = false;
+    editingServer = null;
+    updateServerDraft();
+    for (const button of $('servers-list').querySelectorAll('button')) button.setAttribute('aria-pressed', 'false');
+  }
   function editServer(server) {
     if (serverBusy || !discardServer()) return;
     $('server-form').reset();
     serverMode = server ? 'edit' : 'create';
+    editingServer = server?.name ?? null;
     for (const field of ['name', 'host', 'port', 'username', 'passwordEnv']) {
       const id = field === 'passwordEnv' ? 'password-env' : field;
-      $( `server-${id}` ).value = server?.[field] ?? (field === 'port' ? 443 : '');
+      $(`server-${id}`).value = server?.[field] ?? (field === 'port' ? 443 : '');
     }
     $('server-name').readOnly = !!server;
     $('server-ssl').checked = server?.ssl ?? true;
@@ -251,78 +349,143 @@
     $('server-heading').textContent = server ? `Editar ${server.name}` : 'Novo servidor';
     $('server-identity').textContent = server ? `Empresa ${server.companyId} · usuário ${server.userCode}. Identidade será conferida novamente.` : 'Empresa e código de usuário serão descobertos no login.';
     $('server-form').hidden = false;
-    serverDirty = false;
-    $('server-host').focus();
+    $('server-empty').hidden = true;
+    $('servers-recovery').hidden = true;
+    serverBaseline = JSON.stringify(serverValues());
+    updateServerDraft();
+    for (const button of $('servers-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.server === editingServer));
+    serverNotice(server ? 'Edite os campos e valide antes de salvar. Senha vazia conserva a credencial atual.' : 'Preencha o endereço e o login. A conexão só será consultada após sua confirmação.');
+    (server ? $('server-host') : $('server-name')).focus();
   }
   function renderServers() {
     $('servers-list').replaceChildren();
+    $('server-count').textContent = String(serverCatalog.servers.length);
     for (const server of serverCatalog.servers) {
       const item = document.createElement('li'), button = document.createElement('button');
       button.type = 'button';
-      button.textContent = `${server.name} · ${server.url} · ${server.username}${server.prod ? ' · PRODUÇÃO' : ''}`;
+      button.className = 'server-card';
+      button.dataset.server = server.name;
+      button.setAttribute('aria-pressed', String(server.name === editingServer));
+      const heading = document.createElement('span'), name = document.createElement('strong');
+      heading.className = 'server-card-heading';
+      name.textContent = server.name;
+      heading.appendChild(name);
+      if (server.prod) {
+        const badge = document.createElement('span');
+        badge.className = 'production-badge';
+        badge.textContent = 'PRODUÇÃO';
+        heading.appendChild(badge);
+      }
+      const address = document.createElement('span'), user = document.createElement('span');
+      address.className = 'server-address';
+      address.textContent = server.url;
+      user.className = 'server-user';
+      user.textContent = `Login: ${server.username}`;
+      button.append(heading, address, user);
       button.addEventListener('click', () => editServer(server));
       item.appendChild(button);
       $('servers-list').appendChild(item);
     }
-    if (!serverCatalog.servers.length) note($('servers-list'), 'Nenhum servidor cadastrado.');
+    if (!serverCatalog.servers.length) note($('servers-list'), 'Nenhuma conexão ainda. Use Novo servidor para começar.');
   }
   async function loadServers() {
     if (serverBusy || !discardServer()) return;
-    serverBusy = true;
-    $('server-fields').disabled = true;
-    serverNotice('Carregando cadastro…');
+    serverActivity('loading');
+    $('servers-recovery').hidden = true;
+    serverNotice('Carregando cadastro…', 'busy');
     try {
-      const result = await api('/api/servers');
-      serverCatalog = result;
+      serverCatalog = await api('/api/servers');
+      hideServerForm();
       renderServers();
-      $('server-password').value = '';
-      $('server-form').hidden = true;
-      serverDirty = false;
+      $('server-empty-title').textContent = serverCatalog.servers.length ? 'Selecione uma conexão' : 'Seu primeiro servidor';
+      $('server-empty-description').textContent = serverCatalog.servers.length ? 'Revise endereços e credenciais sem sair do seu projeto. Trocar de área preserva seus rascunhos.' : 'Use Novo servidor para cadastrar uma conexão. Nenhum login é feito ao abrir esta lista.';
       serverNotice('Cadastro carregado. Selecione um servidor ou crie um novo.');
-    } catch (error) { serverNotice(error.message); }
-    finally { serverBusy = false; $('server-fields').disabled = false; }
+    } catch (error) {
+      serverNotice(error.message, 'error');
+      $('servers-recovery').hidden = false;
+    } finally { serverActivity(); }
   }
   async function submitServer(save) {
     if (serverBusy || !serverCatalog || !$('server-form').reportValidity()) return;
-    if (!confirm(save ? 'Validar credenciais no destino e salvar o cadastro global? Nenhum artefato será publicado.' : 'Fazer login e consultar sessão/usuário no destino, sem salvar o cadastro?')) return;
+    const target = `${$('server-ssl').checked ? 'https' : 'http'}://${$('server-host').value}:${$('server-port').value}`;
+    const action = save ? 'Validar credenciais e salvar o cadastro global?' : 'Testar conexão sem salvar o cadastro?';
+    if (!confirm(`${action}\n\nServidor: ${$('server-name').value}\nDestino: ${target}\nLogin: ${$('server-username').value}${$('server-prod').checked ? '\nAmbiente: PRODUÇÃO' : ''}\n\nSerá feito login e consulta de sessão/usuário. Nenhum artefato será publicado.`)) return;
+    const values = serverValues();
     const body = {
       revision: serverCatalog.revision, mode: serverMode,
-      name: $('server-name').value, host: $('server-host').value,
-      port: Number($('server-port').value), ssl: $('server-ssl').checked,
-      username: $('server-username').value,
-      ...($('server-password-env').value ? { passwordEnv: $('server-password-env').value } : {}),
-      prod: $('server-prod').checked,
+      name: values.name, host: values.host, port: Number(values.port), ssl: values.ssl,
+      username: values.username, prod: values.prod,
+      ...(values.passwordEnv ? { passwordEnv: values.passwordEnv } : {}),
       ...($('server-password').value ? { password: $('server-password').value } : {}),
     };
+    const hadPassword = !!body.password;
     $('server-password').value = '';
-    serverBusy = true;
-    $('server-fields').disabled = true;
-    serverNotice(save ? 'Validando e salvando… aguarde.' : 'Testando conexão… aguarde.');
+    $('servers-recovery').hidden = true;
+    serverActivity(save ? 'saving' : 'testing');
+    serverNotice(save ? 'Validando credenciais antes de salvar. Aguarde…' : 'Verificando login, sessão e identidade. Aguarde…', 'busy');
     try {
       const result = await api(`/api/servers/${save ? 'save' : 'test'}`, { method: 'POST', body, timeout: 20000 });
       $('server-identity').textContent = `Empresa ${result.companyId} · usuário ${result.userCode}${result.prod ? ' · PRODUÇÃO' : ''}`;
       if (save) {
-        serverDirty = false;
-        // A refresh failure must not turn an acknowledged save into an automatic retry.
-        $('server-form').hidden = true;
+        // Only refresh metadata after an acknowledged save. Never retry the write.
+        hideServerForm();
         serverCatalog = null;
         $('servers-list').replaceChildren();
-        note($('servers-list'), 'Cadastro salvo. Atualize o cadastro para continuar.');
-        serverNotice('Cadastro salvo. Use Atualizar cadastro para continuar.');
-      } else serverNotice('Conexão e identidade confirmadas. Nada foi salvo. Para salvar, valide novamente; redigite a senha se ela foi fornecida.');
+        $('server-count').textContent = '—';
+        $('server-empty-title').textContent = 'Cadastro salvo';
+        $('server-empty-description').textContent = 'Credenciais validadas e cadastro atualizado. Nenhum artefato foi publicado.';
+        try {
+          serverCatalog = await api('/api/servers');
+          renderServers();
+          serverNotice(`Cadastro de ${values.name} salvo. Você já pode selecionar outra conexão.`, 'success');
+        } catch {
+          serverNotice('Cadastro salvo, mas não foi possível atualizar a lista. Recarregue o cadastro; não repita a gravação.', 'success');
+          $('servers-recovery').hidden = false;
+        }
+      } else serverNotice(`Conexão confirmada · empresa ${result.companyId} · usuário ${result.userCode}. Nada foi salvo.${hadPassword ? ' Redigite a senha fornecida se quiser salvar.' : ' Salvar fará uma nova validação.'}`, 'success');
     } catch (error) {
-      serverNotice(`${error.message} Campos não secretos preservados. Se perdeu a conexão durante uma gravação, confira Atualizar cadastro antes de repetir.`);
+      const recovery = error.network && save ? ' O resultado da gravação pode ser incerto. Confira o cadastro antes de repetir.' : error.status === 409 ? ' Rascunho preservado. Recarregue o cadastro para revisar a versão atual.' : ' Os campos não secretos foram preservados.';
+      serverNotice(error.message + recovery, 'error');
+      $('servers-recovery').hidden = !(error.network || error.status === 409);
     } finally {
       delete body.password;
-      serverBusy = false;
-      $('server-fields').disabled = false;
+      serverActivity();
     }
   }
-  $('servers-panel').addEventListener('toggle', () => { if ($('servers-panel').open && !serverCatalog && !serverBusy) void loadServers(); });
   $('servers-refresh').addEventListener('click', () => void loadServers());
-  $('server-new').addEventListener('click', () => { if (serverCatalog) editServer(null); else serverNotice('Atualize o cadastro primeiro.'); });
-  $('server-form').addEventListener('input', () => { serverDirty = true; });
+  $('servers-recovery').addEventListener('click', () => void loadServers());
+  $('server-new').addEventListener('click', () => { if (serverCatalog) editServer(null); });
+  $('server-cancel').addEventListener('click', () => {
+    if (serverBusy || !discardServer()) return;
+    hideServerForm();
+    serverNotice('Edição fechada. Nenhuma alteração foi gravada.');
+    $('server-new').focus();
+  });
+  $('server-form').addEventListener('input', updateServerDraft);
+  $('server-form').addEventListener('change', updateServerDraft);
   $('server-form').addEventListener('submit', (event) => { event.preventDefault(); void submitServer(true); });
   $('server-test').addEventListener('click', () => void submitServer(false));
+
+  const areas = ['project', 'servers'];
+  function showArea(area) {
+    for (const name of areas) {
+      const active = name === area;
+      $(`${name}-tab`).setAttribute('aria-selected', String(active));
+      $(`${name}-tab`).tabIndex = active ? 0 : -1;
+      $(`${name}-panel`).hidden = !active;
+    }
+    // Hiding a panel never disposes its editor or discards a form draft.
+    if (area === 'servers' && !serverCatalog && !serverBusy) void loadServers();
+  }
+  for (const area of areas) {
+    $(`${area}-tab`).addEventListener('click', () => showArea(area));
+    $(`${area}-tab`).addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 'project' : event.key === 'End' ? 'servers' : areas[1 - areas.indexOf(area)];
+      showArea(next);
+      $(`${next}-tab`).focus();
+    });
+  }
   void start();
 })();

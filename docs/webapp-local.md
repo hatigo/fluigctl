@@ -21,8 +21,9 @@ O endereço completo contém uma credencial temporária no fragmento (`#…`). N
 
 ## O que a tela oferece
 
+- Áreas **Projeto** e **Servidores**, com navegação por clique ou setas/Home/End nas abas. Trocar de área preserva o diagrama aberto e os campos do cadastro; não equivale a trocar de arquivo nem descartar rascunhos. A aba indica rascunho ou operação em andamento.
 - Uma pasta de projeto por sessão; reinicie o comando para trocar de projeto.
-- Pastas expandidas sob demanda, com nomes relativos ao projeto.
+- Explorador lateral com pastas expandidas sob demanda, nomes relativos e seleção destacada. Atualizar a árvore conserva as pastas expandidas. Cabeçalho mostra nome e caminho do arquivo; estados de abertura, falha e prévia indisponível não ficam disfarçados de código vazio. Em telas menores, o explorador fica acima da prévia.
 - Arquivos `.process` abrem no **mesmo visualizador/editor de `diagram open`**, incorporado à tela: navegação, zoom, ajuste à tela, seleção e propriedades. Não é uma imagem estática nem um editor reimplementado.
 - O botão **Editar**, dentro do painel, habilita as ações existentes: renomear e mover elementos, criar/remover elementos e ligações, ajustar rotas/raias/pools, organizar e editar propriedades suportadas pelo editor. **As alterações são gravadas automaticamente no projeto local.** Use Desfazer/Refazer no painel. Os formulários de propriedades têm confirmação própria; não há um salvamento global separado. Ao trocar/reler um arquivo, o webapp consulta as pendências e pede confirmação antes de descartar campos. Durante uma gravação, pede que você aguarde. O editor preserva sua preferência de modo de edição conforme o comportamento original.
 - A criação de service tasks pode também criar os esqueletos de scripts em `workflow/scripts/`. Desfazer/refazer usa o mesmo mecanismo existente, inclusive proteção de scripts modificados externamente.
@@ -35,15 +36,18 @@ Não há edição livre de código, terminal, previews de HTML/imagens arbitrár
 
 ## Cadastro e teste de servidores
 
-Abra **Servidores — cadastro e teste**, acima da árvore. Selecione um cadastro para editar ou use **Novo servidor**. O nome identifica o cadastro e não pode ser renomeado nesta etapa. Informe host sem protocolo/porta/caminho, porta, HTTPS e login. Empresa e código do usuário são descobertos pelo cliente existente de login/ping/consulta de usuário.
+Abra a aba **Servidores**. Selecione um cadastro para editar ou use **Novo servidor**. O nome identifica o cadastro e não pode ser renomeado nesta etapa. Informe host sem protocolo/porta/caminho, porta, HTTPS e login. Empresa e código do usuário são descobertos pelo cliente existente de login/ping/consulta de usuário.
 
-- **Testar conexão** consulta o destino sem salvar nada. **Validar e salvar cadastro** valida novamente antes de escrever, mesmo após um teste bem-sucedido. Ambas as ações pedem confirmação e não publicam artefatos.
+- **Testar conexão** consulta o destino sem salvar nada. **Validar e salvar** valida novamente antes de escrever, mesmo após um teste bem-sucedido. Ambas as ações pedem confirmação e não publicam artefatos.
+- A lista mostra endereço, login e destaque de produção. O formulário separa endereço, credenciais e ambiente, identifica campos obrigatórios/opcionais e sinaliza mudanças reais em relação ao cadastro aberto. **Fechar edição** confirma o descarte se necessário; restaurar os valores originais elimina o aviso de rascunho.
+- A confirmação de teste/salvamento identifica nome, destino, login e produção, sem senha. Andamento, sucesso e erro são informados junto da área de servidores; controles ficam indisponíveis durante a operação.
+- Depois de um salvamento confirmado, apenas a lista é relida automaticamente. Se essa leitura falhar, a tela informa que o cadastro foi salvo e oferece **Recarregar cadastro**, sem repetir a gravação. Uma perda de resposta do salvamento é apresentada como resultado possivelmente incerto; confira o cadastro antes de tentar de novo.
 - O cadastro continua em `$XDG_CONFIG_HOME/fluigctl/servers.json` (padrão `~/.config/fluigctl/servers.json`); a senha nova vai apenas ao arquivo `env` ao lado, com permissão `0600`. Nada disso é gravado no projeto.
 - Senha vazia preserva a credencial resolvida no backend: variável do processo, depois arquivo `env` do fluigctl. Referência de senha omitida conserva a existente; num cadastro novo usa `FLUIG_<NOME>_PASSWORD`. A tela não busca/decripta credenciais do VS Code, para não modificar `.gitignore` ou depender de credenciais externas implicitamente. Importe-as pelo CLI, quando necessário.
 - A senha digitada é apagada do campo ao enviar, inclusive em falhas, e nunca é devolvida nas respostas. Um teste com senha nova não a armazena: redigite-a para salvar. Campos não secretos permanecem em caso de erro/conflito. Variável do processo diferente da senha nova ou referência compartilhada impede substituição silenciosa; use uma referência exclusiva ou ajuste pelo terminal.
 - Produção existente não pode ser desmarcada pela web. Um novo alias do mesmo host normalizado/porta/HTTPS conhecido como produção herda a proteção. Não identificamos aliases DNS nem descobrimos se um host desconhecido é produção; a marcação inicial correta é responsabilidade do usuário. **Nenhuma publicação, inclusive em produção, existe nesta etapa**; o guard de terminal do CLI não foi alterado.
 - O teste tem prazo de 15 segundos e recebe cancelamento no encerramento da sessão. Um teste/cadastro por sessão de cada vez; o formulário não pode ser substituído enquanto salva. Troca de cadastro/atualização pede confirmação antes de descartar campos pendentes; sair da página também protege pendências.
-- Cada formulário usa uma revisão opaca ligada ao conteúdo dos dois arquivos. Mudanças externas durante o login ou antes da gravação recusam a edição obsoleta. **Atualizar cadastro** recarrega a versão atual, mediante confirmação para descartar campos. Depois de perda de conexão, confira o cadastro antes de repetir uma gravação; não há retry automático.
+- Cada formulário usa uma revisão opaca ligada ao conteúdo dos dois arquivos. Mudanças externas durante o login ou antes da gravação recusam a edição obsoleta. **Atualizar** ou **Recarregar cadastro** recarrega a versão atual, mediante confirmação para descartar campos. Depois de perda de conexão, confira o cadastro antes de repetir uma gravação; não há retry automático.
 - Arquivos são preparados com nomes aleatórios e `0600`, com lock cooperativo entre sessões web e substituição por rename. A senha é substituída antes do cadastro; se a segunda substituição falhar, a senha anterior é restaurada. Se a compensação falhar, o erro informa falha parcial e bloqueia novos acessos nesta sessão até conferência pelo terminal/reinício. **Não é uma transação durável contra crash/queda de energia**, nem um lock observado por outros programas/CLI. Um crash pode deixar `.web-servers-lock`/arquivos temporários privados na pasta: confira cadastro e senha pelo terminal antes de removê-los.
 - JSON HTTP: até 16 KiB; cadastro e arquivo de senhas: até 1 MiB cada, UTF-8. Links simbólicos/hard links, arquivos especiais e pastas de configuração via symlink são recusados. Não é um sandbox contra processos locais maliciosos com os mesmos privilégios.
 
@@ -97,4 +101,15 @@ FLUIGCTL_FONTE_STUDIO=arial node --test dist/test/web-*.test.js
 npm test
 ```
 
-Os testes usam projetos temporários e conteúdo sintético, sem credenciais reais. Evidências locais: `.tmp/webapp-e01/`, `.tmp/webapp-diagram/`, `.tmp/webapp-editor/` e `.tmp/webapp-e2/`, fora do pacote e de qualquer commit automático. Testes HTTP/CLI, QA em navegador real e validação de pacote são verificações distintas.
+O teste de UI real é opt-in: requer Firefox já instalado, usa perfil/configuração/projeto temporários e um cliente Fluig falso, sem download automático de navegador. Depois do build, prepare as fixtures e execute:
+
+```sh
+cp -r test/fixtures dist/test/
+FLUIGCTL_WEB_BROWSER=1 node --test dist/test/web-ui.test.js
+# Opcional: guardar capturas somente das fixtures sintéticas
+FLUIGCTL_WEB_BROWSER=1 FLUIGCTL_WEB_SCREENSHOTS=.tmp/webapp-ux/screenshots node --test dist/test/web-ui.test.js
+```
+
+Sem `FLUIGCTL_WEB_BROWSER=1`, essa suíte é explicitamente ignorada, não conta como QA de navegador. Ela cobre navegação por teclado, rascunhos, conflitos, leitura indisponível, conexão recusada, perda de confirmação de gravação, recuperação sem retry, telas estreitas e o editor existente entre áreas, com save/undo.
+
+Os testes usam projetos temporários e conteúdo sintético, sem credenciais reais. Evidências locais: `.tmp/webapp-e01/`, `.tmp/webapp-diagram/`, `.tmp/webapp-editor/`, `.tmp/webapp-e2/` e `.tmp/webapp-ux/`, fora do pacote e de qualquer commit automático. Testes HTTP/CLI, QA em navegador real e validação de pacote são verificações distintas.

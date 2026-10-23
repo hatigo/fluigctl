@@ -9,52 +9,92 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header><div><strong>fluigctl</strong><span id="project-name">Projeto local</span></div><span id="mode" class="badge">Código somente leitura</span></header>
-  <p id="status" role="status" aria-live="polite">Conectando à sessão local…</p>
-  <details id="servers-panel">
-    <summary>Servidores — cadastro e teste</summary>
-    <p class="hint">Cadastro global do fluigctl. Testar e salvar fazem login no destino; salvar valida novamente antes de gravar. Nenhum artefato é publicado. Produção só pode ser desmarcada pelo terminal.</p>
-    <div class="servers-layout">
-      <section aria-label="Servidores cadastrados">
-        <div class="section-heading"><h2>Servidores</h2><button id="servers-refresh" type="button">Atualizar cadastro</button></div>
-        <ul id="servers-list"></ul>
-        <button id="server-new" type="button">Novo servidor</button>
-      </section>
-      <form id="server-form" hidden>
-        <h2 id="server-heading">Novo servidor</h2>
-        <fieldset id="server-fields">
-          <label>Nome <input id="server-name" required maxlength="80" pattern="[a-z0-9][a-z0-9-]*" autocomplete="off"></label>
-          <label>Host (sem protocolo/porta) <input id="server-host" required maxlength="256" autocomplete="off"></label>
-          <label>Porta <input id="server-port" type="number" min="1" max="65535" value="443" required></label>
-          <label><input id="server-ssl" type="checkbox" checked> HTTPS (TLS)</label>
-          <label>Login <input id="server-username" required maxlength="256" autocomplete="off"></label>
-          <label>Variável de senha <input id="server-password-env" maxlength="160" pattern="[A-Z_][A-Z0-9_]*" placeholder="Padrão do nome do servidor" autocomplete="off"></label>
-          <label>Senha nova (opcional) <input id="server-password" type="password" maxlength="4096" autocomplete="new-password"></label>
-          <p class="hint">Vazio mantém a credencial resolvida no backend (ambiente ou arquivo env do fluigctl). A senha digitada é apagada da tela ao enviar; nunca é devolvida. Não consultamos credenciais do VS Code nesta tela.</p>
-          <label><input id="server-prod" type="checkbox"> Produção</label>
-          <p id="server-identity" class="hint">Empresa e código de usuário serão descobertos no login.</p>
-          <div class="section-heading"><button id="server-test" type="button">Testar conexão</button><button type="submit">Validar e salvar cadastro</button></div>
-        </fieldset>
-      </form>
+  <a class="skip-link" href="#workspace">Ir para o conteúdo</a>
+  <header class="app-header">
+    <div class="brand"><strong>fluigctl</strong><span class="header-divider" aria-hidden="true"></span><span id="project-name">Projeto local</span></div>
+    <span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span>
+  </header>
+  <nav class="workspace-nav" aria-label="Áreas de trabalho">
+    <div role="tablist" aria-label="Área de trabalho">
+      <button id="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel">Projeto<span id="project-tab-state" class="tab-state"></span></button>
+      <button id="servers-tab" type="button" role="tab" aria-selected="false" aria-controls="servers-panel" tabindex="-1">Servidores<span id="server-tab-state" class="tab-state"></span></button>
     </div>
-    <p id="servers-status" role="status" aria-live="polite">Abra para carregar os servidores.</p>
-  </details>
-  <main>
-    <aside aria-label="Arquivos do projeto">
-      <div class="section-heading"><h1>Arquivos</h1><button id="refresh" type="button" disabled>Atualizar</button></div>
-      <p class="hint">Pastas ocultas, dependências, saídas de build, links simbólicos e nomes conhecidos de credenciais não são exibidos.</p>
-      <ul id="files" aria-label="Pastas e arquivos"></ul>
-    </aside>
-    <section class="viewer" aria-label="Visualização do arquivo">
-      <div class="section-heading"><h2 id="file-name">Selecione um arquivo</h2><button id="reload-file" type="button" disabled>Reler arquivo</button></div>
-      <p id="file-info">Abra um arquivo para consultar o código ou visualizar um diagrama .process. Diagramas usam o editor existente; o código continua somente leitura.</p>
-      <div id="diagram-viewer" hidden>
-        <div class="diagram-controls"><button id="diagram-fullscreen" type="button">Tela cheia</button><span>Editar grava no projeto. Use Desfazer/Refazer no editor.</span></div>
-        <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
+    <span class="nav-hint">Seu projeto, na sua máquina</span>
+  </nav>
+  <main id="workspace" tabindex="-1">
+    <section id="project-panel" role="tabpanel" aria-labelledby="project-tab">
+      <div class="project-layout">
+        <aside class="explorer" aria-label="Arquivos do projeto">
+          <div class="section-heading"><h1>Explorador</h1><button id="refresh" class="button-small" type="button" disabled>Atualizar</button></div>
+          <p class="section-description">Arquivos do projeto</p>
+          <ul id="files" aria-label="Pastas e arquivos" aria-busy="true"></ul>
+          <details class="explorer-help"><summary>O que aparece aqui?</summary><p>Pastas ocultas, dependências, saídas de build, links e nomes conhecidos de credenciais são protegidos. Arquivos de código são somente leitura.</p></details>
+        </aside>
+        <section class="viewer" aria-label="Visualização do arquivo">
+          <div class="viewer-heading">
+            <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
+            <div class="viewer-actions"><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+          </div>
+          <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
+          <div id="file-state" class="empty-state">
+            <span id="file-state-icon" class="empty-icon" aria-hidden="true">◇</span>
+            <h3 id="file-state-title">Explore seu projeto</h3>
+            <p id="file-state-description">Consulte o código com segurança ou abra um diagrama .process para navegar e editar.</p>
+            <div id="file-state-guide" class="empty-guide"><span><strong>Código</strong>Somente leitura, sem executar scripts</span><span><strong>Diagramas</strong>Editor existente, com desfazer e refazer</span></div>
+          </div>
+          <div id="diagram-viewer" hidden>
+            <div class="diagram-controls"><span>Use <strong>Editar</strong> no painel para gravar alterações locais.</span><button id="diagram-fullscreen" class="button-small" type="button">Tela cheia</button></div>
+            <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
+          </div>
+          <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo, somente leitura" hidden><code id="content"></code></pre>
+        </section>
       </div>
-      <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo"><code id="content"></code></pre>
+      <p id="status" class="feedback project-status" data-tone="busy" role="status" aria-live="polite">Conectando à sessão local…</p>
+    </section>
+    <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Servidores</h1><p>Gerencie suas conexões com o Fluig. Testar não publica nem altera artefatos.</p></div><span class="badge">Credenciais no backend</span></div>
+      <div class="server-feedback"><p id="servers-status" class="feedback" data-tone="info" role="status" aria-live="polite">Abra esta área para carregar seus servidores.</p><button id="servers-recovery" class="button-small" type="button" hidden>Recarregar cadastro</button></div>
+      <div class="servers-layout">
+        <section class="server-directory" aria-label="Servidores cadastrados">
+          <div class="section-heading"><h2>Suas conexões <span id="server-count" class="count">0</span></h2><button id="servers-refresh" class="button-small" type="button">Atualizar</button></div>
+          <button id="server-new" class="button-primary new-server" type="button" disabled><span aria-hidden="true">+</span> Novo servidor</button>
+          <ul id="servers-list" aria-label="Conexões cadastradas"></ul>
+          <p class="directory-note">Este cadastro é compartilhado com o CLI, independentemente do projeto aberto.</p>
+        </section>
+        <div class="server-detail">
+          <div id="server-empty" class="empty-state">
+            <span class="empty-icon" aria-hidden="true">⇄</span><h2 id="server-empty-title">Uma conexão de cada vez</h2><p id="server-empty-description">Selecione um servidor para revisar o cadastro ou crie sua primeira conexão.</p>
+            <div class="info-note">O login só acontece ao confirmar <strong>Testar conexão</strong> ou <strong>Validar e salvar</strong>.</div>
+          </div>
+          <form id="server-form" aria-labelledby="server-heading" hidden>
+            <div class="section-heading form-heading"><div><span class="eyebrow">CONEXÃO</span><h2 id="server-heading">Novo servidor</h2></div><span id="server-draft" class="badge" hidden>Alterações não salvas</span></div>
+            <p class="section-description">Campos com <span aria-hidden="true">*</span> são obrigatórios. Salvar valida as credenciais novamente.</p>
+            <fieldset id="server-fields"><legend class="sr-only">Configuração do servidor</legend>
+              <section class="form-section" aria-labelledby="connection-heading"><h3 id="connection-heading">Endereço e identificação</h3>
+                <div class="form-grid">
+                  <label class="full-width">Nome <span aria-hidden="true">*</span><input id="server-name" required maxlength="80" pattern="[a-z0-9][a-z0-9-]*" placeholder="ex.: equipe-homolog" autocomplete="off" spellcheck="false" aria-describedby="server-name-help"><small id="server-name-help">Minúsculas, números e hífen. O nome não pode ser alterado depois.</small></label>
+                  <label>Host <span aria-hidden="true">*</span><input id="server-host" required maxlength="256" placeholder="fluig.exemplo.com" autocomplete="off" spellcheck="false" aria-describedby="server-host-help"><small id="server-host-help">Sem protocolo, porta ou caminho.</small></label>
+                  <label>Porta <span aria-hidden="true">*</span><input id="server-port" type="number" min="1" max="65535" value="443" required inputmode="numeric"></label>
+                </div>
+                <label class="checkbox-label"><input id="server-ssl" type="checkbox" checked><span>Usar HTTPS <small>Conexão com TLS. A porta não é alterada automaticamente.</small></span></label>
+              </section>
+              <section class="form-section" aria-labelledby="credentials-heading"><h3 id="credentials-heading">Credenciais</h3>
+                <label>Login <span aria-hidden="true">*</span><input id="server-username" required maxlength="256" autocomplete="off" spellcheck="false"></label>
+                <label>Senha nova <span class="optional">opcional</span><input id="server-password" type="password" maxlength="4096" autocomplete="new-password" aria-describedby="server-password-help"><small id="server-password-help">Vazio mantém a credencial resolvida no backend. A senha digitada é apagada ao enviar e nunca é devolvida.</small></label>
+                <label>Variável de senha <span class="optional">opcional</span><input id="server-password-env" maxlength="160" pattern="[A-Z_][A-Z0-9_]*" placeholder="Padrão do nome do servidor" autocomplete="off" spellcheck="false" aria-describedby="server-env-help"><small id="server-env-help">Conserva a referência existente ao editar. Num novo cadastro, usa o padrão FLUIG_&lt;NOME&gt;_PASSWORD.</small></label>
+              </section>
+              <section class="form-section" aria-labelledby="environment-heading"><h3 id="environment-heading">Ambiente e validação</h3>
+                <label class="checkbox-label production-option"><input id="server-prod" type="checkbox" aria-describedby="server-prod-help"><span>Este servidor é de produção<small id="server-prod-help">Depois de marcado, só pode ser desmarcado pelo terminal.</small></span></label>
+                <p id="server-identity" class="identity-note">Empresa e código de usuário serão descobertos no login.</p>
+              </section>
+              <div class="form-actions"><button id="server-cancel" class="button-quiet" type="button">Fechar edição</button><div><button id="server-test" type="button">Testar conexão</button><button id="server-save" class="button-primary" type="submit">Validar e salvar</button></div></div>
+            </fieldset>
+          </form>
+        </div>
+      </div>
+      <details class="server-help"><summary>Como as credenciais e a produção são protegidas?</summary><p>A senha fica na variável de ambiente ou no arquivo env do fluigctl, nunca no projeto. A tela não consulta credenciais do VS Code. Testar não salva; salvar valida novamente. Uma conexão marcada como produção não pode perder a proteção pela web. Importação e publicação não estão disponíveis nesta etapa.</p></details>
     </section>
   </main>
-  <footer>Projeto local: código somente leitura e diagramas editáveis. Cadastro/teste de servidores disponível acima. Importação e publicação ainda não estão disponíveis nesta interface.</footer>
+  <footer><span>Local por padrão. Código somente leitura, diagramas editáveis.</span><span>Importação e publicação ainda não disponíveis.</span></footer>
 </body>
 </html>

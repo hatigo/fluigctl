@@ -1,6 +1,6 @@
 # Webapp local do fluigctl — servidores, projeto e transferências
 
-Status: E0/E1/E1a implementados e commitados em `dafa71a`; E2 implementada no working tree após autorização para prosseguir; E3–E6 pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
+Status: E0/E1/E1a implementados e commitados em `dafa71a`; E2 commitada em `b89b721`; refinamento de UI/UX autorizado e implementado; E3–E6 pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
 
 ## 1. Objetivo e escopo confirmado
 
@@ -183,6 +183,10 @@ Documentar comando de abertura/encerramento, artefatos suportados e limitações
 8. Requisições inválidas, obsoletas, duplicadas ou fora da raiz não produzem efeitos.
 9. Testes e revisão independentes não indicam regressão atribuível ao recorte; falhas externas são registradas com evidência.
 10. CLI, visualizadores existentes, baseline não commitado e estado Atlas permanecem preservados.
+
+## Refinamento de UI/UX — escopo confirmado
+
+Após o commit de E2, o usuário aprovou reorganizar as áreas Projeto/Servidores, melhorar aproveitamento da tela, formulários, feedback, estados vazios/carregamento, teclado e telas menores. O editor existente e as salvaguardas continuam intactos, sem novas funcionalidades de transferência. Trocar de área apenas oculta o painel: preserva iframe, rascunhos e gravações em andamento. A lista é atualizada por leitura após save confirmado, sem retry de escrita; falha de confirmação é apresentada como resultado incerto. Testes versionados em `test/web-ui.test.ts` rodam em Firefox somente quando explicitamente habilitados. Operação e limites continuam em [webapp-local.md](webapp-local.md).
 
 ## 8. Próxima ação
 
