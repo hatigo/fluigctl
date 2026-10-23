@@ -1,6 +1,6 @@
-# Webapp local — navegação e editor de diagramas
+# Webapp local — projeto, diagramas e servidores
 
-Base de navegação do webapp descrito em [plano-webapp-local.md](plano-webapp-local.md), com a extensão solicitada para reutilizar o editor de `fluigctl diagram open`. **Não é ainda a central de servidores e transferências.**
+Base de navegação do webapp descrito em [plano-webapp-local.md](plano-webapp-local.md), com a extensão solicitada para reutilizar o editor de `fluigctl diagram open`. Inclui cadastro/teste de servidores; importação e publicação ainda não estão disponíveis.
 
 ## Abrir e encerrar
 
@@ -13,7 +13,7 @@ fluigctl ui
 fluigctl ui /caminho/do/projeto --no-open
 ```
 
-O processo fica em primeiro plano, escuta apenas em `127.0.0.1` com portas dinâmicas e mostra um endereço privado de sessão. Ctrl+C ou SIGTERM encerra a interface, o editor incorporado e suas conexões. O comando não consulta servidores Fluig, não lê cadastros/senhas e não executa scripts do projeto.
+O processo fica em primeiro plano, escuta apenas em `127.0.0.1` com portas dinâmicas e mostra um endereço privado de sessão. Ctrl+C ou SIGTERM encerra a interface, o editor incorporado e suas conexões. A abertura inicial não consulta servidores Fluig nem lê cadastros/senhas. A seção Servidores carrega o cadastro global quando aberta; Testar e Salvar fazem login somente após confirmação do usuário. Scripts do projeto não são executados.
 
 O endereço completo contém uma credencial temporária no fragmento (`#…`). Não o compartilhe. O browser retira o fragmento do endereço ao iniciar e conserva a credencial em memória e, quando permitido, no sessionStorage da aba, para permitir atualizar a página. Se esse armazenamento estiver bloqueado, reabra o endereço completo após atualizar. A credencial principal não é enviada na URL das requisições nem persistida em localStorage ou nos arquivos do projeto.
 
@@ -31,7 +31,21 @@ O endereço completo contém uma credencial temporária no fragmento (`#…`). N
 - Atualização manual da árvore e releitura do arquivo. O editor acompanha alterações externas. Renomeação e formulários de propriedades conservam sua versão-base enquanto há campos pendentes; uma mudança externa impede o salvamento obsoleto, sem apagar o rascunho. Após um conflito de propriedades, reabra o painel para começar sobre a versão atual.
 - Avisos para pasta vazia, arquivo removido, formato indisponível, arquivo grande, erro de leitura ou perda da conexão.
 
-Não há edição livre de código, terminal, previews de HTML/imagens arbitrárias, cadastro de servidores, importação ou publicação. O editor de formulários não foi incorporado.
+Não há edição livre de código, terminal, previews de HTML/imagens arbitrárias, importação ou publicação. O editor de formulários não foi incorporado.
+
+## Cadastro e teste de servidores
+
+Abra **Servidores — cadastro e teste**, acima da árvore. Selecione um cadastro para editar ou use **Novo servidor**. O nome identifica o cadastro e não pode ser renomeado nesta etapa. Informe host sem protocolo/porta/caminho, porta, HTTPS e login. Empresa e código do usuário são descobertos pelo cliente existente de login/ping/consulta de usuário.
+
+- **Testar conexão** consulta o destino sem salvar nada. **Validar e salvar cadastro** valida novamente antes de escrever, mesmo após um teste bem-sucedido. Ambas as ações pedem confirmação e não publicam artefatos.
+- O cadastro continua em `$XDG_CONFIG_HOME/fluigctl/servers.json` (padrão `~/.config/fluigctl/servers.json`); a senha nova vai apenas ao arquivo `env` ao lado, com permissão `0600`. Nada disso é gravado no projeto.
+- Senha vazia preserva a credencial resolvida no backend: variável do processo, depois arquivo `env` do fluigctl. Referência de senha omitida conserva a existente; num cadastro novo usa `FLUIG_<NOME>_PASSWORD`. A tela não busca/decripta credenciais do VS Code, para não modificar `.gitignore` ou depender de credenciais externas implicitamente. Importe-as pelo CLI, quando necessário.
+- A senha digitada é apagada do campo ao enviar, inclusive em falhas, e nunca é devolvida nas respostas. Um teste com senha nova não a armazena: redigite-a para salvar. Campos não secretos permanecem em caso de erro/conflito. Variável do processo diferente da senha nova ou referência compartilhada impede substituição silenciosa; use uma referência exclusiva ou ajuste pelo terminal.
+- Produção existente não pode ser desmarcada pela web. Um novo alias do mesmo host normalizado/porta/HTTPS conhecido como produção herda a proteção. Não identificamos aliases DNS nem descobrimos se um host desconhecido é produção; a marcação inicial correta é responsabilidade do usuário. **Nenhuma publicação, inclusive em produção, existe nesta etapa**; o guard de terminal do CLI não foi alterado.
+- O teste tem prazo de 15 segundos e recebe cancelamento no encerramento da sessão. Um teste/cadastro por sessão de cada vez; o formulário não pode ser substituído enquanto salva. Troca de cadastro/atualização pede confirmação antes de descartar campos pendentes; sair da página também protege pendências.
+- Cada formulário usa uma revisão opaca ligada ao conteúdo dos dois arquivos. Mudanças externas durante o login ou antes da gravação recusam a edição obsoleta. **Atualizar cadastro** recarrega a versão atual, mediante confirmação para descartar campos. Depois de perda de conexão, confira o cadastro antes de repetir uma gravação; não há retry automático.
+- Arquivos são preparados com nomes aleatórios e `0600`, com lock cooperativo entre sessões web e substituição por rename. A senha é substituída antes do cadastro; se a segunda substituição falhar, a senha anterior é restaurada. Se a compensação falhar, o erro informa falha parcial e bloqueia novos acessos nesta sessão até conferência pelo terminal/reinício. **Não é uma transação durável contra crash/queda de energia**, nem um lock observado por outros programas/CLI. Um crash pode deixar `.web-servers-lock`/arquivos temporários privados na pasta: confira cadastro e senha pelo terminal antes de removê-los.
+- JSON HTTP: até 16 KiB; cadastro e arquivo de senhas: até 1 MiB cada, UTF-8. Links simbólicos/hard links, arquivos especiais e pastas de configuração via symlink são recusados. Não é um sandbox contra processos locais maliciosos com os mesmos privilégios.
 
 ## Ciclo de vida e confinamento do editor
 
@@ -60,17 +74,17 @@ Esses filtros **não são um scanner de segredos**. Um segredo embutido num arqu
 
 ## Contratos para as próximas etapas
 
-As únicas novas operações de escrita são as ações do editor de diagramas existente, limitadas ao projeto. Não há executor genérico de comandos, escrita livre de arquivos ou rotas de configuração/transferências. A API principal oferece metadados/listagem/leitura, prévia SVG de leitura e abertura/fechamento autenticados do editor.
+As escritas são as ações do editor de diagramas existente, limitadas ao projeto, e o cadastro global pelo serviço específico de servidores. Não há executor genérico de comandos, escrita livre de arquivos ou rotas de transferências. A API principal oferece metadados/listagem/leitura, prévia SVG de leitura, abertura/fechamento autenticados do editor e `GET /api/servers`, `POST /api/servers/test`, `POST /api/servers/save`. POST exige bearer, Origin exata e schema finito, sem paths/comandos fornecidos pelo browser.
 
 As próximas etapas deverão reutilizar `config.ts`, os serviços em `commands/` e os clientes em `fluig/`, mas **não por simples cópia do fluxo atual do TUI**:
 
-- Validar a credencial antes de persistir; preservar senha omitida, referência à credencial e marca `prod` em edições; tratar concorrência e falhas entre config e arquivo de senha.
+- Manter as salvaguardas de cadastro implementadas em E2: credencial antes da persistência, preservação de senha/referência/produção, revisão dos dois arquivos e compensação de falhas.
 - Passar a raiz explicitamente às transferências; não usar `process.chdir()` durante handlers.
 - Separar preparação e aplicação do pull para que os bytes confirmados e destinos verificados sejam os gravados. O `aplicarPull` existente não é, por si só, transação ou confinamento de caminhos.
 - Vincular confirmação de push ao alvo/configuração e conteúdo revisados; impedir confirmação repetida, obsoleta ou em destino promovido a produção.
 - Preservar o guard de terminal em produção. Nenhuma integração de produção foi criada ou enfraquecida.
 
-A matriz de capacidades e a sequência E2–E6 continuam no plano. Este documento não declara aceite dessas etapas.
+A matriz de capacidades e a sequência E3–E6 continuam no plano. Esta entrega não implementa transferências nem declara aceite dessas próximas etapas.
 
 ## Build, testes e pacote
 
@@ -83,4 +97,4 @@ FLUIGCTL_FONTE_STUDIO=arial node --test dist/test/web-*.test.js
 npm test
 ```
 
-Os testes usam projetos temporários e conteúdo sintético, sem credenciais reais. Evidências locais: `.tmp/webapp-e01/`, `.tmp/webapp-diagram/` e `.tmp/webapp-editor/`, fora do pacote e de qualquer commit automático. Testes HTTP/CLI, QA em navegador real e validação de pacote são verificações distintas.
+Os testes usam projetos temporários e conteúdo sintético, sem credenciais reais. Evidências locais: `.tmp/webapp-e01/`, `.tmp/webapp-diagram/`, `.tmp/webapp-editor/` e `.tmp/webapp-e2/`, fora do pacote e de qualquer commit automático. Testes HTTP/CLI, QA em navegador real e validação de pacote são verificações distintas.

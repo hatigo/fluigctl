@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { openProject, PROJECT_LIMITS, ProjectError } from './project.js';
 import { renderProjectDiagram } from './diagram.js';
 import { diagramSessions } from './diagram-session.js';
+import { serverSettings, type ServerOptions } from './servers.js';
 
 const ASSETS = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -29,6 +30,35 @@ function queryPath(url: URL): string {
   return url.searchParams.get('path') ?? '';
 }
 
+async function jsonBody(req: IncomingMessage): Promise<unknown> {
+  if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) throw new ProjectError(415, 'Use application/json.');
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      req.removeListener('data', data);
+      req.removeListener('end', end);
+      req.removeListener('error', broken);
+      req.removeListener('aborted', broken);
+      if (error) { req.resume(); reject(error); }
+    };
+    const broken = () => finish(new ProjectError(400, 'Corpo interrompido.'));
+    const data = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > 16 * 1024) finish(new ProjectError(413, 'Corpo acima de 16 KiB.'));
+      else chunks.push(chunk);
+    };
+    const end = () => {
+      finish();
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(new ProjectError(400, 'JSON inválido.')); }
+    };
+    const timer = setTimeout(() => finish(new ProjectError(408, 'Tempo esgotado ao receber o corpo.')), 5000);
+    req.on('data', data).once('end', end).once('error', broken).once('aborted', broken);
+  });
+}
+
 export interface LocalWebApp {
   /** Token is in the fragment, never sent as a URL path/query or Referer. */
   url: string;
@@ -36,7 +66,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions } = {}): Promise<LocalWebApp> {
   const project = openProject(root);
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
@@ -45,6 +75,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const token = randomBytes(32).toString('hex');
   let origin = '';
   const editors = diagramSessions(project, () => origin, options.diagramStateDirectory);
+  const settings = serverSettings(options.servers);
   const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('referrer-policy', 'no-referrer');
@@ -57,6 +88,13 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.length > 8192) return reply(res, 400, { error: 'Requisição inválida.' });
       const url = new URL(req.url, origin);
       if (url.origin !== origin) return reply(res, 400, { error: 'Requisição inválida.' });
+      if (req.method === 'POST' && ['/api/servers/test', '/api/servers/save'].includes(url.pathname)) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const body = await jsonBody(req);
+        return reply(res, 200, await (url.pathname.endsWith('/save') ? settings.save(body) : settings.test(body)));
+      }
       if (req.method === 'POST' && ['/api/diagram/open', '/api/diagram/close'].includes(url.pathname)) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
         if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
@@ -81,6 +119,10 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       if (url.pathname === '/api/project') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, { name: project.name, readOnly: false, codeReadOnly: true, diagramEditing: true, limits: PROJECT_LIMITS });
+      }
+      if (url.pathname === '/api/servers') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, settings.list());
       }
       if (url.pathname === '/api/tree') return reply(res, 200, project.tree(queryPath(url)));
       if (url.pathname === '/api/file') return reply(res, 200, project.file(queryPath(url)));
@@ -108,6 +150,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
     url: `${origin}/#${token}`,
     close() {
       closing ??= (async () => {
+        settings.close();
         const disposing = editors.dispose();
         await new Promise<void>((resolve, reject) => {
           server.close((error) => error ? reject(error) : resolve());

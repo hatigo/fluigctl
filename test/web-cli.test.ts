@@ -19,6 +19,7 @@ test('CLI advertises the local project UI', async () => {
   const result = await invoke(['--help']);
   assert.equal(result.code, 0);
   assert.match(result.out, /fluigctl ui \[pasta\] \[--no-open\]/);
+  assert.match(result.out, /cadastro\/teste de servidores disponível/);
 });
 
 test('CLI refuses extra positional arguments and nonexistent project roots', async () => {

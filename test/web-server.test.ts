@@ -11,7 +11,7 @@ async function fixture(t: test.TestContext) {
   const root = join(home, 'project');
   mkdirSync(root);
   writeFileSync(join(root, 'hello.js'), 'console.log("olá");');
-  const app = await startWebApp(root);
+  const app = await startWebApp(root, { servers: { configFile: join(home, 'config', 'servers.json') } });
   const url = new URL(app.url);
   const headers = { authorization: `Bearer ${url.hash.slice(1)}` };
   t.after(async () => { await app.close(); rmSync(home, { recursive: true, force: true }); });
@@ -80,7 +80,7 @@ test('Host validation rejects DNS rebinding and alternate loopback hostnames', a
   }
 });
 
-test('no generic mutation, server registration, publication, import or arbitrary command routes exist', async (t) => {
+test('no generic mutation, publication, import or arbitrary command routes exist', async (t) => {
   const h = await fixture(t);
   const before = readFileSync(join(h.root, 'hello.js'));
   for (const path of ['/api/file?path=hello.js', '/api/servers', '/api/push', '/api/pull', '/api/exec']) {
@@ -96,7 +96,7 @@ test('schemas reject duplicate/unknown parameters; raw project files are never s
   for (const path of ['/api/tree?path=&extra=1', '/api/file?path=hello.js&path=hello.js', '/api/project?extra=1', '/app.js?extra=1']) {
     assert.equal((await fetch(h.origin + path, { headers: h.headers })).status, 400);
   }
-  for (const path of ['/hello.js', '/assets/hello.js', '/api/servers', '/api/push', '/api/pull']) {
+  for (const path of ['/hello.js', '/assets/hello.js', '/api/push', '/api/pull']) {
     assert.equal((await fetch(h.origin + path, { headers: h.headers })).status, 404);
   }
 });

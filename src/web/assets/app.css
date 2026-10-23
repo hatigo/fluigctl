@@ -29,5 +29,14 @@ code { font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .diagram-controls span { font-size: 13px; color: #4e5d70; }
 #diagram-frame { display: block; width: 100%; height: 78vh; min-height: 660px; background: #fff; border: 1px solid #d3dce6; border-radius: 5px; }
 #diagram-frame:fullscreen { width: 100vw; height: 100vh; border: 0; }
+#servers-panel { padding: 16px 24px; border-bottom: 1px solid #d3dce6; }
+#servers-panel summary { cursor: pointer; font-weight: 600; }
+.servers-layout { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(300px, 1fr); gap: 24px; margin-top: 16px; }
+#servers-list button { text-align: left; overflow-wrap: anywhere; margin-bottom: 8px; }
+#server-fields { border: 0; margin: 12px 0; padding: 0; }
+#server-fields label { display: block; margin-bottom: 12px; }
+#server-fields input:not([type="checkbox"]) { display: block; width: 100%; padding: 7px; border: 1px solid #a6b9cd; border-radius: 4px; font: inherit; }
+#servers-status { overflow-wrap: anywhere; }
+@media (max-width: 720px) { .servers-layout { grid-template-columns: 1fr; } }
 footer { padding: 16px 24px; border-top: 1px solid #d3dce6; color: #4e5d70; font-size: 13px; }
 @media (max-width: 720px) { main { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid #d3dce6; } header { flex-wrap: wrap; } #project-name { display: block; margin-left: 0; } pre { max-height: 60vh; } }

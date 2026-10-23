@@ -13,6 +13,7 @@
   let treeGeneration = 0;
   let editor = null;
   let bridgeSequence = 0;
+  let serverDirty = false, serverBusy = false;
   const pendingQueries = new Map();
 
   addEventListener('message', (event) => {
@@ -53,7 +54,7 @@
   }
 
   addEventListener('beforeunload', (event) => {
-    if (editor?.pending) { event.preventDefault(); event.returnValue = ''; }
+    if (editor?.pending || serverDirty || serverBusy) { event.preventDefault(); event.returnValue = ''; }
   });
 
   function closeSession(session, keepalive = false) {
@@ -91,8 +92,9 @@
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}` }, cache: 'no-store',
-        signal: AbortSignal.timeout(8000),
+        headers: { authorization: `Bearer ${token}`, ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        body: options.body ? JSON.stringify(options.body) : undefined,
+        signal: AbortSignal.timeout(options.timeout || 8000),
       });
     } catch { throw new Error('Sem conexão com o fluigctl. Confira o terminal e tente atualizar.'); }
     const result = await response.json();
@@ -231,5 +233,96 @@
       await refresh();
     } catch (error) { notice(error.message, true); }
   }
+  let serverCatalog = null, serverMode = 'create';
+  const serverNotice = (message) => { $('servers-status').textContent = message; };
+  const discardServer = () => !serverDirty || confirm('Descartar os campos não salvos do cadastro de servidor?');
+  function editServer(server) {
+    if (serverBusy || !discardServer()) return;
+    $('server-form').reset();
+    serverMode = server ? 'edit' : 'create';
+    for (const field of ['name', 'host', 'port', 'username', 'passwordEnv']) {
+      const id = field === 'passwordEnv' ? 'password-env' : field;
+      $( `server-${id}` ).value = server?.[field] ?? (field === 'port' ? 443 : '');
+    }
+    $('server-name').readOnly = !!server;
+    $('server-ssl').checked = server?.ssl ?? true;
+    $('server-prod').checked = !!server?.prod;
+    $('server-prod').disabled = !!server?.prod;
+    $('server-heading').textContent = server ? `Editar ${server.name}` : 'Novo servidor';
+    $('server-identity').textContent = server ? `Empresa ${server.companyId} · usuário ${server.userCode}. Identidade será conferida novamente.` : 'Empresa e código de usuário serão descobertos no login.';
+    $('server-form').hidden = false;
+    serverDirty = false;
+    $('server-host').focus();
+  }
+  function renderServers() {
+    $('servers-list').replaceChildren();
+    for (const server of serverCatalog.servers) {
+      const item = document.createElement('li'), button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `${server.name} · ${server.url} · ${server.username}${server.prod ? ' · PRODUÇÃO' : ''}`;
+      button.addEventListener('click', () => editServer(server));
+      item.appendChild(button);
+      $('servers-list').appendChild(item);
+    }
+    if (!serverCatalog.servers.length) note($('servers-list'), 'Nenhum servidor cadastrado.');
+  }
+  async function loadServers() {
+    if (serverBusy || !discardServer()) return;
+    serverBusy = true;
+    $('server-fields').disabled = true;
+    serverNotice('Carregando cadastro…');
+    try {
+      const result = await api('/api/servers');
+      serverCatalog = result;
+      renderServers();
+      $('server-password').value = '';
+      $('server-form').hidden = true;
+      serverDirty = false;
+      serverNotice('Cadastro carregado. Selecione um servidor ou crie um novo.');
+    } catch (error) { serverNotice(error.message); }
+    finally { serverBusy = false; $('server-fields').disabled = false; }
+  }
+  async function submitServer(save) {
+    if (serverBusy || !serverCatalog || !$('server-form').reportValidity()) return;
+    if (!confirm(save ? 'Validar credenciais no destino e salvar o cadastro global? Nenhum artefato será publicado.' : 'Fazer login e consultar sessão/usuário no destino, sem salvar o cadastro?')) return;
+    const body = {
+      revision: serverCatalog.revision, mode: serverMode,
+      name: $('server-name').value, host: $('server-host').value,
+      port: Number($('server-port').value), ssl: $('server-ssl').checked,
+      username: $('server-username').value,
+      ...($('server-password-env').value ? { passwordEnv: $('server-password-env').value } : {}),
+      prod: $('server-prod').checked,
+      ...($('server-password').value ? { password: $('server-password').value } : {}),
+    };
+    $('server-password').value = '';
+    serverBusy = true;
+    $('server-fields').disabled = true;
+    serverNotice(save ? 'Validando e salvando… aguarde.' : 'Testando conexão… aguarde.');
+    try {
+      const result = await api(`/api/servers/${save ? 'save' : 'test'}`, { method: 'POST', body, timeout: 20000 });
+      $('server-identity').textContent = `Empresa ${result.companyId} · usuário ${result.userCode}${result.prod ? ' · PRODUÇÃO' : ''}`;
+      if (save) {
+        serverDirty = false;
+        // A refresh failure must not turn an acknowledged save into an automatic retry.
+        $('server-form').hidden = true;
+        serverCatalog = null;
+        $('servers-list').replaceChildren();
+        note($('servers-list'), 'Cadastro salvo. Atualize o cadastro para continuar.');
+        serverNotice('Cadastro salvo. Use Atualizar cadastro para continuar.');
+      } else serverNotice('Conexão e identidade confirmadas. Nada foi salvo. Para salvar, valide novamente; redigite a senha se ela foi fornecida.');
+    } catch (error) {
+      serverNotice(`${error.message} Campos não secretos preservados. Se perdeu a conexão durante uma gravação, confira Atualizar cadastro antes de repetir.`);
+    } finally {
+      delete body.password;
+      serverBusy = false;
+      $('server-fields').disabled = false;
+    }
+  }
+  $('servers-panel').addEventListener('toggle', () => { if ($('servers-panel').open && !serverCatalog && !serverBusy) void loadServers(); });
+  $('servers-refresh').addEventListener('click', () => void loadServers());
+  $('server-new').addEventListener('click', () => { if (serverCatalog) editServer(null); else serverNotice('Atualize o cadastro primeiro.'); });
+  $('server-form').addEventListener('input', () => { serverDirty = true; });
+  $('server-form').addEventListener('submit', (event) => { event.preventDefault(); void submitServer(true); });
+  $('server-test').addEventListener('click', () => void submitServer(false));
   void start();
 })();

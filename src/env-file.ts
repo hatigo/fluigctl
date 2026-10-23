@@ -4,17 +4,14 @@ import { dirname } from 'node:path';
 import { ErroFluigctl } from './errors.js';
 
 /**
- * Grava `export NOME='valor'` no arquivo de senhas do fluigctl.
- *
- * Substitui a linha da variável se ela já existir, preserva o resto e deixa o
- * arquivo com permissão 600 (e a pasta com 700). A escrita é atômica: um arquivo
- * de senhas pela metade é pior que nenhum.
+ * Prepara `export NOME='valor'`, substituindo a linha existente e preservando
+ * o restante, sem gravar. CLI e web compartilham a representação da senha.
  *
  * O valor vai entre aspas simples, ou duplas se tiver aspa simples — o leitor
  * (`leDoArquivo`, em config.ts) não interpreta escapes, então senha com os dois
  * tipos de aspa é recusada em vez de gravada errada.
  */
-export function gravarNoEnv(caminho: string, nome: string, valor: string): 'nova' | 'atualizada' | 'igual' {
+export function atualizarConteudoEnv(conteudo: string, nome: string, valor: string): { conteudo: string; resultado: 'nova' | 'atualizada' | 'igual' } {
   if (!/^[A-Z_][A-Z0-9_]*$/.test(nome)) {
     throw new ErroFluigctl(`nome de variável inválido: ${nome}`, 2);
   }
@@ -32,13 +29,8 @@ export function gravarNoEnv(caminho: string, nome: string, valor: string): 'nova
     );
   }
 
-  let linhas: string[] = [];
-  try {
-    linhas = readFileSync(caminho, 'utf8').split('\n');
-    if (linhas.at(-1) === '') linhas.pop();
-  } catch {
-    // arquivo ainda não existe
-  }
+  const linhas = conteudo ? conteudo.split('\n') : [];
+  if (linhas.at(-1) === '') linhas.pop();
 
   const padrao = new RegExp(`^\\s*(export\\s+)?${nome}\\s*=`);
   const indice = linhas.findIndex((l) => padrao.test(l));
@@ -53,10 +45,18 @@ export function gravarNoEnv(caminho: string, nome: string, valor: string): 'nova
     resultado = 'atualizada';
   }
 
+  return { conteudo: linhas.join('\n') + '\n', resultado };
+}
+
+/** Substitui atomicamente o arquivo de senhas, com permissão 600 (pasta nova 700). */
+export function gravarNoEnv(caminho: string, nome: string, valor: string): 'nova' | 'atualizada' | 'igual' {
+  let anterior = '';
+  try { anterior = readFileSync(caminho, 'utf8'); } catch { /* arquivo ainda não existe */ }
+  const atualizado = atualizarConteudoEnv(anterior, nome, valor);
   mkdirSync(dirname(caminho), { recursive: true, mode: 0o700 });
   const tmp = `${caminho}.tmp`;
-  writeFileSync(tmp, linhas.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+  writeFileSync(tmp, atualizado.conteudo, { encoding: 'utf8', mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, caminho);
-  return resultado;
+  return atualizado.resultado;
 }

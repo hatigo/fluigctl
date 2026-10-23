@@ -66,7 +66,7 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
 
   fluigctl ui [pasta] [--no-open]
       abre um webapp local em primeiro plano para navegar pelo projeto e editar diagramas;
-      código permanece somente leitura; sem servidores ou transferências. Ctrl+C encerra a sessão
+      cadastro/teste de servidores disponível; código somente leitura e sem transferências. Ctrl+C encerra a sessão
 
   fluigctl server ls
   fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]

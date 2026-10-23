@@ -11,6 +11,34 @@
 <body>
   <header><div><strong>fluigctl</strong><span id="project-name">Projeto local</span></div><span id="mode" class="badge">Código somente leitura</span></header>
   <p id="status" role="status" aria-live="polite">Conectando à sessão local…</p>
+  <details id="servers-panel">
+    <summary>Servidores — cadastro e teste</summary>
+    <p class="hint">Cadastro global do fluigctl. Testar e salvar fazem login no destino; salvar valida novamente antes de gravar. Nenhum artefato é publicado. Produção só pode ser desmarcada pelo terminal.</p>
+    <div class="servers-layout">
+      <section aria-label="Servidores cadastrados">
+        <div class="section-heading"><h2>Servidores</h2><button id="servers-refresh" type="button">Atualizar cadastro</button></div>
+        <ul id="servers-list"></ul>
+        <button id="server-new" type="button">Novo servidor</button>
+      </section>
+      <form id="server-form" hidden>
+        <h2 id="server-heading">Novo servidor</h2>
+        <fieldset id="server-fields">
+          <label>Nome <input id="server-name" required maxlength="80" pattern="[a-z0-9][a-z0-9-]*" autocomplete="off"></label>
+          <label>Host (sem protocolo/porta) <input id="server-host" required maxlength="256" autocomplete="off"></label>
+          <label>Porta <input id="server-port" type="number" min="1" max="65535" value="443" required></label>
+          <label><input id="server-ssl" type="checkbox" checked> HTTPS (TLS)</label>
+          <label>Login <input id="server-username" required maxlength="256" autocomplete="off"></label>
+          <label>Variável de senha <input id="server-password-env" maxlength="160" pattern="[A-Z_][A-Z0-9_]*" placeholder="Padrão do nome do servidor" autocomplete="off"></label>
+          <label>Senha nova (opcional) <input id="server-password" type="password" maxlength="4096" autocomplete="new-password"></label>
+          <p class="hint">Vazio mantém a credencial resolvida no backend (ambiente ou arquivo env do fluigctl). A senha digitada é apagada da tela ao enviar; nunca é devolvida. Não consultamos credenciais do VS Code nesta tela.</p>
+          <label><input id="server-prod" type="checkbox"> Produção</label>
+          <p id="server-identity" class="hint">Empresa e código de usuário serão descobertos no login.</p>
+          <div class="section-heading"><button id="server-test" type="button">Testar conexão</button><button type="submit">Validar e salvar cadastro</button></div>
+        </fieldset>
+      </form>
+    </div>
+    <p id="servers-status" role="status" aria-live="polite">Abra para carregar os servidores.</p>
+  </details>
   <main>
     <aside aria-label="Arquivos do projeto">
       <div class="section-heading"><h1>Arquivos</h1><button id="refresh" type="button" disabled>Atualizar</button></div>
@@ -27,6 +55,6 @@
       <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo"><code id="content"></code></pre>
     </section>
   </main>
-  <footer>Projeto local: código somente leitura e diagramas editáveis. Servidores, importação e publicação ainda não estão disponíveis nesta interface.</footer>
+  <footer>Projeto local: código somente leitura e diagramas editáveis. Cadastro/teste de servidores disponível acima. Importação e publicação ainda não estão disponíveis nesta interface.</footer>
 </body>
 </html>

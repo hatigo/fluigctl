@@ -1,6 +1,6 @@
 # Webapp local do fluigctl — servidores, projeto e transferências
 
-Status: E0/E1 implementados; E2–E6 pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
+Status: E0/E1/E1a implementados e commitados em `dafa71a`; E2 implementada no working tree após autorização para prosseguir; E3–E6 pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
 
 ## 1. Objetivo e escopo confirmado
 
@@ -143,6 +143,8 @@ Adicionar listagem, criação, edição e teste de conexão, mantendo cadastro g
 
 Aceite: credencial inválida não muda cadastro nem senha; edição não perde marca prod; concorrência não sobrescreve cadastro recente; respostas/logs não expõem segredo; web não consegue desmarcar produção.
 
+Implementação E2: serviço `src/web/servers.ts`, revisão opaca dos dois arquivos, cliente existente com sinal de cancelamento/prazo, persistência serializada com lock cooperativo web e compensação da senha se falhar o cadastro. Sem renomeação/remoção nesta etapa. Resolução de senha somente ambiente/env próprio, sem consulta implícita ao VS Code. Não há atomicidade durável contra crash nem exclusão de escritores externos que não respeitam o lock. UI e HTTP usam confirmação/schema finito; testes e QA usam somente dados sintéticos. Limites e operação em [webapp-local.md](webapp-local.md).
+
 ### E3 — Catálogo remoto e preparação de importação
 
 Listar/buscar por tipo e selecionar por identidade estável, nunca só por nome exibido. Adaptar raízes explicitamente. Apresentar destino e comparação local. Layout e helper ausente mostram a limitação; não instalam nada.
@@ -184,4 +186,4 @@ Documentar comando de abertura/encerramento, artefatos suportados e limitações
 
 ## 8. Próxima ação
 
-Validar a extensão E1a solicitada pelo usuário. E2–E6 continuam como próximos checkpoints, sem início automático. Este documento não autoriza execução em servidores reais, commit ou push.
+Validar o cadastro/teste E2 na interface. E3–E6 continuam como próximos checkpoints, sem início automático. O pedido “commite e vamos prosseguir” autorizou o commit `dafa71a` e a implementação E2; não autoriza testes/alterações em servidores reais, publicação, push ou commits automáticos das próximas etapas.

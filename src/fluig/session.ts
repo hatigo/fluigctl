@@ -15,6 +15,7 @@ export async function login(
   baseUrl: string,
   username: string,
   password: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   const corpo = new URLSearchParams({
     j_username: username,
@@ -25,6 +26,7 @@ export async function login(
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: corpo.toString(),
+    ...(signal ? { signal } : {}),
     redirect: 'manual',
   });
 
@@ -52,10 +54,11 @@ export async function login(
  * Fluig 1.8 do CETENCO devolve `{"response":"pong"}`, e há servidores que
  * devolvem só o texto `pong`. Os dois valem.
  */
-export async function ping(baseUrl: string, cookie: string): Promise<boolean> {
+export async function ping(baseUrl: string, cookie: string, signal?: AbortSignal): Promise<boolean> {
   const resposta = await fetch(`${baseUrl}/portal/p/api/servlet/ping`, {
     method: 'POST',
     headers: { cookie },
+    ...(signal ? { signal } : {}),
     redirect: 'manual',
   });
 
@@ -73,12 +76,13 @@ export async function findUserByLogin(
   baseUrl: string,
   cookie: string,
   login: string,
+  signal?: AbortSignal,
 ): Promise<UsuarioFluig> {
   const url =
     `${baseUrl}/portal/api/rest/wcmservice/rest/user/findUserByLogin` +
     `?login=${encodeURIComponent(login)}`;
 
-  const resposta = await fetch(url, { headers: { cookie }, redirect: 'manual' });
+  const resposta = await fetch(url, { headers: { cookie }, redirect: 'manual', ...(signal ? { signal } : {}) });
   const texto = await resposta.text();
 
   let conteudo: { content?: { tenantId?: number; userCode?: string } | null };
