@@ -60,8 +60,13 @@ import { criarFormulario, lerCampo as lerCampoDeFormulario } from './commands/fo
 import { abrirPreview, consultaDoServidor, fecharPreview, executarServidorPreview } from './form/preview-session.js';
 import { baixarStyleGuide, diretorioDoCache } from './form/style-guide.js';
 import type { ContextoPreview, ModoPreview } from './form/frame-api.js';
+import { runWebApp } from './web/session.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
+
+  fluigctl ui [pasta] [--no-open]
+      abre um webapp local em primeiro plano para navegar pelo projeto e editar diagramas;
+      código permanece somente leitura; sem servidores ou transferências. Ctrl+C encerra a sessão
 
   fluigctl server ls
   fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]
@@ -1577,6 +1582,15 @@ async function comandoDiagram(argv: string[]): Promise<void> {
   throw new ErroFluigctl(uso, 2);
 }
 
+async function comandoUi(argv: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args: argv, allowPositionals: true,
+    options: { 'no-open': { type: 'boolean', default: false } },
+  });
+  if (positionals.length > 1) throw new ErroFluigctl('uso: fluigctl ui [pasta] [--no-open]', 2);
+  await runWebApp(positionals[0] ?? process.cwd(), { openBrowser: !values['no-open'] });
+}
+
 async function main(argv: string[]): Promise<void> {
   const comando = argv[0];
 
@@ -1585,6 +1599,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (comando === 'ui') return comandoUi(argv.slice(1));
   if (comando === 'server') return comandoServer(argv.slice(1));
   if (comando === 'skill') return comandoSkill(argv.slice(1));
   if (comando === 'diagram') return comandoDiagram(argv.slice(1));

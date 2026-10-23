@@ -1,0 +1,181 @@
+import { createHash } from 'node:crypto';
+import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+export const PROJECT_LIMITS = Object.freeze({ fileBytes: 512 * 1024, entries: 500, scannedEntries: 2000, depth: 32 });
+
+export class ProjectError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
+}
+
+const excludedDirectories = new Set(['node_modules', 'dist', 'build', 'target', 'vendor']);
+const secretName = /^(?:env|servers\.json|credentials(?:\..*)?|passwords?(?:\..*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?)$/i;
+const secretExtension = /\.(?:pem|key|p12|pfx|jks|keystore)$/i;
+const textExtensions = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json', '.html', '.htm', '.css', '.scss', '.less', '.xml', '.process', '.md', '.txt', '.csv', '.sql', '.yaml', '.yml', '.properties', '.java', '.ftl', '.vm', '.svg']);
+
+function allowed(name: string): boolean {
+  return !name.startsWith('.') && !secretName.test(name) && !secretExtension.test(name) && !excludedDirectories.has(name.toLowerCase());
+}
+
+function parts(path: string): string[] {
+  if (path.length > 4096 || /[\\\x00-\x1f\x7f]/.test(path) || isAbsolute(path) || /^[A-Za-z]:/.test(path)) {
+    throw new ProjectError(403, 'Caminho não permitido.');
+  }
+  if (path === '') return [];
+  const result = path.split('/');
+  if (result.length > PROJECT_LIMITS.depth || result.some((p) => !p || p === '.' || p === '..' || !allowed(p))) {
+    throw new ProjectError(403, 'Caminho não permitido.');
+  }
+  return result;
+}
+
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`));
+}
+
+export interface ProjectEntry { name: string; path: string; kind: 'directory' | 'file' }
+export type ProjectFile = { path: string; size: number } & (
+  | { kind: 'text'; content: string; revision: string }
+  | { kind: 'binary' | 'too-large' | 'unsupported' }
+);
+
+/** A single immutable root. No project code is imported, rendered or executed. */
+export function openProject(input: string) {
+  let root: string;
+  try {
+    root = realpathSync(resolve(input));
+    if (!statSync(root).isDirectory()) throw new Error();
+  } catch { throw new ProjectError(400, 'Escolha uma pasta de projeto existente.'); }
+  const identity = statSync(root);
+
+  function checked(path: string): string {
+    const now = lstatSync(root);
+    if (!now.isDirectory() || now.dev !== identity.dev || now.ino !== identity.ino) {
+      throw new ProjectError(409, 'A pasta do projeto mudou. Reinicie a interface.');
+    }
+    let current = root;
+    for (const part of parts(path)) {
+      current = join(current, part);
+      if (lstatSync(current).isSymbolicLink()) throw new ProjectError(403, 'Links simbólicos não são abertos nesta etapa.');
+    }
+    const canonical = realpathSync(current);
+    if (!inside(root, canonical)) throw new ProjectError(403, 'Caminho fora do projeto.');
+    return canonical;
+  }
+
+  return {
+    name: basename(root) || root,
+    diagramTarget(path: string) {
+      if (!path.toLowerCase().endsWith('.process')) throw new ProjectError(400, 'Selecione um diagrama .process.');
+      const file = checked(path);
+      const optionalDirectory = (directory: string, scripts = false) => {
+        if (!inside(root, directory)) throw new ProjectError(403, 'Abra a raiz do projeto para editar diagramas e seus scripts.');
+        let current = root;
+        for (const part of parts(relative(root, directory).split(sep).join('/'))) {
+          current = join(current, part);
+          try {
+            const info = lstatSync(current);
+            if (!info.isDirectory() || info.isSymbolicLink()) throw new ProjectError(403, 'Pasta auxiliar do diagrama não permitida.');
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+            throw error;
+          }
+        }
+        if (scripts) {
+          const dir = opendirSync(directory);
+          let scanned = 0;
+          try {
+            for (;;) {
+              const entry = dir.readSync();
+              if (!entry) break;
+              if (++scanned > PROJECT_LIMITS.scannedEntries || entry.isSymbolicLink()) throw new ProjectError(403, 'A pasta de scripts contém links ou excede o limite de inspeção.');
+              if (entry.name.endsWith('.js')) {
+                const info = lstatSync(join(directory, entry.name));
+                if (!allowed(entry.name) || !info.isFile() || info.size > PROJECT_LIMITS.fileBytes) throw new ProjectError(403, 'Script auxiliar não permitido ou acima do limite de leitura.');
+              }
+            }
+          } finally { dir.closeSync(); }
+        }
+      };
+      const validate = (extras: readonly string[] = []) => {
+        if (checked(path) !== file || !lstatSync(file).isFile()) throw new ProjectError(403, 'O caminho do diagrama mudou.');
+        if (lstatSync(file).size > PROJECT_LIMITS.fileBytes) throw new ProjectError(403, 'Diagrama acima do limite de leitura.');
+        const folder = dirname(file);
+        const scripts = basename(folder) === 'diagrams' && basename(dirname(folder)) === 'workflow' ? join(dirname(folder), 'scripts') : undefined;
+        if (scripts) optionalDirectory(scripts, true);
+        for (const extra of extras) {
+          if (!scripts || dirname(extra) !== scripts || !inside(root, extra)) throw new ProjectError(403, 'Destino de script fora do projeto.');
+          parts(relative(root, extra).split(sep).join('/')); // Also reject forbidden names before creating them.
+        }
+        // The existing viewer discovers mechanism names up the workspace tree.
+        for (let dir = folder, depth = 0; inside(root, dir) && depth < 5; dir = dirname(dir), depth++) {
+          optionalDirectory(join(dir, 'mechanisms'));
+          if (dir === root) break;
+        }
+      };
+      validate();
+      return { file, root, validate };
+    },
+    tree(path = ''): { entries: ProjectEntry[]; truncated: boolean } {
+      const dir = checked(path);
+      if (!statSync(dir).isDirectory()) throw new ProjectError(400, 'O caminho não é uma pasta.');
+      const entries: ProjectEntry[] = [];
+      const handle = opendirSync(dir);
+      let scanned = 0;
+      let truncated = false;
+      try {
+        for (;;) {
+          const entry = handle.readSync();
+          if (!entry) break;
+          if (++scanned > PROJECT_LIMITS.scannedEntries) { truncated = true; break; }
+          if (!allowed(entry.name) || (!entry.isDirectory() && !entry.isFile())) continue;
+          if (entries.length === PROJECT_LIMITS.entries) { truncated = true; break; }
+          entries.push({ name: entry.name, path: path ? `${path}/${entry.name}` : entry.name, kind: entry.isDirectory() ? 'directory' : 'file' });
+        }
+      } finally { handle.closeSync(); }
+      // Recheck before returning even metadata if a directory was replaced.
+      if (checked(path) !== dir) throw new ProjectError(409, 'A pasta mudou. Atualize a árvore.');
+      entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1);
+      return { entries, truncated };
+    },
+    file(path: string): ProjectFile {
+      if (!path) throw new ProjectError(400, 'Selecione um arquivo.');
+      const canonical = checked(path);
+      const before = lstatSync(canonical);
+      if (!before.isFile()) throw new ProjectError(400, 'O caminho não é um arquivo regular.');
+      const fd = openSync(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
+      try {
+        const opened = fstatSync(fd);
+        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || checked(path) !== canonical) {
+          throw new ProjectError(409, 'O arquivo mudou. Abra novamente.');
+        }
+        // On Linux, verify the descriptor itself, not just the requested path.
+        if (process.platform === 'linux' && !inside(root, realpathSync(`/proc/self/fd/${fd}`))) {
+          throw new ProjectError(403, 'Caminho fora do projeto.');
+        }
+        const base = { path, size: opened.size };
+        if (opened.size > PROJECT_LIMITS.fileBytes) return { ...base, kind: 'too-large' };
+        if (!textExtensions.has(extname(path).toLowerCase()) && !/^(?:Dockerfile|Makefile|LICENSE)$/i.test(basename(path))) return { ...base, kind: 'unsupported' };
+        const bytes = Buffer.alloc(PROJECT_LIMITS.fileBytes + 1);
+        let length = 0;
+        while (length < bytes.length) {
+          const read = readSync(fd, bytes, length, bytes.length - length, null);
+          if (!read) break;
+          length += read;
+        }
+        if (length > PROJECT_LIMITS.fileBytes) return { ...base, kind: 'too-large' };
+        const after = fstatSync(fd);
+        if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || checked(path) !== canonical) {
+          throw new ProjectError(409, 'O arquivo mudou durante a leitura. Abra novamente.');
+        }
+        const data = bytes.subarray(0, length);
+        let content: string;
+        try { content = new TextDecoder('utf-8', { fatal: true }).decode(data); }
+        catch { return { ...base, kind: 'binary' }; }
+        if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) return { ...base, kind: 'binary' };
+        return { ...base, kind: 'text', content, revision: createHash('sha256').update(data).digest('hex') };
+      } finally { closeSync(fd); }
+    },
+  };
+}

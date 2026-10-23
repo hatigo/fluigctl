@@ -1,0 +1,187 @@
+# Webapp local do fluigctl — servidores, projeto e transferências
+
+Status: E0/E1 implementados; E2–E6 pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
+
+## 1. Objetivo e escopo confirmado
+
+Oferecer ao usuário uma interface web local que começa a substituir o Eclipse nos fluxos já atendidos pelo CLI:
+
+- uma pasta de projeto por sessão;
+- cadastro, edição, listagem e teste de servidores;
+- árvore de arquivos e visualização de código, somente leitura;
+- catálogo remoto com busca e importação individual de artefatos;
+- publicação individual, com validação/dry-run e confirmação explícita;
+- andamento e resultado de cada operação;
+- publicação em produção exclusivamente no terminal.
+
+A interface reutiliza a configuração do usuário, as regras e os clientes existentes. Não executa publicações reais nem altera cadastros durante o desenvolvimento sem autorização específica do usuário.
+
+Fora do escopo: edição/salvamento livre de código, criação de um novo editor visual (o editor existente de diagramas é integrado em E1a), execução de scripts do projeto, terminal web, múltiplos projetos por sessão, transferências em lote, instalação de helper pela interface, suporte novo a artefatos, mudanças no Atlas, commit e push automáticos.
+
+## 2. Descobertas no repositório
+
+- `src/cli.ts`: comandos e validação de argumentos existentes.
+- `src/config.ts`: cadastro global em `configPath()`, senha separada em `envFilePath()`, resolução de credenciais exclusivamente no backend.
+- `src/commands/server.ts`, `server-test.ts`, `server-ui.ts`: operações e fluxo atual de cadastro no terminal.
+- `src/guard.ts`: confirmação de produção exige terminal; preservar integralmente.
+- `src/commands/push-*.ts`: funções de domínio para publicar e fazer dry-run, com resultados tipados.
+- `src/commands/pull.ts`: importação e comparação local, com funções que já aceitam raiz e outras que ainda dependem de `.`/caminhos fornecidos.
+- `src/fluig/*-service.ts`: listagens de datasets customizados, formulários, processos, eventos e mecanismos.
+- `src/fluig/widget-helper.ts`: catálogo e download de widgets dependem do helper; ausência não autoriza instalação automática.
+- `src/form/preview-session.ts` e `src/diagram/viewer.ts`: precedentes de HTTP local e abertura do navegador; reaproveitar utilidades pequenas quando isso não acoplar os ciclos de vida.
+
+Cuidados encontrados, a confirmar com testes antes de reaproveitar código:
+
+1. O `salvar` de `server-ui.ts` grava senha fornecida antes de validar o login e depois reconstrói o cadastro. Não copiá-lo como se já oferecesse persistência transacional ou preservação de `prod`/`passwordEnv` em todas as edições.
+2. `aplicarPull` não é, por si só, um confinamento seguro de paths nem uma transação de múltiplos arquivos. Há escrita sequencial. O contrato web precisa verificar todos os destinos antes de escrever e relatar corretamente falhas parciais.
+3. Alguns pulls usam `aplicarPull('.', ...)`; nenhum handler deve mudar `process.cwd()` durante requisições concorrentes.
+4. Os serviços de push validam e leem arquivos durante a operação. Um dry-run anterior não deve autorizar silenciosamente bytes ou destino diferentes na execução.
+
+## 3. Matriz de capacidades
+
+| Tipo na interface | Publicação | Importação/catalogação |
+| --- | --- | --- |
+| Dataset customizado | `pushDataset` | catálogo customizado + `pullDataset` |
+| Formulário | `pushForm` | catálogo de formulários + `pullForm` por documentId selecionado |
+| Processo — scripts | `pushProcess` | catálogo de processos + `pullProcess` |
+| Processo — diagrama completo | `pushDiagram` | catálogo de processos + `pullDiagram` |
+| Widget | `pushWcm`, tipo widget | catálogo/helper existente + `pullWidget` |
+| Layout WCM | `pushWcm`, tipo layout | indisponível, explicar ausência de suporte |
+| Evento global | `pushEvent` | catálogo + `pullEvent` com ID obrigatório na interface |
+| Mecanismo de atribuição | `pushMechanism` | catálogo + `pullMechanism` com ID obrigatório na interface |
+
+Ações de scripts e diagrama ficam claramente distintas: publicar o diagrama já inclui scripts; não disparar um segundo push de scripts automaticamente. Listagem remota não implica que todo item seja importável: recusas de conversão e permissões continuam visíveis. Não chamar dataset run automaticamente: datasets podem ter efeitos colaterais.
+
+## 4. Arquitetura proposta
+
+### Alternativas comparadas
+
+**A. Interface sobre subprocessos CLI:** preserva isolamento de cwd e terminal, mas exige interpretar saída textual, dificulta catálogo/diff e torna o contrato da tela dependente de mensagens humanas. Melhor para um protótipo descartável.
+
+**B. Interface HTTP tipada sobre funções existentes:** mantém erros e resultados estruturados, permite clientes falsos nos testes e concentra políticas de segurança. Exige resolver explicitamente raiz do projeto e preparação/execução de transferências.
+
+Escolha proposta: **B**. Não oferecer um endpoint genérico para comandos, flags ou shell. Clientes externos e filesystem são seams justificadas por testes; não introduzir uma camada de plugin genérica ou registro extensível sem necessidade.
+
+### Organização proposta
+
+- `src/web/session.ts`: raiz canônica, ciclo de vida, abertura do navegador e encerramento.
+- `src/web/server.ts`: HTTP, autenticação local, schemas e roteamento finito.
+- `src/web/project.ts`: árvore e leitura confinadas, classificação de artefatos e caminhos seguros.
+- `src/web/servers.ts`: edição segura do cadastro existente e DTOs sem segredos.
+- `src/web/catalog.ts`: catálogo por capacidade, busca e normalização dos resultados.
+- `src/web/transfers.ts`: preparar, confirmar, executar e consultar operações individuais.
+- assets de interface separados do servidor, com cópia explícita no build/pacote.
+- funções compartilhadas pequenas em `src/commands/` quando CLI e web realmente usarem a mesma regra; não reescrever os comandos por conveniência da tela.
+
+Frontend inicial: HTML/CSS e JavaScript modular, sem framework nem editor pesado como requisito. Visualização de código em texto escapado. Validar o processo de build/empacotamento antes de fixar caminhos de assets.
+
+Entrada proposta: `fluigctl ui [pasta]`, raiz padrão no cwd. Servidor em primeiro plano, abre navegador e encerra com Ctrl+C. Uma raiz imutável por processo. Não alterar o ciclo de vida dos visualizadores existentes.
+
+## 5. Contratos e salvaguardas
+
+### HTTP e conteúdo local
+
+- Escutar apenas em `127.0.0.1`, porta dinâmica; não usar `0.0.0.0`.
+- Token aleatório por sessão; autenticação em todas as APIs, validação estrita de Host/Origin, sem CORS permissivo, proteção contra CSRF e DNS rebinding. Definir o bootstrap do token sem vazá-lo em logs, referers ou assets externos.
+- CSP restritiva e `Referrer-Policy: no-referrer`; sem analytics/CDN.
+- Arquivos do projeto são dados, nunca conteúdo executável: não servir HTML/SVG/JS do projeto como aplicação, nem usar innerHTML com conteúdo desses arquivos.
+- Schemas finitos, limites de payload, tamanho de arquivo, profundidade/listagem e histórico. Sem leitura arbitrária por path absoluto enviado pelo browser.
+- Árvore sob raiz canônica; rejeitar traversal, paths codificados maliciosos, symlinks que escapam e arquivos especiais. Validar também nomes vindos do servidor e de arquivos compactados.
+- Não expor `.env`, chaves, `.vscode/servers.json`, metadados Git ou outros arquivos conhecidos de credenciais. Não prometer detectar todo segredo embutido em código-fonte comum. Binários e arquivos grandes recebem aviso, não decodificação arbitrária.
+- A raiz limita os arquivos do projeto; a configuração global do usuário continua acessível somente pelos serviços específicos de servidores, nunca pelo navegador de arquivos.
+
+### Servidores e produção
+
+- DTO de servidor sem senha/cookie; senha nova é entrada de uso restrito, nunca devolvida. Nenhuma leitura de arquivos reais de credenciais durante implementação/testes.
+- Validar credenciais e descoberta de companyId/userCode antes da persistência. Senha omitida conserva a credencial atual; edição conserva `prod` e a referência à senha, salvo alteração explicitamente autorizada.
+- Evitar gravação parcial e perda de atualização concorrente: versões/hashes para recusar edição obsoleta e escrita serializada da configuração. Definir compensação se falhar o segundo arquivo de uma atualização de configuração+senha.
+- A web pode cadastrar servidor como produção ou manter a classificação existente, mas não desmarcar produção. Renomear/editar não remove essa marca. Alias diferente para um endpoint já conhecido como produção não autoriza publicação web.
+- Validar host/porta/protocolo com schema próprio, sem credenciais embutidas na URL; preservar controles de autenticação/TLS existentes.
+- Não se promete descobrir se um host novo é produção: a marcação inicial correta é responsabilidade do usuário. Não construir um classificador de ambientes nesta entrega.
+- Recarregar a configuração e conferir produção no momento da execução, não apenas na montagem da tela. Bloqueio no backend além do botão desabilitado.
+- Para produção: dry-run de leitura pode ser apresentado; execução web é recusada. Gerar comando de terminal com argumentos escapados, sem senha/token e sem execução automática. O guard atual continua intacto.
+
+### Importação/publicação
+
+- Preparação gera resumo ligado a servidor, identidade/configuração, artefato, opções e estado dos arquivos. Confirmação usa ID opaco, de uso único, com expiração e limite de retenção; não aceita flags extras do browser.
+- Invalidar preparação após edição do servidor, troca de alvo/opções ou alteração dos arquivos relevantes. Revalidar antes do efeito. Não substituir revisão humana por um segundo dry-run que silenciosamente aceite novas mudanças.
+- Serializar operações de transferência nesta primeira entrega; clique duplo/retry não publica duas vezes. Consulta de status pode ser repetida; execução não é automaticamente repetida.
+- Push: explicitar criar/atualizar, versão de formulário, liberação de processo e demais opções suportadas. Preservar avisos de documentId, novos campos, grupos, widgets Java e substituição da lista de eventos globais.
+- Pull: conferir todos os destinos e listar novos/iguais/diferentes. Diferenças exigem confirmação específica de sobrescrita; arquivos só locais não são apagados. Uma confirmação não autoriza mudanças locais posteriores.
+- Preferir separar aquisição do payload e aplicação local: conteúdo importado precisa corresponder ao resumo confirmado. Se uma releitura remota mudar a preparação, exigir nova confirmação.
+- Para push, usar fonte estável ou recusar mudança durante a execução; escolher a menor adaptação que garanta que o conteúdo enviado seja o confirmado. Não confundir isso com o redesenho pendente do inspetor de formulário.
+- Cancelar antes da execução é seguro; depois que o servidor recebeu uma escrita, não prometer rollback/cancelamento. Timeout ou perda de conexão pode ter resultado remoto incerto: informar e orientar verificação, sem retry automático.
+- Mostrar estado real: preparado, aguardando confirmação, executando, concluído, falhou ou resultado incerto. WCM aceito não significa instalação finalizada.
+
+## 6. Etapas incrementais
+
+Cada etapa é um checkpoint verificável, não um commit/push automático.
+
+### E0 — Baseline e contratos de reutilização
+
+Registrar HEAD, status e hashes, separando alterações herdadas. Levantar assinaturas/opções reais por tipo. Cobrir os riscos de cadastro e cwd apontados acima. Definir DTOs mínimos e fixtures de catálogo/transferência. Congelar a matriz de capacidades e os limites de segurança.
+
+Aceite: nenhum arquivo herdado alterado; escolhas de raiz, credenciais e contrato de transferência testáveis e documentadas.
+
+### E1 — Servidor local, navegação e visualização
+
+Implementar sessão/CLI, segurança HTTP, assets empacotados, árvore e visualização somente leitura. Estados vazio, binário, grande, proibido, removido e sem conexão. Sem endpoint de edição.
+
+Aceite: iniciar em projeto temporário e abrir arquivos; testes de token/Host/Origin, traversal/symlink e conteúdo malicioso; encerramento limpa recursos. Conteúdo do projeto não executa no contexto do app.
+
+### E1a — Extensão solicitada: diagramas interativos e editáveis
+
+Substituir a imagem estática pelo mesmo visualizador/editor de `fluigctl diagram open`, sem reimplementar suas ferramentas. A navegação é imediata; as ações existentes de edição gravam no projeto local, inclusive scripts de service tasks quando aplicável. Manter histórico/conflitos e os padrões do CLI standalone.
+
+Incorporar o editor em origem separada, sem acesso à credencial/DOM da aplicação principal. A abertura é autenticada, há somente um editor ativo por sessão, e troca de arquivo/encerramento libera seus recursos. Confinar diagrama e scripts auxiliares à raiz escolhida; revalidar caminhos antes das operações, inclusive após ler corpos assíncronos. Não expor escrita genérica, editor de formulários ou novas capacidades de publicação.
+
+Aceite: navegador real demonstra zoom/seleção, edição local, desfazer/refazer e leitura externa atualizada; testes de origem/token, troca de sessão, symlinks no diagrama/scripts e fechamento tardio; comportamento standalone preservado. [webapp-local.md](webapp-local.md) descreve operação, limites e histórico.
+
+### E2 — Cadastro e edição de servidores
+
+Adicionar listagem, criação, edição e teste de conexão, mantendo cadastro global e segredos no backend. Extrair apenas regras compartilhadas necessárias; qualquer ajuste do TUI fica em checkpoint próprio, com testes antes/depois, nunca como reescrita ampla.
+
+Aceite: credencial inválida não muda cadastro nem senha; edição não perde marca prod; concorrência não sobrescreve cadastro recente; respostas/logs não expõem segredo; web não consegue desmarcar produção.
+
+### E3 — Catálogo remoto e preparação de importação
+
+Listar/buscar por tipo e selecionar por identidade estável, nunca só por nome exibido. Adaptar raízes explicitamente. Apresentar destino e comparação local. Layout e helper ausente mostram a limitação; não instalam nada.
+
+Aceite: todos os catálogos suportados testados, uma seleção por vez, erros de conexão/permissão distintos de catálogo vazio; preparar não escreve nem localmente nem no servidor.
+
+### E4 — Importação confirmada
+
+Implementar confirmação normal e de sobrescrita, aplicação confinada e atualização da árvore. Rejeitar plano expirado/repetido, alterações locais e destinos inseguros. Definir e testar comportamento de falha de disco: não declarar atomicidade multi-arquivo se não houver compensação demonstrada.
+
+Aceite: sucesso por tipo, conflito sem escrita silenciosa, arquivos só locais preservados; hostil remoto não escreve fora da raiz nem em áreas protegidas; sem efeitos remotos.
+
+### E5 — Publicação manual
+
+Descobrir/classificar artefatos locais, formulário de opções por tipo, dry-run, confirmação e execução. Reutilizar funções de push e checagens existentes. Produção recebe comando de terminal, nunca execução web. Aplicar controle de duplicidade e resultados incertos.
+
+Aceite: cada tipo suportado cobre preparar/executar/erro com servidor falso; dry-run não escreve; duas confirmações não duplicam envio; bytes e alvo correspondem à confirmação; edição de cadastro ou promoção a prod revoga autorização.
+
+### E6 — Validação integrada, revisão e documentação
+
+Executar typecheck, build, testes focados e suíte completa; comparar falhas com baseline quando necessário, sem presumir preexistência. Testar pacote/árvore isolada com manifests commitados. Revisão independente Standards/Spec e revisão explícita da superfície de arquivos/credenciais/produção.
+
+Exercitar no navegador: navegação por teclado, formulários, confirmação, conflito, erro de rede e bloqueio de produção. Clientes falsos/fixtures são padrão; testes com servidores reais somente com autorização específica e artefatos de teste escolhidos pelo usuário. Não publicar nem cadastrar servidores reais como efeito de teste automático.
+
+Documentar comando de abertura/encerramento, artefatos suportados e limitações. Relatório distingue código implementado, testes automatizados, QA de browser e validação real; não inferir uma evidência da outra.
+
+## 7. Critérios de aceite finais
+
+1. Webapp inicia limitado a um projeto, sem expor interface de rede pública.
+2. Usuário navega e visualiza código sem editá-lo ou executá-lo.
+3. Usuário cadastra/edita/testa servidores usando o cadastro existente, sem vazamento ou perda silenciosa de credenciais.
+4. Catálogo permite buscar e importar individualmente todos os tipos que o CLI consegue importar.
+5. Importação mostra destino/conflitos e não sobrescreve sem confirmação específica.
+6. Publicação individual de todos os tipos suportados passa por dry-run e confirmação; opções e avisos de cada tipo permanecem explícitos.
+7. Produção é bloqueada no backend web; comando manual preserva guard de terminal; edição/alias não desmarca proteção conhecida.
+8. Requisições inválidas, obsoletas, duplicadas ou fora da raiz não produzem efeitos.
+9. Testes e revisão independentes não indicam regressão atribuível ao recorte; falhas externas são registradas com evidência.
+10. CLI, visualizadores existentes, baseline não commitado e estado Atlas permanecem preservados.
+
+## 8. Próxima ação
+
+Validar a extensão E1a solicitada pelo usuário. E2–E6 continuam como próximos checkpoints, sem início automático. Este documento não autoriza execução em servidores reais, commit ou push.

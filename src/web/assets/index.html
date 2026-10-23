@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>fluigctl — Projeto local</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><div><strong>fluigctl</strong><span id="project-name">Projeto local</span></div><span id="mode" class="badge">Código somente leitura</span></header>
+  <p id="status" role="status" aria-live="polite">Conectando à sessão local…</p>
+  <main>
+    <aside aria-label="Arquivos do projeto">
+      <div class="section-heading"><h1>Arquivos</h1><button id="refresh" type="button" disabled>Atualizar</button></div>
+      <p class="hint">Pastas ocultas, dependências, saídas de build, links simbólicos e nomes conhecidos de credenciais não são exibidos.</p>
+      <ul id="files" aria-label="Pastas e arquivos"></ul>
+    </aside>
+    <section class="viewer" aria-label="Visualização do arquivo">
+      <div class="section-heading"><h2 id="file-name">Selecione um arquivo</h2><button id="reload-file" type="button" disabled>Reler arquivo</button></div>
+      <p id="file-info">Abra um arquivo para consultar o código ou visualizar um diagrama .process. Diagramas usam o editor existente; o código continua somente leitura.</p>
+      <div id="diagram-viewer" hidden>
+        <div class="diagram-controls"><button id="diagram-fullscreen" type="button">Tela cheia</button><span>Editar grava no projeto. Use Desfazer/Refazer no editor.</span></div>
+        <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
+      </div>
+      <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo"><code id="content"></code></pre>
+    </section>
+  </main>
+  <footer>Projeto local: código somente leitura e diagramas editáveis. Servidores, importação e publicação ainda não estão disponíveis nesta interface.</footer>
+</body>
+</html>

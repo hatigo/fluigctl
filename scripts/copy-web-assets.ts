@@ -1,0 +1,8 @@
+import { cpSync, mkdirSync } from 'node:fs';
+
+// Compiled location: dist/scripts. Both build and test use the same packaged assets.
+const destination = new URL('../src/web/assets/', import.meta.url);
+mkdirSync(destination, { recursive: true });
+for (const file of ['index.html', 'app.js', 'app.css']) {
+  cpSync(new URL(`../../src/web/assets/${file}`, import.meta.url), new URL(file, destination));
+}

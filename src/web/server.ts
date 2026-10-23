@@ -1,0 +1,121 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { openProject, PROJECT_LIMITS, ProjectError } from './project.js';
+import { renderProjectDiagram } from './diagram.js';
+import { diagramSessions } from './diagram-session.js';
+
+const ASSETS = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/app.css': ['app.css', 'text/css; charset=utf-8'],
+} as const;
+
+function authenticated(req: IncomingMessage, token: string): boolean {
+  const value = Buffer.from(req.headers.authorization ?? '');
+  const expected = Buffer.from(`Bearer ${token}`);
+  return value.length === expected.length && timingSafeEqual(value, expected);
+}
+
+function reply(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+
+function queryPath(url: URL): string {
+  if ([...url.searchParams.keys()].some((key) => key !== 'path') || url.searchParams.getAll('path').length > 1) {
+    throw new ProjectError(400, 'Parâmetros inválidos.');
+  }
+  return url.searchParams.get('path') ?? '';
+}
+
+export interface LocalWebApp {
+  /** Token is in the fragment, never sent as a URL path/query or Referer. */
+  url: string;
+  close(): Promise<void>;
+}
+
+/** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string } = {}): Promise<LocalWebApp> {
+  const project = openProject(root);
+  // Fail before listening if the installed package is missing its static assets.
+  const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
+    body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
+  }]));
+  const token = randomBytes(32).toString('hex');
+  let origin = '';
+  const editors = diagramSessions(project, () => origin, options.diagramStateDirectory);
+  const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
+    res.setHeader('cache-control', 'no-store');
+    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; frame-src http://127.0.0.1:*; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    try {
+      if (req.headers.host !== new URL(origin).host || (req.headers.origin !== undefined && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] !== undefined && !['same-origin', 'none'].includes(String(req.headers['sec-fetch-site'])))) {
+        return reply(res, 403, { error: 'Origem não permitida.' });
+      }
+      if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.length > 8192) return reply(res, 400, { error: 'Requisição inválida.' });
+      const url = new URL(req.url, origin);
+      if (url.origin !== origin) return reply(res, 400, { error: 'Requisição inválida.' });
+      if (req.method === 'POST' && ['/api/diagram/open', '/api/diagram/close'].includes(url.pathname)) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (req.headers['transfer-encoding'] || (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) return reply(res, 400, { error: 'Corpo de requisição não permitido.' });
+        if (url.pathname === '/api/diagram/open') return reply(res, 200, await editors.open(queryPath(url)));
+        if ([...url.searchParams.keys()].some((key) => key !== 'session') || url.searchParams.getAll('session').length !== 1 || !/^[a-f0-9]{32}$/.test(url.searchParams.get('session') ?? '')) throw new ProjectError(400, 'Sessão do diagrama inválida.');
+        await editors.close(url.searchParams.get('session')!);
+        return reply(res, 200, { ok: true });
+      }
+      if (req.method !== 'GET') {
+        res.setHeader('allow', 'GET');
+        return reply(res, 405, { error: 'Método não permitido. O código permanece somente leitura.' });
+      }
+      if (req.headers['transfer-encoding'] || (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) return reply(res, 400, { error: 'Corpo de requisição não permitido.' });
+      const asset = assets.get(url.pathname);
+      if (asset) {
+        if (url.search) return reply(res, 400, { error: 'Parâmetros inválidos.' });
+        res.writeHead(200, { 'content-type': asset.type });
+        return res.end(asset.body);
+      }
+      if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida. Abra o endereço fornecido pelo terminal.' });
+      if (url.pathname === '/api/project') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, { name: project.name, readOnly: false, codeReadOnly: true, diagramEditing: true, limits: PROJECT_LIMITS });
+      }
+      if (url.pathname === '/api/tree') return reply(res, 200, project.tree(queryPath(url)));
+      if (url.pathname === '/api/file') return reply(res, 200, project.file(queryPath(url)));
+      if (url.pathname === '/api/diagram') return reply(res, 200, renderProjectDiagram(project.file(queryPath(url))));
+      return reply(res, 404, { error: 'Recurso não disponível.' });
+    } catch (error) {
+      if (error instanceof ProjectError) return reply(res, error.status, { error: error.message });
+      const code = (error as NodeJS.ErrnoException).code;
+      const status = code === 'ENOENT' || code === 'ENOTDIR' ? 404 : code === 'EACCES' || code === 'EPERM' || code === 'ELOOP' ? 403 : 500;
+      return reply(res, status, { error: status === 404 ? 'Arquivo ou pasta não encontrado. Atualize a árvore.' : status === 403 ? 'Acesso não permitido.' : 'Não foi possível ler o projeto.' });
+    }
+  });
+  server.requestTimeout = 10_000;
+  server.headersTimeout = 10_000;
+  server.keepAliveTimeout = 1000;
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve(); });
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Não foi possível abrir a interface local.');
+  origin = `http://127.0.0.1:${address.port}`;
+  let closing: Promise<void> | undefined;
+  return {
+    url: `${origin}/#${token}`,
+    close() {
+      closing ??= (async () => {
+        const disposing = editors.dispose();
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => error ? reject(error) : resolve());
+          server.closeAllConnections();
+        });
+        await disposing;
+      })();
+      return closing;
+    },
+  };
+}

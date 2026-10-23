@@ -62,6 +62,10 @@ const NIVEIS = 30;
 
 export const hash = (texto: string): string => createHash('sha256').update(texto).digest('hex');
 
+function validarTamanho(texto: string, limiteBytes?: number): void {
+  if (limiteBytes !== undefined && Buffer.byteLength(texto, 'utf8') > limiteBytes) throw new EdicaoInvalida(`a edição excederia o limite de ${limiteBytes} bytes; nada foi gravado`);
+}
+
 /** XML 1.0: permite tab, LF e CR; rejeita controles, não caracteres Unicode normais. */
 export function validarNome(nome: string): void {
   for (const caractere of nome) {
@@ -203,6 +207,7 @@ export function aplicarEdicao(
   hashBase?: string,
   /** Arquivos a criar junto, calculados depois da transformação. Nunca sobrescrevem. */
   extras?: () => ArquivoCriado[],
+  limiteBytes?: number,
 ): ResultadoAplicacao {
   const arquivo = caminhoReal(arquivoInformado);
   const antes = readFileSync(arquivo, 'utf8');
@@ -210,6 +215,7 @@ export function aplicarEdicao(
     throw new ConflitoEdicao('arquivo-alterado', 'o arquivo mudou desde que a tela foi desenhada; a tela já foi atualizada, tente de novo');
   }
   const depois = transformar(antes);
+  validarTamanho(depois, limiteBytes);
   // Salvar sem mudar nada não grava nem cria um passo vazio no desfazer.
   if (depois === antes) throw new EdicaoInvalida('nada mudou');
   lerDiagrama(depois); // nunca grava um XML que o próprio visualizador não consiga reler
@@ -226,6 +232,7 @@ export function aplicarEdicao(
     throw new ConflitoEdicao('arquivo-alterado', 'o arquivo mudou durante o salvamento; tente novamente');
   }
   const pedidos = extras ? extras() : [];
+  for (const pedido of pedidos) validarTamanho(pedido.conteudo, limiteBytes);
   const criar = pedidos.filter((e) => !existsSync(e.caminho));
   const existentes = pedidos.filter((e) => existsSync(e.caminho)).map((e) => e.caminho);
   const historico = lerHistorico(arquivo, undoDir);
@@ -270,6 +277,7 @@ function apagarCriados(arquivos: ArquivoCriado[]): { apagados: string[]; mantido
 }
 
 export interface PedidoRenomear {
+  limiteBytes?: number;
   arquivo: string;
   id: string;
   nomeOriginal: string;
@@ -325,11 +333,11 @@ export function renomearElemento(pedido: PedidoRenomear): ResultadoEdicao {
     // O rótulo desenhado e o tamanho acompanham o nome, como o Studio refaz ao abrir.
     return ajustarAoNome(novo, renomeados);
   };
-  const r = aplicarEdicao(pedido.arquivo, pedido.undoDir, verificar);
+  const r = aplicarEdicao(pedido.arquivo, pedido.undoDir, verificar, undefined, undefined, pedido.limiteBytes);
   return { arquivo: r.arquivo, id: pedido.id, nome: pedido.nomeNovo, hash: r.hash, avisos: r.avisos };
 }
 
-export function desfazerUltimaEdicao(arquivoInformado: string, undoDir: string): ResultadoEdicao {
+export function desfazerUltimaEdicao(arquivoInformado: string, undoDir: string, limiteBytes?: number, validarExtras?: (arquivos: ArquivoCriado[]) => void): ResultadoEdicao {
   const arquivo = caminhoReal(arquivoInformado);
   const historico = lerHistorico(arquivo, undoDir);
   const passo = historico.desfazer.at(-1);
@@ -338,6 +346,8 @@ export function desfazerUltimaEdicao(arquivoInformado: string, undoDir: string):
   if (hash(atual) !== passo.hashDepois) {
     throw new ConflitoEdicao('arquivo-alterado', 'o arquivo mudou depois da edição; desfazer apagaria essas mudanças');
   }
+  validarExtras?.(passo.criados ?? []);
+  validarTamanho(passo.antes, limiteBytes);
   lerDiagrama(passo.antes);
   historico.desfazer.pop();
   historico.refazer.push({ depois: atual, hashAntes: hash(passo.antes), ...(passo.criados ? { criados: passo.criados } : {}) });
@@ -347,7 +357,7 @@ export function desfazerUltimaEdicao(arquivoInformado: string, undoDir: string):
   return { arquivo, id: '', nome: '', hash: hash(passo.antes), avisos: [], ...(passo.criados ? { apagados, mantidos } : {}) };
 }
 
-export function refazerEdicao(arquivoInformado: string, undoDir: string): ResultadoEdicao {
+export function refazerEdicao(arquivoInformado: string, undoDir: string, limiteBytes?: number, validarExtras?: (arquivos: ArquivoCriado[]) => void): ResultadoEdicao {
   const arquivo = caminhoReal(arquivoInformado);
   const historico = lerHistorico(arquivo, undoDir);
   const passo = historico.refazer.at(-1);
@@ -356,6 +366,9 @@ export function refazerEdicao(arquivoInformado: string, undoDir: string): Result
   if (hash(atual) !== passo.hashAntes) {
     throw new ConflitoEdicao('arquivo-alterado', 'o arquivo mudou depois do desfazer; refazer apagaria essas mudanças');
   }
+  validarExtras?.(passo.criados ?? []);
+  validarTamanho(passo.depois, limiteBytes);
+  for (const criado of passo.criados ?? []) validarTamanho(criado.conteudo, limiteBytes);
   lerDiagrama(passo.depois);
   historico.refazer.pop();
   historico.desfazer.push({ antes: atual, hashDepois: hash(passo.depois), ...(passo.criados ? { criados: passo.criados } : {}) });
@@ -421,6 +434,7 @@ export function trocarCoordenada(tag: string, attr: "x" | "y", valor: number): s
 const TIPOS_FIXOS = new Set(['BpmnPool', 'BpmnSwimLane']);
 
 export interface PedidoMover {
+  limiteBytes?: number;
   arquivo: string;
   id: string;
   dx: number;
@@ -504,7 +518,7 @@ export function moverElemento(pedido: PedidoMover): ResultadoMover {
     raiaAntes = raias(texto);
     raiaDepois = raias(feito.xml);
     return feito.xml;
-  }, pedido.hashBase);
+  }, pedido.hashBase, undefined, pedido.limiteBytes);
   return { ...r, movidos, raiaAntes, raiaDepois };
 }
 
@@ -612,6 +626,7 @@ export function trocarVariasDobrasNoXml(xml: string, novas: Map<string, Ponto[]>
 }
 
 export interface PedidoDobras {
+  limiteBytes?: number;
   arquivo: string;
   id: string;
   pontos: Ponto[];
@@ -620,10 +635,11 @@ export interface PedidoDobras {
 }
 
 export function trocarDobras(pedido: PedidoDobras): ResultadoAplicacao {
-  return aplicarEdicao(pedido.arquivo, pedido.undoDir, (t) => trocarDobrasNoXml(t, pedido.id, pedido.pontos), pedido.hashBase);
+  return aplicarEdicao(pedido.arquivo, pedido.undoDir, (t) => trocarDobrasNoXml(t, pedido.id, pedido.pontos), pedido.hashBase, undefined, pedido.limiteBytes);
 }
 
 export interface PedidoEndireitar {
+  limiteBytes?: number;
   arquivo: string;
   /** Um fluxo (endireita ele), um elemento (todas as ligações dele) ou, sem id, o diagrama inteiro. */
   id?: string;
@@ -675,6 +691,6 @@ export function endireitar(pedido: PedidoEndireitar): ResultadoEndireitar {
     fluxos = r.fluxos;
     if (fluxos.length === 0) throw new EdicaoInvalida('as ligações já estão retas');
     return r.xml;
-  }, pedido.hashBase);
+  }, pedido.hashBase, undefined, pedido.limiteBytes);
   return { ...r, fluxos };
 }

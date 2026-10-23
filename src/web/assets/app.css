@@ -1,0 +1,33 @@
+:root { color-scheme: light; font: 15px system-ui, sans-serif; color: #17283e; background: #f4f6f9; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #142c48; color: #fff; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+header strong { font-size: 23px; }
+#project-name { margin-left: 20px; overflow-wrap: anywhere; }
+.badge { font-size: 13px; padding: 5px 10px; border: 1px solid #99bddc; border-radius: 20px; white-space: nowrap; }
+#status { margin: 0; padding: 10px 24px; min-height: 42px; background: #e5edf5; overflow-wrap: anywhere; }
+#status.error { color: #822020; background: #ffe8e8; }
+main { display: grid; grid-template-columns: minmax(260px, 28%) minmax(0, 1fr); min-height: calc(100vh - 180px); }
+aside { padding: 18px; border-right: 1px solid #d3dce6; min-width: 0; }
+.viewer { min-width: 0; padding: 18px 24px; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1, h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+button { font: inherit; color: #164d7e; background: #fff; border: 1px solid #a6b9cd; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+button:hover:not(:disabled) { background: #e4eef8; }
+button:disabled { cursor: default; opacity: .6; }
+button:focus-visible, pre:focus-visible { outline: 3px solid #1769ad; outline-offset: 2px; }
+.hint, #file-info { color: #4e5d70; font-size: 13px; line-height: 1.5; }
+ul { list-style: none; padding: 0; margin: 8px 0; }
+li ul { margin-left: 15px; border-left: 1px solid #d3dce6; padding-left: 7px; }
+.file-button { width: 100%; text-align: left; background: transparent; border: 0; padding: 6px; overflow-wrap: anywhere; }
+.file-button[aria-current="true"] { color: #123f66; background: #dceaf7; font-weight: 600; }
+.tree-note { font-size: 13px; color: #4e5d70; padding: 6px; overflow-wrap: anywhere; }
+pre { background: #fff; border: 1px solid #d3dce6; border-radius: 5px; min-height: 320px; max-height: 72vh; padding: 18px; overflow: auto; tab-size: 2; }
+code { font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+[hidden] { display: none !important; }
+.diagram-controls { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.diagram-controls span { font-size: 13px; color: #4e5d70; }
+#diagram-frame { display: block; width: 100%; height: 78vh; min-height: 660px; background: #fff; border: 1px solid #d3dce6; border-radius: 5px; }
+#diagram-frame:fullscreen { width: 100vw; height: 100vh; border: 0; }
+footer { padding: 16px 24px; border-top: 1px solid #d3dce6; color: #4e5d70; font-size: 13px; }
+@media (max-width: 720px) { main { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid #d3dce6; } header { flex-wrap: wrap; } #project-name { display: block; margin-left: 0; } pre { max-height: 60vh; } }

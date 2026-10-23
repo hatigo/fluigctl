@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { homedir, platform } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 
 import { ErroFluigctl } from '../errors.js';
@@ -13,7 +13,7 @@ import { redimensionarPoolNoXml, redimensionarRaiaNoXml } from './lanes.js';
 import { organizarNoXml } from './layout.js';
 import { removerNoXml } from './remove.js';
 import { rotaOrtogonal } from './route.js';
-import { ConflitoEdicao, EdicaoInvalida, aplicarEdicao, desfazerUltimaEdicao, endireitar, hash, moverElemento, refazerEdicao, renomearElemento, trocarDobras, trocarDobrasNoXml } from './edit.js';
+import { ConflitoEdicao, EdicaoInvalida, aplicarEdicao, desfazerUltimaEdicao, endireitar, hash, moverElemento, refazerEdicao, renomearElemento, trocarDobras, trocarDobrasNoXml, type ArquivoCriado } from './edit.js';
 import {
   MECANISMOS,
   lerAtribuicao,
@@ -273,9 +273,13 @@ export function elementosDoDiagrama(diagrama: Diagrama): ElementoVisual[] {
 }
 
 /** Mecanismos customizados do workspace: os `.js` de `mechanisms/` ao lado de `workflow/`. */
-function mecanismosDoWorkspace(arquivo: string): string[] {
+function mecanismosDoWorkspace(arquivo: string, raizProjeto?: string): string[] {
   let dir = dirname(resolve(arquivo));
   for (let i = 0; i < 5; i++) {
+    if (raizProjeto) {
+      const rel = relative(raizProjeto, dir);
+      if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) break;
+    }
     const pasta = join(dir, 'mechanisms');
     if (existsSync(pasta) && existsSync(join(dir, 'workflow'))) {
       try {
@@ -291,24 +295,24 @@ function mecanismosDoWorkspace(arquivo: string): string[] {
   return [];
 }
 
-export function sugestoesDoDiagrama(diagrama: Diagrama, arquivo: string): Sugestoes {
+export function sugestoesDoDiagrama(diagrama: Diagrama, arquivo: string, raizProjeto?: string): Sugestoes {
   const atividades = diagrama.objetos
     .filter((o) => (o.tipo === 'BpmnTask' && o.attrs['type'] === '80') || o.tipo === 'BpmnStartEvent')
     .map((o) => ({ id: o.attrs['id'] ?? '', nome: o.attrs['name'] ?? '' }))
     .filter((a) => a.id);
   const usados = diagrama.objetos.filter((o) => o.tipo === 'BpmnTask').map(lerAtribuicao);
-  const mecanismos = [...new Set([...mecanismosDoWorkspace(arquivo), ...usados.filter((a) => a.customizado).map((a) => a.mecanismo)])].sort();
+  const mecanismos = [...new Set([...mecanismosDoWorkspace(arquivo, raizProjeto), ...usados.filter((a) => a.customizado).map((a) => a.mecanismo)])].sort();
   const grupos = [...new Set(usados.flatMap((a) => (a.campos['groupId'] ? [a.campos['groupId']] : [])).concat('suporte_processos'))].sort();
   return { atividades, mecanismos, grupos };
 }
 
-function renderizar(texto: string, arquivo: string): { svg: string; elementos: ElementoVisual[]; sugestoes: Sugestoes } {
+function renderizar(texto: string, arquivo: string, raizProjeto?: string): { svg: string; elementos: ElementoVisual[]; sugestoes: Sugestoes } {
   const diagrama = lerDiagrama(texto);
-  return { svg: gerarSvg(diagrama), elementos: elementosDoDiagrama(diagrama), sugestoes: sugestoesDoDiagrama(diagrama, arquivo) };
+  return { svg: gerarSvg(diagrama), elementos: elementosDoDiagrama(diagrama), sugestoes: sugestoesDoDiagrama(diagrama, arquivo, raizProjeto) };
 }
 
 /** Lê e renderiza antes de abrir qualquer porta. Arquivo inicial inválido é erro de uso. */
-export function lerEstadoInicial(arquivo: string): EstadoVisualizador {
+export function lerEstadoInicial(arquivo: string, raizProjeto?: string): EstadoVisualizador {
   if (!arquivo.toLowerCase().endsWith('.process')) {
     throw new ErroFluigctl(`o visualizador abre um arquivo .process: ${arquivo}`, 3);
   }
@@ -322,7 +326,7 @@ export function lerEstadoInicial(arquivo: string): EstadoVisualizador {
     throw new ErroFluigctl(`não consegui ler ${arquivo}: ${mensagem(erro)}`, 3);
   }
   try {
-    const renderizado = renderizar(texto, arquivo);
+    const renderizado = renderizar(texto, arquivo, raizProjeto);
     return {
       arquivo,
       nome: basename(arquivo, '.process'),
@@ -400,7 +404,7 @@ function responder(res: ServerResponse, status: number, tipo: string, corpo: str
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
-    'content-security-policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+    'content-security-policy': String(res.getHeader('content-security-policy') ?? "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"),
   });
   res.end(corpo);
 }
@@ -447,6 +451,8 @@ async function tratarEdicao(
   arquivo: string,
   undoDir: string,
   porta: number,
+  validarAcesso?: (caminhos?: readonly string[]) => void,
+  limiteBytes?: number,
 ): Promise<void> {
   if (!origemLocal(req, porta)) {
     respostaJson(res, 403, { ok: false, mensagem: 'edição recusada: a origem do pedido não é esta página' });
@@ -454,6 +460,17 @@ async function tratarEdicao(
   }
   try {
     const corpo = (await lerJson(req)) as Record<string, unknown>;
+    validarAcesso?.(); // Revalidate after awaiting the body, before any file access.
+    const limites = limiteBytes === undefined ? {} : { limiteBytes };
+    const conferirExtras = (arquivos: ArquivoCriado[]) => { validarAcesso?.(arquivos.map((item) => item.caminho)); };
+    const editar = (transformar: (texto: string) => string, hashBase?: string, extras?: () => ArquivoCriado[]) => {
+      const prepararExtras = extras ? () => {
+        const arquivos = extras();
+        conferirExtras(arquivos);
+        return arquivos;
+      } : undefined;
+      return aplicarEdicao(arquivo, undoDir, transformar, hashBase, prepararExtras, limiteBytes);
+    };
     const texto = (chave: string): string => {
       const valor = corpo[chave];
       if (typeof valor !== 'string') throw new EdicaoInvalida(`o campo ${chave} é obrigatório`);
@@ -465,7 +482,7 @@ async function tratarEdicao(
         id: texto('id'),
         nomeOriginal: texto('nomeOriginal'),
         nomeNovo: texto('nomeNovo'),
-        undoDir,
+        undoDir, ...limites,
       });
       respostaJson(res, 200, { ok: true, nome: resultado.nome, avisos: resultado.avisos });
       return;
@@ -476,7 +493,7 @@ async function tratarEdicao(
         if (typeof valor !== 'number') throw new EdicaoInvalida(`o campo ${chave} é obrigatório`);
         return valor;
       };
-      const resultado = moverElemento({ arquivo, id: texto('id'), dx: numero('dx'), dy: numero('dy'), hashBase: texto('hash'), undoDir });
+      const resultado = moverElemento({ arquivo, id: texto('id'), dx: numero('dx'), dy: numero('dy'), hashBase: texto('hash'), undoDir, ...limites });
       respostaJson(res, 200, {
         ok: true,
         movidos: resultado.movidos,
@@ -488,17 +505,17 @@ async function tratarEdicao(
     if (rota === 'bends') {
       const pontos = corpo['pontos'];
       if (!Array.isArray(pontos)) throw new EdicaoInvalida('o campo pontos é obrigatório');
-      const resultado = trocarDobras({ arquivo, id: texto('id'), pontos: pontos as Ponto[], hashBase: texto('hash'), undoDir });
+      const resultado = trocarDobras({ arquivo, id: texto('id'), pontos: pontos as Ponto[], hashBase: texto('hash'), undoDir, ...limites });
       respostaJson(res, 200, { ok: true, avisos: resultado.avisos });
       return;
     }
     if (rota === 'straighten-all') {
-      const resultado = endireitar({ arquivo, hashBase: texto('hash'), undoDir });
+      const resultado = endireitar({ arquivo, hashBase: texto('hash'), undoDir, ...limites });
       respostaJson(res, 200, { ok: true, fluxos: resultado.fluxos, avisos: resultado.avisos });
       return;
     }
     if (rota === 'straighten') {
-      const resultado = endireitar({ arquivo, id: texto('id'), hashBase: texto('hash'), undoDir });
+      const resultado = endireitar({ arquivo, id: texto('id'), hashBase: texto('hash'), undoDir, ...limites });
       respostaJson(res, 200, { ok: true, fluxos: resultado.fluxos, avisos: resultado.avisos });
       return;
     }
@@ -521,7 +538,7 @@ async function tratarEdicao(
       if (tipo !== 'temporizador' && minutos !== undefined) throw new EdicaoInvalida('minutos só é aceito para temporizador');
       let criados: string[] = [];
       let xmlNovo = '';
-      const r = aplicarEdicao(arquivo, undoDir, (t) => {
+      const r = editar((t) => {
         const feito = adicionarNoXml(t, { tipo, x, y, ...(nome === undefined ? {} : { nome }), ...(grupo === undefined ? {} : { grupo }), ...(tipo === 'temporizador' ? { minutos: minutos as number } : {}) });
         criados = feito.criados;
         xmlNovo = feito.xml;
@@ -541,7 +558,7 @@ async function tratarEdicao(
       const origem = texto('origem');
       const destino = texto('destino');
       let id = '';
-      const r = aplicarEdicao(arquivo, undoDir, (t) => {
+      const r = editar((t) => {
         // A ligação nova já nasce traçada e refinada pela receita (add.ts).
         const feito = ligarNoXml(t, origem, destino);
         id = feito.id;
@@ -554,7 +571,7 @@ async function tratarEdicao(
     if (rota === 'remove') {
       const id = texto('id');
       let feito = { removidos: [] as string[], scripts: [] as string[] };
-      const r = aplicarEdicao(arquivo, undoDir, (t) => {
+      const r = editar((t) => {
         const x = removerNoXml(t, id);
         feito = { removidos: x.removidos, scripts: x.scripts };
         return x.xml;
@@ -566,18 +583,18 @@ async function tratarEdicao(
       const id = texto('id');
       const valor = corpo['valor'];
       if (typeof valor !== 'number') throw new EdicaoInvalida('o campo valor é obrigatório');
-      const r = aplicarEdicao(arquivo, undoDir, (t) => (rota === 'lane-height' ? redimensionarRaiaNoXml(t, id, valor) : redimensionarPoolNoXml(t, id, valor)), texto('hash'));
+      const r = editar((t) => (rota === 'lane-height' ? redimensionarRaiaNoXml(t, id, valor) : redimensionarPoolNoXml(t, id, valor)), texto('hash'));
       respostaJson(res, 200, { ok: true, avisos: r.avisos });
       return;
     }
     if (rota === 'layout') {
-      const r = aplicarEdicao(arquivo, undoDir, (t) => organizarNoXml(t).xml, texto('hash'));
+      const r = editar((t) => organizarNoXml(t).xml, texto('hash'));
       respostaJson(res, 200, { ok: true, avisos: r.avisos });
       return;
     }
     if (rota === 'execution') {
       const id = texto('id');
-      const r = aplicarEdicao(arquivo, undoDir, (t) => tornarAutomaticaNoXml(t, id), texto('hash'));
+      const r = editar((t) => tornarAutomaticaNoXml(t, id), texto('hash'));
       respostaJson(res, 200, { ok: true, avisos: r.avisos });
       return;
     }
@@ -592,7 +609,7 @@ async function tratarEdicao(
         limpos[k] = v;
       }
       const customizado = corpo['customizado'] === true;
-      const r = aplicarEdicao(arquivo, undoDir, (t) => trocarAtribuicaoNoXml(t, id, { mecanismo, customizado, campos: limpos }), texto('hash'));
+      const r = editar((t) => trocarAtribuicaoNoXml(t, id, { mecanismo, customizado, campos: limpos }), texto('hash'));
       respostaJson(res, 200, { ok: true, avisos: r.avisos });
       return;
     }
@@ -600,17 +617,17 @@ async function tratarEdicao(
       const id = texto('id');
       const condicoes = corpo['condicoes'];
       if (!Array.isArray(condicoes)) throw new EdicaoInvalida('o campo condicoes é obrigatório');
-      const r = aplicarEdicao(arquivo, undoDir, (t) => trocarCondicoesNoXml(t, id, condicoes as Condicao[]), texto('hash'));
+      const r = editar((t) => trocarCondicoesNoXml(t, id, condicoes as Condicao[]), texto('hash'));
       respostaJson(res, 200, { ok: true, avisos: r.avisos });
       return;
     }
     if (rota === 'undo') {
-      const r = desfazerUltimaEdicao(arquivo, undoDir);
+      const r = desfazerUltimaEdicao(arquivo, undoDir, limiteBytes, conferirExtras);
       respostaJson(res, 200, { ok: true, ...(r.apagados ? { apagados: r.apagados.map((c) => basename(c)), mantidos: (r.mantidos ?? []).map((c) => basename(c)) } : {}) });
       return;
     }
     if (rota === 'redo') {
-      const r = refazerEdicao(arquivo, undoDir);
+      const r = refazerEdicao(arquivo, undoDir, limiteBytes, conferirExtras);
       respostaJson(res, 200, { ok: true, ...(r.recriados ? { recriados: r.recriados.map((c) => basename(c)) } : {}) });
       return;
     }
@@ -633,7 +650,7 @@ async function tratarEdicao(
   }
 }
 
-function pagina(nome: string, arquivo: string): string {
+function pagina(nome: string, arquivo: string, origemPai?: string): string {
   const titulo = nome.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const caminho = arquivo.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   return `<!doctype html>
@@ -694,11 +711,29 @@ button.perigo{color:#b91c1c;border-color:#fecaca}button.perigo:hover{background:
 <dl id="fields"></dl><details><summary>Detalhes técnicos</summary><table><tbody id="technical"></tbody></table></details></aside></div>
 <script>
 const NS='http://www.w3.org/2000/svg';
+const embeddedParent=parent===window?null:${JSON.stringify(origemPai ?? null)};
+let confirmSequence=0;
+function tellParent(type,fields){if(embeddedParent)parent.postMessage({type,editor:location.pathname,...fields},embeddedParent)}
+function reportPending(){tellParent('fluigctl:diagram-pending',{pending:editMode&&pendencias()})}
+addEventListener('message',e=>{
+  const d=e.data;
+  if(!embeddedParent||e.source!==parent||e.origin!==embeddedParent||d?.editor!==location.pathname)return;
+  if(d.type==='fluigctl:diagram-query'&&Number.isSafeInteger(d.request)&&d.request>0)tellParent('fluigctl:diagram-state',{request:d.request,pending:editMode&&pendencias(),saving:ocupado||saveState.classList.contains('busy')});
+});
+function confirmarEncerramento(){
+  if(!embeddedParent)return Promise.resolve(window.confirm('Há alterações não salvas no painel. Encerrar e descartá-las?'));
+  const request=++confirmSequence;
+  return new Promise(resolve=>{
+    const receive=e=>{const d=e.data;if(e.source!==parent||e.origin!==embeddedParent||d?.editor!==location.pathname||d.type!=='fluigctl:diagram-confirmed'||d.request!==request||typeof d.allow!=='boolean')return;removeEventListener('message',receive);resolve(d.allow)};
+    addEventListener('message',receive);
+    tellParent('fluigctl:diagram-confirm-shutdown',{request});
+  });
+}
 const canvas=document.querySelector('#canvas'), status=document.querySelector('#status'), dot=document.querySelector('#dot'), error=document.querySelector('#error'), notice=document.querySelector('#notice'), inspector=document.querySelector('#inspector');
 const form=document.querySelector('#name-form'), input=document.querySelector('#name-input'), dirty=document.querySelector('#dirty'), conflict=document.querySelector('#conflict');
 let svg, original, box, drag, elements=[], selectedId, editando, noticeTimer, editMode=false, hashAtual, ocupado=false;
 const moveHint=document.querySelector('#move-hint'), editTools=document.querySelector('#edit-tools'), editToggle=document.querySelector('#edit-toggle');
-function setEditMode(on){if(!on&&typeof pararDeColocar==='function'){pararDeColocar();pararDeLigar()}editMode=on;document.body.classList.toggle('editing',on);editToggle.setAttribute('aria-pressed',String(on));editToggle.textContent=on?'Sair da edição':'Editar';editToggle.title=on?'Voltar ao modo somente leitura':'Ligar o modo de edição';editTools.hidden=!on;try{localStorage.setItem('fluigctl-edicao',on?'1':'0')}catch{}if(!on&&editando&&sujo())cancelarEdicao();if(selectedId)select(selectedId)}
+function setEditMode(on){if(!on&&typeof pararDeColocar==='function'){pararDeColocar();pararDeLigar()}editMode=on;document.body.classList.toggle('editing',on);editToggle.setAttribute('aria-pressed',String(on));editToggle.textContent=on?'Sair da edição':'Editar';editToggle.title=on?'Voltar ao modo somente leitura':'Ligar o modo de edição';editTools.hidden=!on;try{localStorage.setItem('fluigctl-edicao',on?'1':'0')}catch{}if(!on&&editando&&sujo())cancelarEdicao();if(selectedId)select(selectedId);reportPending()}
 editToggle.addEventListener('click',()=>setEditMode(!editMode));
 function dimensions(el){const w=Number(el.getAttribute('width'))||1000,h=Number(el.getAttribute('height'))||700;return {x:0,y:0,w,h}}
 function apply(){if(svg&&box)svg.setAttribute('viewBox',box.x+' '+box.y+' '+box.w+' '+box.h)}
@@ -733,7 +768,7 @@ canvas.addEventListener('pointerup',()=>{if(!drag)return;const d=drag;drag=undef
 canvas.addEventListener('pointercancel',()=>{drag=undefined;soltarPrevia();canvas.classList.remove('drag')});
 function flash(texto,acao){clearTimeout(noticeTimer);notice.replaceChildren();const span=document.createElement('span');span.textContent=texto;notice.append(span);if(acao){const b=document.createElement('button');b.type='button';b.textContent=acao.rotulo;b.addEventListener('click',acao.aoClicar);const linha=document.createElement('span');linha.className='row';linha.append(b);notice.append(linha)}notice.classList.add('show');noticeTimer=setTimeout(()=>notice.classList.remove('show'),acao?12000:2800)}
 function limparConflito(){conflict.hidden=true;conflict.replaceChildren()}
-function clearSelection(){const pb=document.querySelector('#props');delete pb.dataset.sujo;pb.hidden=true;svg?.querySelector('[data-layer=handles]')?.remove();selectedId=undefined;editando=undefined;inspector.classList.remove('open');svg?.querySelectorAll('.fluig-hit.selected').forEach(x=>x.classList.remove('selected'))}
+function clearSelection(){const pb=document.querySelector('#props');delete pb.dataset.sujo;pb.hidden=true;svg?.querySelector('[data-layer=handles]')?.remove();selectedId=undefined;editando=undefined;inspector.classList.remove('open');svg?.querySelectorAll('.fluig-hit.selected').forEach(x=>x.classList.remove('selected'));reportPending()}
 function text(el,value){el.textContent=value}
 function sujo(){return Boolean(editando)&&input.value!==editando.baseline}
 function atualizarSujo(){dirty.hidden=!sujo();if(editMode)atualizarSelo()}
@@ -747,7 +782,7 @@ function renderPanel(element){
   const mesmo=editando?.id===element.id;
   // Outro elemento: o campo começa com o nome dele. Sem isso, o campo vazio parecia "sujo" e nunca era preenchido.
   if(!mesmo){editando=element.podeRenomear?{id:element.id,baseline:element.nome}:undefined;input.value=editando?element.nome:''}
-  else if(!sujo())editando.baseline=element.nome;
+  else if(!sujo()){editando.baseline=element.nome;input.value=element.nome}
   if(editando&&editMode){form.hidden=false;if(!sujo())input.value=element.nome;atualizarSujo()}else{form.hidden=true;if(!editando)input.value='';dirty.hidden=true}
   moveHint.hidden=!(editMode&&element.podeMover);
   if(editMode&&element.dobras)moveHint.hidden=false,moveHint.textContent='Arraste os quadrados para mover as dobras. Clique duplo na linha cria uma dobra; clique duplo num quadrado a remove.';
@@ -778,7 +813,7 @@ function addInteractions(){
 const saveState=document.querySelector('#save-state');let ultimoSalvo='Tudo salvo';
 function selo(classe,texto,titulo){saveState.className='save'+(classe?' '+classe:'');saveState.textContent=texto;saveState.title=titulo||'As edições são gravadas no .process assim que você as faz'}
 function pendencias(){const nome=Boolean(editando)&&sujo(),props=Boolean(document.querySelector('#props').dataset.sujo);return nome||props}
-function atualizarSelo(){if(saveState.classList.contains('busy')||saveState.classList.contains('err'))return;if(pendencias())selo('pending','Alterações não salvas','Há um campo do painel alterado e ainda não salvo: use o botão Salvar dele');else selo('ok',ultimoSalvo)}
+function atualizarSelo(){reportPending();if(saveState.classList.contains('busy')||saveState.classList.contains('err'))return;if(pendencias())selo('pending','Alterações não salvas','Há um campo do painel alterado e ainda não salvo: use o botão Salvar dele');else selo('ok',ultimoSalvo)}
 async function pedir(rota,corpo){
   selo('busy','Salvando…');
   let r,dados;
@@ -792,7 +827,7 @@ async function pedir(rota,corpo){
   else selo('err','Não salvo','A edição não foi gravada: '+(dados.mensagem||'erro'));
   return {status:r.status,dados};
 }
-addEventListener('beforeunload',e=>{if(editMode&&pendencias()){e.preventDefault();e.returnValue=''}});
+addEventListener('beforeunload',e=>{if(!embeddedParent&&editMode&&pendencias()){ e.preventDefault();e.returnValue=''}});
 function mostrarConflito(dados,digitado){
   conflict.replaceChildren();conflict.hidden=false;
   const p=document.createElement('p');p.textContent=dados.mensagem;conflict.append(p);
@@ -912,17 +947,19 @@ let sugestoes={atividades:[],mecanismos:[],grupos:[]};
 function no(tag,attrs,...filhos){const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v===undefined||v===false)continue;if(k==='text')n.textContent=v;else if(k.slice(0,2)==='on')n.addEventListener(k.slice(2),v);else n.setAttribute(k,v===true?'':v)}n.append(...filhos);return n}
 function opcoes(lista,atual){return lista.map(([valor,rotulo])=>no('option',{value:valor,selected:valor===atual,text:rotulo}))}
 function lista(id,valores){return no('datalist',{id},...valores.map(v=>no('option',{value:v})))}
-async function gravarProps(rota,corpo,ok){
+async function gravarProps(rota,corpo,ok,base=hashAtual){
   if(ocupado)return;ocupado=true;
-  try{const {status,dados}=await pedir(rota,{...corpo,hash:hashAtual});
-    if(dados.ok){const box=document.querySelector('#props');delete box.dataset.sujo;if(selectedId)select(selectedId);flash((ok+' '+resumoAvisos(dados)).trim(),{rotulo:'Desfazer',aoClicar:desfazer});return}
-    flash(dados.mensagem||'não foi possível salvar.');if(status===409)void update()}
+  const box=document.querySelector('#props');
+  try{const {status,dados}=await pedir(rota,{...corpo,hash:base});
+    if(dados.ok){delete box.dataset.sujo;if(selectedId)select(selectedId);flash((ok+' '+resumoAvisos(dados)).trim(),{rotulo:'Desfazer',aoClicar:desfazer});return}
+    flash(status===409?'O arquivo mudou enquanto você editava. Reabra o painel para começar sobre a versão atual; os campos pendentes foram preservados.':dados.mensagem||'não foi possível salvar.');if(status===409)void update()}
   finally{ocupado=false}
 }
 function renderProps(el){
   const box=document.querySelector('#props'),p=el.propriedades;
   if(box.dataset.sujo&&box.dataset.id===el.id&&editMode)return; // não apaga o que está sendo digitado
-  box.replaceChildren();delete box.dataset.sujo;box.dataset.id=el.id;atualizarSelo();
+  const base=hashAtual; // The form context may edit a different object (lane -> pool).
+  box.replaceChildren();delete box.dataset.sujo;box.dataset.id=el.id;box.dataset.hashBase=base;atualizarSelo();
   if(!editMode||!p){box.hidden=true;return}
   box.hidden=false;
   const avisoSujo=no('p',{class:'note warn',hidden:true,text:'Alterações não salvas neste painel: use o botão Salvar abaixo.'});
@@ -930,7 +967,7 @@ function renderProps(el){
   box.append(avisoSujo);
   box.oninput=marcar;
   if(p.raia||p.pool){
-    const campo=(rotulo,id,valor,rota,alvo,ok)=>{const i=no('input',{id,type:'number',min:'60',step:'10',value:String(valor)});box.append(no('label',{for:id,text:rotulo}),no('div',{class:'row'},i,no('button',{type:'button',text:'Aplicar',onclick:()=>{const v=Math.round(Number(i.value));if(!Number.isFinite(v))return;void gravarProps(rota,{id:alvo,valor:v},ok)}})))};
+    const campo=(rotulo,id,valor,rota,alvo,ok)=>{const i=no('input',{id,type:'number',min:'60',step:'10',value:String(valor)});box.append(no('label',{for:id,text:rotulo}),no('div',{class:'row'},i,no('button',{type:'button',text:'Aplicar',onclick:()=>{const v=Math.round(Number(i.value));if(!Number.isFinite(v))return;void gravarProps(rota,{id:alvo,valor:v},ok,base)}})))};
     box.append(no('h3',{text:'Tamanho'}));
     if(p.raia){campo('Altura da raia (px)','raia-altura',p.raia.altura,'lane-height',el.id,'Altura da raia alterada.');campo('Largura da pool (px)','pool-largura',p.raia.larguraPool,'pool-width',p.raia.pool,'Largura da pool alterada.');
       box.append(no('p',{class:'note',text:'Ou arraste a alça na borda de baixo da raia. O que está abaixo dela desce junto, e a pool acompanha.'}))}
@@ -940,7 +977,7 @@ function renderProps(el){
   if(p.execucao!==undefined){
     box.append(no('h3',{text:'Execução'}));
     if(p.execucao==='1')box.append(no('p',{class:'note',text:'Automática (executionType 1), como o padrão pede.'}));
-    else box.append(no('p',{class:'note warn',text:'executionType '+(p.execucao||'ausente')+': fora do padrão, que pede service task automática.'}),no('div',{class:'row'},no('button',{type:'button',text:'Tornar automática',onclick:()=>void gravarProps('execution',{id:el.id},'Service task automática.')})));
+    else box.append(no('p',{class:'note warn',text:'executionType '+(p.execucao||'ausente')+': fora do padrão, que pede service task automática.'}),no('div',{class:'row'},no('button',{type:'button',text:'Tornar automática',onclick:()=>void gravarProps('execution',{id:el.id},'Service task automática.',base)})));
   }
   if(p.atribuicao){
     const a=p.atribuicao;box.append(no('h3',{text:'Atribuição'}));
@@ -961,7 +998,7 @@ function renderProps(el){
     desenharCampos();
     box.append(no('label',{for:'mec-select',text:'Mecanismo'}),sel,campos,no('div',{class:'row'},no('button',{type:'button',text:'Salvar atribuição',onclick:()=>{
       const custom_=escolha==='__custom',mecanismo=custom_?custom.trim():escolha,cs={};for(const c of NATIVOS[escolha]||[])cs[c]=valores[c]||'';
-      void gravarProps('assignment',{id:el.id,mecanismo,customizado:custom_,campos:cs},'Atribuição salva.')}})));
+      void gravarProps('assignment',{id:el.id,mecanismo,customizado:custom_,campos:cs},'Atribuição salva.',base)}})));
   }
   if(p.condicoes){
     const g=p.condicoes;box.append(no('h3',{text:'Condições das saídas'}));
@@ -992,7 +1029,7 @@ function renderProps(el){
     }
     desenhar();
     box.append(lista_,no('p',{class:'note',text:'Regra compara um campo do formulário. Os operadores sem valor do Studio (0 e 9) aparecem, mas não se criam por aqui.'}),
-      no('div',{class:'row'},no('button',{type:'button',text:'Salvar condições',onclick:()=>void gravarProps('conditions',{id:el.id,condicoes:modelo.filter(m=>m.c).map(m=>m.c)},'Condições salvas.')})));
+      no('div',{class:'row'},no('button',{type:'button',text:'Salvar condições',onclick:()=>void gravarProps('conditions',{id:el.id,condicoes:modelo.filter(m=>m.c).map(m=>m.c)},'Condições salvas.',base)})));
   }
 }
 // Ligar: arrastando a alça do elemento selecionado, ou "Ligar a…" e um clique no destino.
@@ -1080,9 +1117,9 @@ refreshViewer.addEventListener('click',async()=>{
 });
 shutdownViewer.addEventListener('click',async()=>{
   if(ocupado||encerrado)return;
-  if(pendencias()&&!window.confirm('Há alterações não salvas no painel. Encerrar e descartá-las?'))return;
   ocupado=true;shutdownViewer.disabled=true;
   try{
+    if(pendencias()&&!(await confirmarEncerramento()))return;
     const r=await fetch('shutdown',{method:'POST'});if(!r.ok)throw new Error('HTTP '+r.status);
     encerrado=true;events.close();setEditMode(false);refreshViewer.disabled=true;editToggle.disabled=true;
     clearSelection();fecharScript();svg=undefined;
@@ -1090,12 +1127,12 @@ shutdownViewer.addEventListener('click',async()=>{
     document.querySelector('#fit').disabled=true;shutdownViewer.textContent='Encerrado';
     canvas.innerHTML='<section class="desconectado" role="status" aria-live="polite" tabindex="-1"><h1>Visualizador desconectado</h1><p>O servidor local foi encerrado.<br>O diagrama não receberá mais atualizações.</p><p>Você pode fechar esta aba do navegador.</p></section>';
     canvas.querySelector('.desconectado').focus();
-  }catch{flash('Não foi possível encerrar o servidor. Tente novamente.');shutdownViewer.disabled=false}
-  finally{ocupado=false}
+  }catch{flash('Não foi possível encerrar o servidor. Tente novamente.')}
+  finally{ocupado=false;if(!encerrado)shutdownViewer.disabled=false}
 });
 async function update(){if(encerrado)return;try{const r=await fetch('state',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const s=await r.json();if(encerrado)return;elements=s.elementos||[];hashAtual=s.hash;sugestoes=s.sugestoes||sugestoes;if(!svg||Number(svg.dataset.revision)!==s.revisao){const anterior=box,selectionBefore=selectedId;canvas.innerHTML=s.svg;svg=canvas.querySelector('svg');svg.dataset.revision=String(s.revisao);original=dimensions(svg);box=anterior||{...original};addInteractions();apply();if(selectionBefore&&!elements.some(x=>x.id===selectionBefore)){clearSelection();flash('O elemento selecionado foi removido.')}else if(selectionBefore)select(selectionBefore)}if(selecionarDepois&&elements.some(x=>x.id===selecionarDepois)){select(selecionarDepois);selecionarDepois=undefined;document.querySelector('#name-input')?.focus()}const when=new Date(s.atualizadoEm);status.textContent='atualizado às '+when.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});error.textContent=s.erro||'';error.classList.toggle('show',Boolean(s.erro));dot.classList.toggle('bad',Boolean(s.erro))}catch(e){if(encerrado)return;status.textContent='sem conexão';error.textContent='O visualizador perdeu a conexão com o fluigctl.';error.classList.add('show');dot.classList.add('bad')}}
 try{if(localStorage.getItem('fluigctl-edicao')==='1')setEditMode(true)}catch{}
-update();const events=new EventSource('events');events.addEventListener('change',update);events.onerror=()=>{if(encerrado)return;dot.classList.add('bad');status.textContent='reconectando…'};
+reportPending();update();const events=new EventSource('events');events.addEventListener('change',update);events.onerror=()=>{if(encerrado)return;dot.classList.add('bad');status.textContent='reconectando…'};
 </script></body></html>`;
 }
 /**
@@ -1129,6 +1166,8 @@ export function lerScript(arquivo: string, id: string): { ok: boolean; caminho?:
 
 export interface OpcoesServidor {
   arquivo: string;
+  /** Only the project webapp embeds the viewer; standalone defaults stay unchanged. */
+  web?: { origemPai: string; raizProjeto: string; limiteBytes?: number; validarAcesso(caminhos?: readonly string[]): void };
   token?: string;
   port?: number;
   registroDir?: string;
@@ -1143,7 +1182,17 @@ export interface OpcoesServidor {
  */
 export async function servirDiagrama(opcoes: OpcoesServidor): Promise<ServidorVisualizador> {
   const arquivo = resolve(opcoes.arquivo);
-  let estado = lerEstadoInicial(arquivo);
+  if (opcoes.web) {
+    const parent = new URL(opcoes.web.origemPai);
+    if (parent.origin !== opcoes.web.origemPai || parent.hostname !== '127.0.0.1' || parent.protocol !== 'http:') throw new EdicaoInvalida('origem do webapp inválida');
+  }
+  let encerrado = false;
+  const validarAcesso = (caminhos?: readonly string[]) => {
+    if (encerrado) throw new EdicaoInvalida('o visualizador foi encerrado');
+    opcoes.web?.validarAcesso(caminhos);
+  };
+  validarAcesso();
+  let estado = lerEstadoInicial(arquivo, opcoes.web?.raizProjeto);
   const token = opcoes.token ?? randomBytes(24).toString('hex');
   const clientes = new Set<ServerResponse>();
   const undoDir = opcoes.undoDir ?? join(diretorioDeEstado(), 'edicoes');
@@ -1154,9 +1203,10 @@ export async function servirDiagrama(opcoes: OpcoesServidor): Promise<ServidorVi
   };
   const reler = (forcar = false) => {
     try {
+      validarAcesso();
       const texto = readFileSync(arquivo, 'utf8');
       if (!forcar && texto === ultimoTexto && estado.erro === undefined) return;
-      const renderizado = renderizar(texto, arquivo);
+      const renderizado = renderizar(texto, arquivo, opcoes.web?.raizProjeto);
       ultimoTexto = texto;
       estado = {
         arquivo: estado.arquivo,
@@ -1186,8 +1236,20 @@ export async function servirDiagrama(opcoes: OpcoesServidor): Promise<ServidorVi
       responder(res, 404, 'text/plain', 'não encontrado');
       return;
     }
+    const porta = (server.address() as { port: number } | null)?.port ?? 0;
+    if (opcoes.web) {
+      res.setHeader('content-security-policy', `default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; frame-ancestors ${opcoes.web.origemPai}`);
+      if (req.headers.host !== `127.0.0.1:${porta}`) {
+        respostaJson(res, 403, { ok: false, mensagem: 'host do visualizador inválido' });
+        return;
+      }
+      try { if (rota !== 'shutdown') validarAcesso(); }
+      catch {
+        respostaJson(res, 403, { ok: false, mensagem: 'o projeto mudou ou o acesso ao diagrama foi bloqueado; reabra pelo webapp' });
+        return;
+      }
+    }
     if (req.method === 'POST') {
-      const porta = (server.address() as { port: number } | null)?.port ?? 0;
       if (rota === 'refresh' || rota === 'shutdown') {
         if (!origemLocal(req, porta)) {
           respostaJson(res, 403, { ok: false, mensagem: 'pedido recusado: a origem não é esta página' });
@@ -1203,7 +1265,7 @@ export async function servirDiagrama(opcoes: OpcoesServidor): Promise<ServidorVi
         }
         return;
       }
-      void tratarEdicao(req, res, rota, arquivo, undoDir, porta);
+      void tratarEdicao(req, res, rota, arquivo, undoDir, porta, validarAcesso, opcoes.web?.limiteBytes);
       return;
     }
     if (req.method !== 'GET') {
@@ -1211,7 +1273,7 @@ export async function servirDiagrama(opcoes: OpcoesServidor): Promise<ServidorVi
       return;
     }
     if (rota === '') {
-      responder(res, 200, 'text/html', pagina(estado.nome, arquivo));
+      responder(res, 200, 'text/html', pagina(estado.nome, arquivo, opcoes.web?.origemPai));
       return;
     }
     if (rota === 'state') {
@@ -1238,6 +1300,10 @@ export async function servirDiagrama(opcoes: OpcoesServidor): Promise<ServidorVi
     responder(res, 404, 'text/plain', 'não encontrado');
   });
 
+  const fecharHttp = () => new Promise<void>((ok) => {
+    server.close(() => ok());
+    server.closeAllConnections();
+  });
   await new Promise<void>((resolvePromise, reject) => {
     server.once('error', reject);
     server.listen(opcoes.port ?? 0, '127.0.0.1', () => resolvePromise());
@@ -1252,19 +1318,30 @@ export async function servirDiagrama(opcoes: OpcoesServidor): Promise<ServidorVi
     token,
     iniciadoEm: new Date().toISOString(),
   };
-  salvarRegistro(registro, arquivoDoRegistro(arquivo, opcoes.registroDir));
-  // Observar o diretório cobre escrita direta, rename atômico, remoção e
-  // recriação. Diferente de watchFile, a inscrição já está ativa ao retornar.
-  const watcher = watch(dirname(arquivo), { persistent: true }, (_evento, nome) => {
-    if (nome === null || nome.toString() === basename(arquivo)) reler();
-  });
+  let watcher: ReturnType<typeof watch>;
+  try {
+    salvarRegistro(registro, arquivoDoRegistro(arquivo, opcoes.registroDir));
+    // Observar o diretório cobre escrita direta, rename atômico, remoção e
+    // recriação. Diferente de watchFile, a inscrição já está ativa ao retornar.
+    watcher = watch(dirname(arquivo), { persistent: true }, (_evento, nome) => {
+      if (nome === null || nome.toString() === basename(arquivo)) reler();
+    });
+  } catch (erro) {
+    // No caller receives a viewer handle if startup fails after listen().
+    encerrado = true;
+    for (const cliente of clientes) cliente.end();
+    await fecharHttp();
+    if (lerRegistro(arquivo, opcoes.registroDir)?.token === token) rmSync(arquivoDoRegistro(arquivo, opcoes.registroDir), { force: true });
+    throw erro;
+  }
 
   let fechamento: Promise<void> | undefined;
   const fechar = (): Promise<void> => {
     fechamento ??= (async () => {
+      encerrado = true;
       watcher.close();
       for (const cliente of clientes) cliente.end();
-      await new Promise<void>((ok) => server.close(() => ok()));
+      await fecharHttp();
       rmSync(arquivoDoRegistro(arquivo, opcoes.registroDir), { force: true });
     })();
     return fechamento;
