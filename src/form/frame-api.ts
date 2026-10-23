@@ -64,6 +64,8 @@ export function scriptDaApi(contexto: ContextoPreview): string {
   window.__fluigPreview = { contexto: congelado, diagnosticos: diagnosticos, diagnosticar: diagnosticar };
   window.ConstraintType = { MUST: 1, SHOULD: 2, MUST_NOT: 3 };
   var canal = null;
+  var observadores = [];
+  var conectados = [];
   var pedidos = {};
   var contadorDatasets = 0;
   function enviarPedido(id) {
@@ -103,11 +105,17 @@ export function scriptDaApi(contexto: ContextoPreview): string {
       }
     }
   };
+  window.__fluigPreview.enviar = function (mensagem) { if (!canal) return false; try { canal.postMessage(mensagem); return true; } catch (e) { return false; } };
+  window.__fluigPreview.onMessage = function (fn) { if (typeof fn === 'function' && observadores.length < 8) observadores.push(fn); };
+  window.__fluigPreview.onConnected = function (fn) { if (typeof fn !== 'function') return; if (canal) { try { fn(); } catch (e) { /* observer isolated */ } } else if (conectados.length < 8) conectados.push(fn); };
   window.__fluigPreview.conectar = function (port) {
     canal = port;
+    for (var ci = 0; ci < conectados.length; ci++) { try { conectados[ci](); } catch (ce) { /* observer isolated */ } }
+    conectados = [];
     port.onmessage = function (evento) {
       var m = evento && evento.data;
-      if (!m || m.v !== 1 || (m.type !== 'dataset:ok' && m.type !== 'dataset:error')) return;
+      if (!m || m.v !== 1) return;
+      if (m.type !== 'dataset:ok' && m.type !== 'dataset:error') { for (var oi = 0; oi < observadores.length; oi++) { try { observadores[oi](m); } catch (oe) { /* inspector is isolated */ } } return; }
       var pedido = pedidos[m.id];
       if (!pedido) return;
       delete pedidos[m.id];
