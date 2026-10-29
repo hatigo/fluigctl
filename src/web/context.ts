@@ -1,0 +1,91 @@
+import { randomBytes } from 'node:crypto';
+import { isAbsolute } from 'node:path';
+import { openProject, ProjectError } from './project.js';
+import { diagramSessions } from './diagram-session.js';
+import { datasetCatalog, type CatalogOptions } from './catalog.js';
+import type { serverSettings } from './servers.js';
+
+/** One active project and optional server per process. Recent folders are session-only. */
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions } = {}) {
+  function create(path: string) {
+    const project = openProject(path);
+    return { id: randomBytes(16).toString('hex'), project, editors: diagramSessions(project, origin, options.diagramStateDirectory), catalog: datasetCatalog(project, settings, options.catalog) };
+  }
+  let active = create(root), revision = randomBytes(16).toString('hex');
+  let server: string | null = null, serverRevision: string | null = null;
+  let switching = false, closed = false, operations = 0, changed = false;
+  let recent = [{ name: active.project.name, path: active.project.root }];
+  const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
+  function available() { if (closed) fail(503, 'A sessão está encerrando.'); if (switching) fail(409, 'Aguarde a troca de contexto.'); }
+  function renew() { revision = randomBytes(16).toString('hex'); changed = true; }
+  function check(value: unknown, optional = false) {
+    available();
+    if (!(optional && value === undefined && !changed) && value !== revision) fail(409, 'O contexto mudou. Atualize o contexto antes de continuar.');
+  }
+  function list() {
+    available();
+    let metadata: ReturnType<typeof settings.list> | null = null;
+    try { metadata = settings.list(); } catch { /* Invalid settings must not block local project browsing. */ }
+    if (server && (!metadata || metadata.revision !== serverRevision || !metadata.servers.some((item) => item.name === server))) {
+      server = null; serverRevision = null; renew();
+      active.catalog.close(); active.catalog = datasetCatalog(active.project, settings, options.catalog);
+    }
+    return { revision, project: { id: active.id, name: active.project.name, path: active.project.root }, projects: recent,
+      server, serversRevision: metadata?.revision ?? null, servers: metadata?.servers ?? [],
+      serversError: metadata ? null : 'Não foi possível carregar o cadastro. Revise a área Servidores.', busy: operations > 0 };
+  }
+  return {
+    list,
+    async select(body: unknown) {
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Contexto inválido.');
+      const input = body as Record<string, unknown>;
+      const keys = input.kind === 'server' ? ['revision', 'kind', 'value', 'serversRevision'] : ['revision', 'kind', 'value'];
+      if (Object.keys(input).length !== keys.length || keys.some((key) => !Object.hasOwn(input, key))) return fail(400, 'Campos de contexto inválidos.');
+      check(input.revision);
+      if (operations) return fail(409, 'Aguarde a operação em andamento antes de trocar o contexto.');
+      if (input.kind === 'server') {
+        const metadata = settings.list();
+        if (input.serversRevision !== metadata.revision) return fail(409, 'O cadastro mudou. Atualize o contexto e selecione novamente.');
+        if (input.value !== null && (typeof input.value !== 'string' || !metadata.servers.some((item) => item.name === input.value))) return fail(400, 'Selecione um servidor cadastrado.');
+        server = input.value as string | null;
+        serverRevision = server ? metadata.revision : null;
+        active.catalog.close(); active.catalog = datasetCatalog(active.project, settings, options.catalog);
+        renew();
+        return list();
+      }
+      if (input.kind !== 'project' || typeof input.value !== 'string' || input.value.length > 4096 || /[\x00-\x1f\x7f]/.test(input.value) || !isAbsolute(input.value)) return fail(400, 'Informe o caminho absoluto de uma pasta de projeto.');
+      const next = create(input.value); // Validate before revoking the current project.
+      switching = true;
+      try {
+        await active.editors.dispose();
+        if (closed) return fail(503, 'A sessão está encerrando.');
+        active.catalog.close();
+        active = next;
+        server = null; serverRevision = null;
+        recent = [{ name: active.project.name, path: active.project.root }, ...recent.filter((item) => item.path !== active.project.root)].slice(0, 12);
+        renew();
+      } catch (error) {
+        if (active !== next) { next.catalog.close(); await next.editors.dispose(); }
+        throw error;
+      } finally { switching = false; }
+      return list();
+    },
+    async run<T>(value: unknown, work: (session: typeof active) => Promise<T> | T) {
+      check(value, true);
+      const original = active, originalRevision = revision;
+      operations++;
+      try {
+        const result = await work(original);
+        if (closed || active !== original || revision !== originalRevision) return fail(409, 'O contexto da operação foi encerrado ou mudou. Atualize antes de continuar.');
+        return result;
+      } finally { operations--; }
+    },
+    validateServer(value: unknown, body: unknown) {
+      // Legacy read-only catalog clients remain supported in the initial context only.
+      if (value === undefined && !changed) return;
+      check(value);
+      if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
+    },
+    async close() { closed = true; active.catalog.close(); await active.editors.dispose(); },
+  };
+}

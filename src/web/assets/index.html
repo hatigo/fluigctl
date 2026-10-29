@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>fluigctl — Projeto local</title>
   <link rel="stylesheet" href="/app.css">
-  <script src="/app.js" defer></script>
+  <script src="/app.js" type="module"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Ir para o conteúdo</a>
@@ -14,6 +14,18 @@
     <div class="brand"><strong>fluigctl</strong><span class="header-divider" aria-hidden="true"></span><span id="project-name">Projeto local</span></div>
     <span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span>
   </header>
+  <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true">
+    <label>Projeto ativo<select id="context-project" disabled aria-label="Projeto ativo"></select></label>
+    <button id="context-open" type="button" class="button-small" disabled>Abrir outra pasta</button>
+    <label>Servidor ativo<select id="catalog-server" disabled aria-label="Servidor ativo"><option value="">Sem servidor · trabalho local</option></select></label>
+    <span id="context-environment" class="badge">Local</span>
+    <p id="context-status" role="status" aria-live="polite">Carregando contexto local…</p>
+    <form id="context-folder-form" hidden>
+      <label>Pasta do projeto neste computador<input id="context-folder" required maxlength="4096" placeholder="Caminho absoluto da pasta" autocomplete="off" spellcheck="false"></label>
+      <button id="context-folder-cancel" type="button">Cancelar</button><button id="context-folder-submit" type="submit">Abrir projeto</button>
+      <small>Somente um projeto ativo. Recentes ficam nesta sessão; nenhum arquivo de configuração é gravado.</small>
+    </form>
+  </section>
   <nav class="workspace-nav" aria-label="Áreas de trabalho">
     <div role="tablist" aria-label="Área de trabalho">
       <button id="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel">Projeto<span id="project-tab-state" class="tab-state"></span></button>
@@ -33,7 +45,7 @@
         <section class="viewer" aria-label="Visualização do arquivo">
           <div class="viewer-heading">
             <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
-            <div class="viewer-actions"><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+            <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-comparison" hidden>Comparar com servidor</button><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
           </div>
           <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
           <div id="file-state" class="empty-state">
@@ -46,7 +58,28 @@
             <div class="diagram-controls"><span>Use <strong>Editar</strong> no painel para gravar alterações locais.</span><button id="diagram-fullscreen" class="button-small" type="button">Tela cheia</button></div>
             <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
           </div>
+          <section id="dataset-comparison" aria-labelledby="comparison-heading" hidden>
+            <div class="section-heading"><h3 id="comparison-heading">Comparar dataset com servidor</h3><button id="comparison-close" class="button-small" type="button">Fechar comparação</button></div>
+            <p class="section-description">Compara o arquivo selecionado no projeto com o mesmo identificador no Fluig. Não executa, importa nem publica.</p>
+            <p id="catalog-status" class="feedback" data-tone="info" role="status" aria-live="polite"></p>
+            <form id="catalog-source" class="catalog-source">
+              <p id="comparison-context" class="file-path">Usa o servidor ativo do cabeçalho.</p>
+              <button id="catalog-query" class="button-primary" type="submit" disabled>Comparar</button>
+            </form>
+            <div id="catalog-comparison" hidden>
+              <div class="comparison-heading"><span id="catalog-result" class="badge"></span><p id="catalog-target" class="file-path"></p></div>
+              <details class="comparison-details"><summary>Detalhes da comparação</summary><h3 id="catalog-name"></h3><p id="catalog-path" class="file-path"></p><p id="catalog-description" class="section-description"></p></details>
+              <p id="catalog-normalization" class="info-note" hidden>Igual pela comparação do CLI, mas os textos não são idênticos. A normalização considera fim de linha, espaços finais e caracteres fora de Latin-1. Confira as duas prévias.</p>
+            </div>
+          </section>
           <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo, somente leitura" hidden><code id="content"></code></pre>
+          <section id="code-diff" aria-label="Diferenças entre código local e remoto" hidden>
+            <div class="diff-toolbar"><strong>Diff · Local → Remoto</strong><span class="diff-legend">− Local <span> / </span> + Remoto · somente leitura</span><span id="diff-summary" role="status"></span></div>
+            <p id="diff-warning" class="info-note" hidden></p>
+            <div id="diff-lines" class="diff-lines" role="region" tabindex="0" aria-label="Código com diferenças e números de linha"></div>
+            <div id="diff-pagination" class="diff-toolbar"><button id="diff-previous" type="button">Página anterior</button><span id="diff-page"></span><button id="diff-next" type="button">Próxima página</button><button id="diff-change" type="button">Próxima diferença</button></div>
+            <div id="diff-texts" class="comparison-code" hidden><section><h3>Local · texto completo</h3><pre tabindex="0" aria-label="Código local completo"><code id="catalog-local"></code></pre></section><section><h3>Remoto · texto completo</h3><pre tabindex="0" aria-label="Código remoto completo"><code id="catalog-remote"></code></pre></section></div>
+          </section>
         </section>
       </div>
       <p id="status" class="feedback project-status" data-tone="busy" role="status" aria-live="polite">Conectando à sessão local…</p>

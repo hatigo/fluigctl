@@ -1,4 +1,4 @@
-import { fluigSoapClient, invoke, itens } from './soap.js';
+import { fluigSoapClient, invoke, itens, type SoapReadLimits } from './soap.js';
 
 export interface DatasetClient {
   listCustom(): Promise<string[]>;
@@ -16,8 +16,9 @@ export async function datasetClient(
   companyId: number,
   username: string,
   password: string,
+  limits?: SoapReadLimits,
 ): Promise<DatasetClient> {
-  const cliente = await fluigSoapClient(baseUrl, 'ECMDatasetService');
+  const cliente = await fluigSoapClient(baseUrl, 'ECMDatasetService', limits);
   const credencial = { username, password };
 
   return {
@@ -26,7 +27,18 @@ export async function datasetClient(
         cliente,
         'findAllFormulariesDatasets',
         { companyId, ...credencial },
+        !!limits,
       );
+      if (limits) {
+        const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+        const body: unknown = r, wrapper: unknown = r?.dataset;
+        if ((body != null && body !== '' && !object(body)) ||
+          (object(body) && Object.keys(body).length > 0 && !Object.hasOwn(body, 'dataset')) ||
+          (wrapper != null && wrapper !== '' && (!object(wrapper) || (Object.keys(wrapper).length > 0 && !Object.hasOwn(wrapper, 'item')))) ||
+          itens<FormDatasetDTO>(r?.dataset).some((d) => !d || typeof d.type !== 'string' || typeof d.datasetId !== 'string')) {
+          throw new Error('Catálogo de datasets inválido.');
+        }
+      }
       return itens<FormDatasetDTO>(r?.dataset)
         .filter((d) => d.type === 'CUSTOM')
         .map((d) => d.datasetId)
@@ -72,13 +84,29 @@ export async function loadDataset(
   baseUrl: string,
   cookie: string,
   nome: string,
+  limits?: SoapReadLimits,
 ): Promise<DatasetNoServidor> {
   const url =
     `${baseUrl}/ecm/api/rest/ecm/dataset/loadDataset` +
     `?datasetId=${encodeURIComponent(nome)}`;
 
-  const resposta = await fetch(url, { headers: { cookie }, redirect: 'manual' });
-  const texto = await resposta.text();
+  const resposta = await fetch(url, { headers: { cookie }, redirect: 'manual', ...(limits ? { signal: limits.signal } : {}) });
+  let texto: string;
+  if (limits) {
+    if (!resposta.ok || !resposta.body) { await resposta.body?.cancel(); throw new Error('Falha ao ler o dataset.'); }
+    const reader = resposta.body.getReader(), chunks: Uint8Array[] = [];
+    let bytes = 0;
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        bytes += part.value.byteLength;
+        if (bytes > limits.maxBytes) throw new Error('Resposta de dataset acima do limite.');
+        chunks.push(part.value);
+      }
+      texto = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } else texto = await resposta.text();
 
   try {
     const lido = JSON.parse(texto) as {
@@ -94,6 +122,7 @@ export async function loadDataset(
       ...(d.type === undefined ? {} : { tipo: d.type }),
     };
   } catch {
+    if (limits) throw new Error('Resposta de dataset inválida.');
     return {};
   }
 }

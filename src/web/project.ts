@@ -17,6 +17,10 @@ function allowed(name: string): boolean {
   return !name.startsWith('.') && !secretName.test(name) && !secretExtension.test(name) && !excludedDirectories.has(name.toLowerCase());
 }
 
+export function datasetIdentifier(name: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(name) && allowed(`${name}.js`);
+}
+
 function parts(path: string): string[] {
   if (path.length > 4096 || /[\\\x00-\x1f\x7f]/.test(path) || isAbsolute(path) || /^[A-Za-z]:/.test(path)) {
     throw new ProjectError(403, 'Caminho não permitido.');
@@ -65,6 +69,7 @@ export function openProject(input: string) {
   }
 
   return {
+    root,
     name: basename(root) || root,
     diagramTarget(path: string) {
       if (!path.toLowerCase().endsWith('.process')) throw new ProjectError(400, 'Selecione um diagrama .process.');
@@ -116,6 +121,54 @@ export function openProject(input: string) {
       };
       validate();
       return { file, root, validate };
+    },
+    datasetFile(name: string): { path: string; local: string | null; revision: string | null } {
+      if (!datasetIdentifier(name)) throw new ProjectError(422, 'Identificador de dataset não pode virar um arquivo seguro.');
+      const fallback = `datasets/${name}.js`;
+      parts(fallback);
+      checked('');
+      const matches: string[] = [];
+      let scanned = 0;
+      const visit = (path: string) => {
+        const directory = checked(path);
+        if (!lstatSync(directory).isDirectory()) throw new ProjectError(409, 'A pasta datasets não é uma pasta regular.');
+        const handle = opendirSync(directory);
+        try {
+          for (;;) {
+            const entry = handle.readSync();
+            if (!entry) break;
+            if (++scanned > PROJECT_LIMITS.scannedEntries) throw new ProjectError(409, 'A busca local de datasets excedeu 2.000 entradas. Nenhum destino foi escolhido.');
+            const child = `${path}/${entry.name}`, info = lstatSync(join(directory, entry.name));
+            if (info.isSymbolicLink()) throw new ProjectError(403, 'A pasta datasets contém links. Não é possível escolher um destino seguro.');
+            if (info.isDirectory()) {
+              if (!allowed(entry.name)) throw new ProjectError(409, 'A pasta datasets contém uma subpasta protegida. Confira pelo terminal.');
+              visit(child);
+            } else if (entry.name === `${name}.js`) {
+              if (!info.isFile() || info.nlink !== 1) throw new ProjectError(403, 'Destino de dataset não é um arquivo regular exclusivo.');
+              parts(child);
+              matches.push(child);
+            }
+          }
+        } finally { handle.closeSync(); }
+        checked(path);
+      };
+      let exists = true;
+      try { checked('datasets'); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') exists = false; else throw error; }
+      if (exists) visit('datasets');
+      checked('');
+      if (matches.length > 1) throw new ProjectError(409, 'Mais de um arquivo local corresponde ao dataset. Resolva a ambiguidade pelo terminal.');
+      if (!matches.length) {
+        let occupied = true;
+        try { checked(fallback); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') occupied = false; else throw error; }
+        if (occupied) throw new ProjectError(409, 'O destino proposto já existe e não pôde ser comparado como arquivo. Confira pelo terminal.');
+        checked('');
+        return { path: fallback, local: null, revision: null };
+      }
+      const path = matches[0]!, file = this.file(path);
+      if (file.kind !== 'text') throw new ProjectError(409, 'O arquivo local não é texto UTF-8 dentro do limite de 512 KiB. Não foi comparado.');
+      return { path, local: file.content, revision: file.revision };
     },
     tree(path = ''): { entries: ProjectEntry[]; truncated: boolean } {
       const dir = checked(path);

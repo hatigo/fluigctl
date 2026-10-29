@@ -1,6 +1,8 @@
-import { createClientAsync, type Client } from 'soap';
+import { createClientAsync, HttpClient, type Client } from 'soap';
 
 import { ErroFluigctl } from '../errors.js';
+
+export interface SoapReadLimits { signal: AbortSignal; maxBytes: number }
 
 /**
  * Cria um cliente SOAP para um serviço do Fluig.
@@ -19,9 +21,43 @@ export async function fluigSoapClient(
     | 'ECMBusinessPeriodService'
     | 'ECMGroupService'
     | 'ECMColleagueGroupService',
+  limits?: SoapReadLimits,
 ): Promise<Client> {
   const endpoint = `${baseUrl}/webdesk/${servico}`;
-  const cliente = await createClientAsync(`${endpoint}?wsdl`, { endpoint });
+  // Opt-in web reads: bound WSDL/imports and calls, reject redirects and foreign origins.
+  let imports = 0;
+  function target(path: string) {
+    const url = new URL(path);
+    if (url.origin !== new URL(baseUrl).origin || url.username || url.password) throw new Error('Destino SOAP não permitido.');
+    return path;
+  }
+  class ReadHttpClient extends HttpClient {
+    private received = 0;
+    override request(...args: Parameters<HttpClient['request']>) {
+      const [url, data, callback, headers, extra] = args;
+      return super.request(url, data, (error, response, body) => {
+        if (!error) {
+          this.received += typeof body === 'string' ? Buffer.byteLength(body) : limits!.maxBytes;
+          if (this.received > limits!.maxBytes) return callback(new Error('Respostas SOAP acima do limite agregado.'));
+        }
+        return callback(error, response, body);
+      }, headers, extra);
+    }
+    override buildRequest(...args: Parameters<HttpClient['buildRequest']>) {
+      target(args[0]);
+      return { ...super.buildRequest(...args), signal: limits!.signal, timeout: 20_000,
+        maxContentLength: limits!.maxBytes, maxBodyLength: limits!.maxBytes, maxRedirects: 0,
+        validateStatus: (status: number) => status >= 200 && status < 300 };
+    }
+  }
+  const cliente = await createClientAsync(`${endpoint}?wsdl`, {
+    endpoint, ...(limits ? { disableCache: true, httpClient: new ReadHttpClient(), wsdl_options: {
+      overrideImportLocation: (path: string) => {
+        if (++imports > 32) throw new Error('WSDL com imports demais.');
+        return target(path); // Called before node-soap can interpret a non-HTTP import as a local file.
+      },
+    } } : {}),
+  });
   cliente.setEndpoint(endpoint);
   return cliente;
 }
@@ -38,6 +74,7 @@ export async function invoke<T>(
   cliente: Client,
   operacao: string,
   argumentos: Record<string, unknown>,
+  strictResponse = false,
 ): Promise<T> {
   const metodo = (cliente as unknown as Record<string, unknown>)[`${operacao}Async`];
   if (typeof metodo !== 'function') {
@@ -49,9 +86,12 @@ export async function invoke<T>(
   }
 
   try {
-    const [resultado] = (await (
+    const [resultado, xml] = (await (
       metodo as (a: unknown) => Promise<unknown[]>
-    ).call(cliente, argumentos)) as [T];
+    ).call(cliente, argumentos)) as [T, unknown];
+    if (strictResponse && (typeof xml !== 'string' || !/<(?:[\w.-]+:)?Envelope[\s>]/.test(xml) || !new RegExp(`<(?:[\\w.-]+:)?${operacao}Response[\\s/>]`).test(xml))) {
+      throw new Error('Resposta SOAP inválida.');
+    }
     return resultado;
   } catch (erro) {
     throw new ErroFluigctl(`o servidor recusou "${operacao}": ${resumoErro(erro)}`, 7);

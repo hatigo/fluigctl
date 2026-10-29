@@ -134,6 +134,7 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     await b.waitFor('document.querySelector("#server-fields").disabled');
     assert.equal(await ui('server-new', 'disabled'), true);
     assert.equal(await ui('servers-refresh', 'disabled'), true);
+    assert.equal(await b.evaluate('document.querySelector("#server-save").dataset.loading'), 'true');
     await b.click('#project-tab');
     await b.click('#servers-tab');
     assert.equal(await ui('server-fields', 'disabled'), true);
@@ -144,6 +145,7 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.ok(release);
     release(); pause = false;
     await saveDone();
+    assert.equal(await b.evaluate('document.querySelector("#server-save").dataset.loading'), 'false');
     assert.equal(await ui('server-form', 'hidden'), true);
     assert.equal(await b.evaluate('document.querySelectorAll("#servers-list button").length'), 1);
     assert.equal(await ui('server-count', 'textContent'), '1');

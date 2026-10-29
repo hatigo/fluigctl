@@ -1,12 +1,13 @@
 # Webapp local do fluigctl — servidores, projeto e transferências
 
-Status: E0/E1/E1a implementados e commitados em `dafa71a`; E2 commitada em `b89b721`; refinamento de UI/UX autorizado e implementado; E3–E6 pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
+Status: E0/E1/E1a commitados em `dafa71a`; E2 em `b89b721`; refinamento de UI/UX em `fcc02f4`. Primeiro incremento de E3 implementado: comparação contextual de datasets, diff e contexto global de projeto/servidor. Os demais catálogos de E3 e E4–E6 continuam pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
 
 ## 1. Objetivo e escopo confirmado
 
 Oferecer ao usuário uma interface web local que começa a substituir o Eclipse nos fluxos já atendidos pelo CLI:
 
-- uma pasta de projeto por sessão;
+- uma pasta de projeto ativa por vez, com troca explícita e projetos recentes na sessão;
+- um servidor opcional ativo no cabeçalho, compartilhado pelas ações, sem vínculo permanente à pasta;
 - cadastro, edição, listagem e teste de servidores;
 - árvore de arquivos e visualização de código, somente leitura;
 - catálogo remoto com busca e importação individual de artefatos;
@@ -16,7 +17,7 @@ Oferecer ao usuário uma interface web local que começa a substituir o Eclipse 
 
 A interface reutiliza a configuração do usuário, as regras e os clientes existentes. Não executa publicações reais nem altera cadastros durante o desenvolvimento sem autorização específica do usuário.
 
-Fora do escopo: edição/salvamento livre de código, criação de um novo editor visual (o editor existente de diagramas é integrado em E1a), execução de scripts do projeto, terminal web, múltiplos projetos por sessão, transferências em lote, instalação de helper pela interface, suporte novo a artefatos, mudanças no Atlas, commit e push automáticos.
+Fora do escopo: edição/salvamento livre de código, criação de um novo editor visual (o editor existente de diagramas é integrado em E1a), execução de scripts do projeto, terminal web, múltiplos projetos ativos simultaneamente, descoberta automática de todos os workspaces, transferências em lote, instalação de helper pela interface, suporte novo a artefatos, mudanças no Atlas, commit e push automáticos.
 
 ## 2. Descobertas no repositório
 
@@ -66,7 +67,8 @@ Escolha proposta: **B**. Não oferecer um endpoint genérico para comandos, flag
 
 - `src/web/session.ts`: raiz canônica, ciclo de vida, abertura do navegador e encerramento.
 - `src/web/server.ts`: HTTP, autenticação local, schemas e roteamento finito.
-- `src/web/project.ts`: árvore e leitura confinadas, classificação de artefatos e caminhos seguros.
+- `src/web/context.ts`: projeto/servidor ativos, revisões, recentes limitados à sessão e revogação na troca de projeto.
+- `src/web/project.ts`: árvore e leitura confinadas a uma raiz imutável por abertura, classificação de artefatos e caminhos seguros.
 - `src/web/servers.ts`: edição segura do cadastro existente e DTOs sem segredos.
 - `src/web/catalog.ts`: catálogo por capacidade, busca e normalização dos resultados.
 - `src/web/transfers.ts`: preparar, confirmar, executar e consultar operações individuais.
@@ -75,7 +77,7 @@ Escolha proposta: **B**. Não oferecer um endpoint genérico para comandos, flag
 
 Frontend inicial: HTML/CSS e JavaScript modular, sem framework nem editor pesado como requisito. Visualização de código em texto escapado. Validar o processo de build/empacotamento antes de fixar caminhos de assets.
 
-Entrada proposta: `fluigctl ui [pasta]`, raiz padrão no cwd. Servidor em primeiro plano, abre navegador e encerra com Ctrl+C. Uma raiz imutável por processo. Não alterar o ciclo de vida dos visualizadores existentes.
+Entrada proposta: `fluigctl ui [pasta]`, raiz padrão no cwd. Servidor em primeiro plano, abre navegador e encerra com Ctrl+C. Uma raiz imutável por contexto de projeto, substituída apenas pela abertura explícita de outra pasta. Não alterar o ciclo de vida dos visualizadores standalone.
 
 ## 5. Contratos e salvaguardas
 
@@ -85,7 +87,7 @@ Entrada proposta: `fluigctl ui [pasta]`, raiz padrão no cwd. Servidor em primei
 - Token aleatório por sessão; autenticação em todas as APIs, validação estrita de Host/Origin, sem CORS permissivo, proteção contra CSRF e DNS rebinding. Definir o bootstrap do token sem vazá-lo em logs, referers ou assets externos.
 - CSP restritiva e `Referrer-Policy: no-referrer`; sem analytics/CDN.
 - Arquivos do projeto são dados, nunca conteúdo executável: não servir HTML/SVG/JS do projeto como aplicação, nem usar innerHTML com conteúdo desses arquivos.
-- Schemas finitos, limites de payload, tamanho de arquivo, profundidade/listagem e histórico. Sem leitura arbitrária por path absoluto enviado pelo browser.
+- Schemas finitos, limites de payload, tamanho de arquivo, profundidade/listagem e histórico. Sem leitura de arquivos por path absoluto enviado pelo browser; a única exceção é a seleção explícita da pasta de projeto em `POST /api/context`, com confirmação humana na tela e revisão obrigatória.
 - Árvore sob raiz canônica; rejeitar traversal, paths codificados maliciosos, symlinks que escapam e arquivos especiais. Validar também nomes vindos do servidor e de arquivos compactados.
 - Não expor `.env`, chaves, `.vscode/servers.json`, metadados Git ou outros arquivos conhecidos de credenciais. Não prometer detectar todo segredo embutido em código-fonte comum. Binários e arquivos grandes recebem aviso, não decodificação arbitrária.
 - A raiz limita os arquivos do projeto; a configuração global do usuário continua acessível somente pelos serviços específicos de servidores, nunca pelo navegador de arquivos.
@@ -151,6 +153,8 @@ Listar/buscar por tipo e selecionar por identidade estável, nunca só por nome 
 
 Aceite: todos os catálogos suportados testados, uma seleção por vez, erros de conexão/permissão distintos de catálogo vazio; preparar não escreve nem localmente nem no servidor.
 
+**Primeiro incremento autorizado de E3 — datasets, com correção de navegação aprovada pelo usuário:** não há aba Catálogo. A área Projeto continua como entrada única para os arquivos; um dataset local oferece **Comparar com servidor**, usando o servidor ativo do cabeçalho, confirmação do projeto/arquivo/alvo e comparação individual igual/diferente. A listagem CUSTOM é apenas uma verificação interna do identificador selecionado, sem uma segunda lista de datasets. Importação de itens ainda não locais deverá ser uma ação contextual futura em Projeto e não foi implementada. Reutiliza SOAP `listCustom`, login/REST `loadDataset` e a normalização de comparação do CLI; não executa dataset. O destino segue `datasets/**/<id>.js`, recusando ambiguidades e buscas incompletas. Campos, paths e comandos arbitrários não são aceitos. A revisão dos arquivos de cadastro/senha é conferida antes e depois da rede; uma lista opaca por sessão expira em dez minutos. O código remoto não é retido como plano executável e a comparação não autoriza E4. Limites de rede/arquivos, recusas conservadoras e operação estão em [webapp-local.md](webapp-local.md). Formulários, processos, widgets, eventos e mecanismos ainda não foram implementados na interface: **este recorte não declara o aceite integral de E3**. Desenvolvimento e testes usam somente configurações temporárias, clientes falsos e Fluig sintético em loopback.
+
 ### E4 — Importação confirmada
 
 Implementar confirmação normal e de sobrescrita, aplicação confinada e atualização da árvore. Rejeitar plano expirado/repetido, alterações locais e destinos inseguros. Definir e testar comportamento de falha de disco: não declarar atomicidade multi-arquivo se não houver compensação demonstrada.
@@ -188,6 +192,12 @@ Documentar comando de abertura/encerramento, artefatos suportados e limitações
 
 Após o commit de E2, o usuário aprovou reorganizar as áreas Projeto/Servidores, melhorar aproveitamento da tela, formulários, feedback, estados vazios/carregamento, teclado e telas menores. O editor existente e as salvaguardas continuam intactos, sem novas funcionalidades de transferência. Trocar de área apenas oculta o painel: preserva iframe, rascunhos e gravações em andamento. A lista é atualizada por leitura após save confirmado, sem retry de escrita; falha de confirmação é apresentada como resultado incerto. Testes versionados em `test/web-ui.test.ts` rodam em Firefox somente quando explicitamente habilitados. Operação e limites continuam em [webapp-local.md](webapp-local.md).
 
+## Contexto global de trabalho — extensão aprovada
+
+O usuário aprovou manter o webapp com **um projeto e um servidor opcional ativos por vez**, selecionados no topo. Até 12 projetos recentes ficam disponíveis somente nesta sessão; abrir outra pasta exige caminho absoluto explícito e confirmação, sem varrer workspaces nem gravar preferências. Trocar projeto limpa arquivo/comparação, revoga o editor antigo e desmarca o servidor. Trocar servidor preserva o editor e seus campos, mas invalida comparações; selecionar não faz login nem persiste configuração. A área Servidores continua global e conserva seus rascunhos.
+
+O backend vincula as APIs de projeto à revisão opaca do contexto. Trocas durante consultas são recusadas, versões antigas não leem a nova raiz e seleções com resposta perdida não são repetidas automaticamente. Reabrir a mesma pasta cria nova identidade de projeto e limpa a tela, evitando conservar um iframe revogado. Configuração inválida não bloqueia a exploração local. Todas as abas do processo compartilham o contexto: não há editor/workspace independente por aba. Operação, compatibilidade inicial de chamadas sem revisão e testes estão em [webapp-local.md](webapp-local.md). Importação/publicação e demais tipos de E3 continuam separados.
+
 ## 8. Próxima ação
 
-Validar o cadastro/teste E2 na interface. E3–E6 continuam como próximos checkpoints, sem início automático. O pedido “commite e vamos prosseguir” autorizou o commit `dafa71a` e a implementação E2; não autoriza testes/alterações em servidores reais, publicação, push ou commits automáticos das próximas etapas.
+Validar a comparação contextual de datasets em Projeto. Em novos checkpoints, integrar os demais tipos e a futura busca/importação ao fluxo de trabalho de Projeto, sem reintroduzir uma aba Catálogo independente. Importação E4 e publicação E5 continuam separadas. O usuário autorizou prosseguir com o fluxo de datasets; isso não autoriza testes/alterações em servidores reais, publicação ou push. O commit deste incremento foi autorizado explicitamente pelo usuário; novos commits continuam dependendo de autorização.

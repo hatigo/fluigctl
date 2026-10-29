@@ -191,5 +191,20 @@ export function serverSettings(options: ServerOptions = {}) {
       return fail(500, 'Falha local ao acessar o cadastro. Confira permissões e espaço em disco pelo terminal.');
     } finally { busy = false; }
   }
-  return { list, test: (body: unknown) => run(body, false), save: (body: unknown) => run(body, true), close: () => controller.abort() };
+  function access(name: unknown, revision: unknown) {
+    const state = fresh(revision);
+    if (!slug(name)) return fail(400, 'Servidor inválido.');
+    const s = Object.hasOwn(state.value.servers, name) ? state.value.servers[name] : undefined;
+    if (!s) return fail(404, 'Servidor não encontrado.');
+    const normalizedHost = host(s.host);
+    const prod = !!s.prod || Object.values(state.value.servers).some((other) => other.prod && host(other.host) === normalizedHost && other.port === s.port && other.ssl === s.ssl);
+    const server: Server = { host: normalizedHost, port: s.port, ssl: s.ssl, username: s.username,
+      companyId: s.companyId, userCode: s.userCode, passwordEnv: s.passwordEnv, ...(prod ? { prod: true } : {}) };
+    let password: string;
+    try { password = resolvePassword(server, envFile, false); }
+    catch { return fail(400, 'Senha indisponível. Configure a credencial pelo cadastro/terminal antes de consultar o catálogo.'); }
+    // Backend-only access. Never serialize this object or pass it to an HTTP reply.
+    return { server, password, validate: () => { fresh(revision); } };
+  }
+  return { list, access, test: (body: unknown) => run(body, false), save: (body: unknown) => run(body, true), close: () => controller.abort() };
 }
