@@ -5,6 +5,7 @@ import { PROJECT_LIMITS, ProjectError } from './project.js';
 import { renderProjectDiagram } from './diagram.js';
 import { serverSettings, type ServerOptions } from './servers.js';
 import { type CatalogOptions } from './catalog.js';
+import type { ExportOptions } from './dataset-export.js';
 import { workspaceContext } from './context.js';
 
 const ASSETS = {
@@ -68,7 +69,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -89,6 +90,13 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.length > 8192) return reply(res, 400, { error: 'Requisição inválida.' });
       const url = new URL(req.url, origin);
       if (url.origin !== origin) return reply(res, 400, { error: 'Requisição inválida.' });
+      if (req.method === 'POST' && ['/api/exports/dataset/prepare', '/api/exports/dataset/execute', '/api/exports/dataset/discard'].includes(url.pathname)) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        if (url.pathname.endsWith('/discard')) return reply(res, 200, context.discardExport(await jsonBody(req)));
+        return reply(res, 200, await context.publication(req.headers['x-fluigctl-context'], url.pathname.endsWith('/prepare') ? 'prepare' : 'execute', () => jsonBody(req)));
+      }
       if (req.method === 'POST' && url.pathname === '/api/context') {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
         if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
@@ -133,6 +141,10 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         return res.end(asset.body);
       }
       if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida. Abra o endereço fornecido pelo terminal.' });
+      if (url.pathname === '/api/exports/dataset/status') {
+        if ([...url.searchParams.keys()].some((key) => key !== 'operation') || url.searchParams.getAll('operation').length !== 1) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, context.exportStatus(url.searchParams.get('operation')!));
+      }
       if (url.pathname === '/api/context') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, context.list());

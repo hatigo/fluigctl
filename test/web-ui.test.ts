@@ -110,6 +110,13 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.ok(!cancelled.message.includes(secret));
     assert.equal(await ui('server-password', 'value'), secret);
     assert.equal(probes, 0);
+    await b.click('#server-test'); await b.waitFor('document.querySelector("#confirmation-dialog").open');
+    await b.fill('server-host', 'changed-while-modal.invalid');
+    await b.click('#confirmation-accept');
+    await b.waitFor('!document.querySelector("#confirmation-dialog").open');
+    assert.equal(probes, 0); assert.equal(await ui('server-password', 'value'), secret);
+    await b.fill('server-host', 'example.invalid');
+    assert.deepEqual(b.nativePrompts(), []);
     deny = true;
     await b.confirmAction(() => b.click('#server-test'));
     await b.waitFor('document.querySelector("#servers-status").dataset.tone === "error"');
@@ -230,7 +237,7 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
       assert.equal(current.servers['ui-fixture']?.host, host);
       await b.screenshot(`servers-uncertain-${phase}`);
       await b.confirmAction(() => b.click('#servers-recovery'));
-      await b.waitFor('document.querySelector("#server-form").hidden');
+      await b.waitFor('document.querySelector("#server-form").hidden && !document.querySelector("#servers-refresh").disabled');
       assert.equal(probes, before + 1);
       await b.click('#servers-list button');
       assert.equal(await ui('server-host', 'value'), host);

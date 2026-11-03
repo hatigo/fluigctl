@@ -45,7 +45,7 @@
         <section class="viewer" aria-label="Visualização do arquivo">
           <div class="viewer-heading">
             <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
-            <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-comparison" hidden>Comparar com servidor</button><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+            <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Exportar para servidor</button><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
           </div>
           <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
           <div id="file-state" class="empty-state">
@@ -58,27 +58,39 @@
             <div class="diagram-controls"><span>Use <strong>Editar</strong> no painel para gravar alterações locais.</span><button id="diagram-fullscreen" class="button-small" type="button">Tela cheia</button></div>
             <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
           </div>
+          <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo, somente leitura" hidden><code id="content"></code></pre>
+          <section id="dataset-review" class="dataset-review" aria-labelledby="review-title" hidden>
+            <header class="review-header"><div><span class="eyebrow">REVISÃO DO DATASET</span><h3 id="review-title">Comparar com servidor</h3><p id="review-destination" class="file-path"></p></div><span id="review-kind" class="badge">Somente leitura</span></header>
+            <ol id="export-steps" class="review-steps" aria-label="Etapas da exportação" hidden><li data-step="prepare"><span>1</span> Preparar</li><li data-step="review"><span>2</span> Revisar</li><li data-step="publish"><span>3</span> Publicar</li></ol>
+          <section id="dataset-export" aria-labelledby="export-heading" hidden>
+            <h3 id="export-heading" class="sr-only">Exportar dataset existente</h3>
+            <p id="export-help" class="review-help">Atualiza um dataset CUSTOM existente. Preparar consulta o servidor; só <strong>Publicar</strong> envia o código.</p>
+            <p id="export-status" class="feedback" data-tone="info" role="status" aria-live="polite"></p>
+            <details id="export-details" class="review-details"><summary>Descrição, validade e segurança</summary><p id="export-target" class="file-path"></p><p id="export-description" class="section-description"></p><p id="export-expiry" class="section-description"></p><p id="export-backup" class="file-path" hidden></p><p class="section-description">A descrição é preservada. Uma cópia privada do código anterior é salva antes do envio. O dataset não é executado.</p></details>
+            <pre id="export-command" tabindex="0" hidden></pre>
+          </section>
           <section id="dataset-comparison" aria-labelledby="comparison-heading" hidden>
-            <div class="section-heading"><h3 id="comparison-heading">Comparar dataset com servidor</h3><button id="comparison-close" class="button-small" type="button">Fechar comparação</button></div>
-            <p class="section-description">Compara o arquivo selecionado no projeto com o mesmo identificador no Fluig. Não executa, importa nem publica.</p>
+            <h3 id="comparison-heading" class="sr-only">Comparar dataset com servidor</h3>
+            <p id="comparison-help" class="review-help">Consulta o código remoto para comparar. Não executa datasets nem altera arquivos ou o servidor.</p>
             <p id="catalog-status" class="feedback" data-tone="info" role="status" aria-live="polite"></p>
-            <form id="catalog-source" class="catalog-source">
-              <p id="comparison-context" class="file-path">Usa o servidor ativo do cabeçalho.</p>
-              <button id="catalog-query" class="button-primary" type="submit" disabled>Comparar</button>
-            </form>
+            <p id="comparison-context" class="file-path" hidden>Usa o servidor ativo do cabeçalho.</p>
             <div id="catalog-comparison" hidden>
-              <div class="comparison-heading"><span id="catalog-result" class="badge"></span><p id="catalog-target" class="file-path"></p></div>
-              <details class="comparison-details"><summary>Detalhes da comparação</summary><h3 id="catalog-name"></h3><p id="catalog-path" class="file-path"></p><p id="catalog-description" class="section-description"></p></details>
+              <div class="comparison-heading"><span id="catalog-result" class="badge"></span></div>
+              <details class="comparison-details review-details"><summary>Descrição e detalhes da comparação</summary><h3 id="catalog-name"></h3><p id="catalog-target" class="file-path"></p><p id="catalog-path" class="file-path"></p><p id="catalog-description" class="section-description"></p></details>
               <p id="catalog-normalization" class="info-note" hidden>Igual pela comparação do CLI, mas os textos não são idênticos. A normalização considera fim de linha, espaços finais e caracteres fora de Latin-1. Confira as duas prévias.</p>
             </div>
           </section>
-          <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo, somente leitura" hidden><code id="content"></code></pre>
           <section id="code-diff" aria-label="Diferenças entre código local e remoto" hidden>
-            <div class="diff-toolbar"><strong>Diff · Local → Remoto</strong><span class="diff-legend">− Local <span> / </span> + Remoto · somente leitura</span><span id="diff-summary" role="status"></span></div>
+            <div class="diff-toolbar"><strong id="diff-title">Diff · Local → Remoto</strong><span id="diff-legend" class="diff-legend">− Local / + Remoto · somente leitura</span><span id="diff-summary" role="status"></span></div>
             <p id="diff-warning" class="info-note" hidden></p>
             <div id="diff-lines" class="diff-lines" role="region" tabindex="0" aria-label="Código com diferenças e números de linha"></div>
             <div id="diff-pagination" class="diff-toolbar"><button id="diff-previous" type="button">Página anterior</button><span id="diff-page"></span><button id="diff-next" type="button">Próxima página</button><button id="diff-change" type="button">Próxima diferença</button></div>
-            <div id="diff-texts" class="comparison-code" hidden><section><h3>Local · texto completo</h3><pre tabindex="0" aria-label="Código local completo"><code id="catalog-local"></code></pre></section><section><h3>Remoto · texto completo</h3><pre tabindex="0" aria-label="Código remoto completo"><code id="catalog-remote"></code></pre></section></div>
+            <div id="diff-texts" class="comparison-code" hidden><section><h3 id="diff-left-title">Local · texto completo</h3><pre id="diff-left-text" tabindex="0" aria-label="Código local completo"><code id="catalog-local"></code></pre></section><section><h3 id="diff-right-title">Remoto · texto completo</h3><pre id="diff-right-text" tabindex="0" aria-label="Código remoto completo"><code id="catalog-remote"></code></pre></section></div>
+          </section>
+            <footer class="review-actions">
+              <form id="catalog-source" class="catalog-source"><button id="comparison-close" class="button-quiet" type="button">Voltar ao arquivo</button><div><button id="catalog-query" type="submit" disabled>Comparar</button><button id="review-export" class="button-primary" type="button" hidden>Preparar exportação…</button></div></form>
+              <div id="export-actions" class="export-actions" hidden><button id="export-close" class="button-quiet" type="button">Voltar ao arquivo</button><div><button id="export-recover" type="button" hidden>Consultar resultado</button><button id="export-prepare" class="button-primary" type="button">Preparar exportação</button><button id="export-execute" class="button-primary" type="button" disabled hidden>Publicar…</button></div></div>
+            </footer>
           </section>
         </section>
       </div>
@@ -125,9 +137,16 @@
           </form>
         </div>
       </div>
-      <details class="server-help"><summary>Como as credenciais e a produção são protegidas?</summary><p>A senha fica na variável de ambiente ou no arquivo env do fluigctl, nunca no projeto. A tela não consulta credenciais do VS Code. Testar não salva; salvar valida novamente. Uma conexão marcada como produção não pode perder a proteção pela web. Importação e publicação não estão disponíveis nesta etapa.</p></details>
+      <details class="server-help"><summary>Como as credenciais e a produção são protegidas?</summary><p>A senha fica na variável de ambiente ou no arquivo env do fluigctl, nunca no projeto. A tela não consulta credenciais do VS Code. Testar não salva; salvar valida novamente. Uma conexão marcada como produção não pode perder a proteção pela web. Exportação web limitada a datasets CUSTOM existentes, fora de produção. Importação ainda não disponível.</p></details>
     </section>
   </main>
-  <footer><span>Local por padrão. Código somente leitura, diagramas editáveis.</span><span>Importação e publicação ainda não disponíveis.</span></footer>
+  <dialog id="confirmation-dialog" class="confirmation-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
+    <form id="confirmation-form" method="dialog">
+      <div class="modal-heading"><span id="confirmation-icon" class="modal-icon" aria-hidden="true">?</span><div><span class="eyebrow">CONFIRMAÇÃO</span><h2 id="confirmation-title"></h2></div></div>
+      <p id="confirmation-message"></p><dl id="confirmation-details" class="confirmation-details" hidden></dl>
+      <div class="modal-actions"><button id="confirmation-cancel" type="submit" value="cancel" autofocus>Cancelar</button><button id="confirmation-accept" class="button-primary" type="submit" value="accept">Confirmar</button></div>
+    </form>
+  </dialog>
+  <footer><span>Local por padrão. Código somente leitura, diagramas editáveis.</span><span>Exportação individual de datasets existentes · produção só pelo terminal.</span></footer>
 </body>
 </html>

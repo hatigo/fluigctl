@@ -3,10 +3,12 @@ import { isAbsolute } from 'node:path';
 import { openProject, ProjectError } from './project.js';
 import { diagramSessions } from './diagram-session.js';
 import { datasetCatalog, type CatalogOptions } from './catalog.js';
+import { datasetExports, type ExportOptions } from './dataset-export.js';
 import type { serverSettings } from './servers.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
-export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions } = {}) {
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions } = {}) {
+  const exports = datasetExports(settings, options.exports);
   function create(path: string) {
     const project = openProject(path);
     return { id: randomBytes(16).toString('hex'), project, editors: diagramSessions(project, origin, options.diagramStateDirectory), catalog: datasetCatalog(project, settings, options.catalog) };
@@ -34,8 +36,28 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       server, serversRevision: metadata?.revision ?? null, servers: metadata?.servers ?? [],
       serversError: metadata ? null : 'Não foi possível carregar o cadastro. Revise a área Servidores.', busy: operations > 0 };
   }
+  async function run<T>(value: unknown, work: (session: typeof active) => Promise<T> | T) {
+    check(value, true);
+    const original = active, originalRevision = revision;
+    operations++;
+    try {
+      const result = await work(original);
+      if (closed || active !== original || revision !== originalRevision) return fail(409, 'O contexto da operação foi encerrado ou mudou. Consulte o resultado antes de continuar.');
+      return result;
+    } finally { operations--; }
+  }
   return {
     list,
+    run,
+    publication(value: unknown, action: 'prepare' | 'execute', body: () => Promise<unknown>) {
+      check(value); // Writes never accept legacy/unversioned context access.
+      if (operations) return fail(409, 'Aguarde a operação em andamento antes de preparar ou exportar.');
+      if (!server || !serverRevision) return fail(409, 'Selecione um servidor ativo antes de exportar.');
+      const selection = { context: revision, server, revision: serverRevision };
+      return run(value, async ({ project }) => exports[action](project, selection, await body()));
+    },
+    exportStatus: exports.status,
+    discardExport: exports.discard,
     async select(body: unknown) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Contexto inválido.');
       const input = body as Record<string, unknown>;
@@ -70,22 +92,12 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       } finally { switching = false; }
       return list();
     },
-    async run<T>(value: unknown, work: (session: typeof active) => Promise<T> | T) {
-      check(value, true);
-      const original = active, originalRevision = revision;
-      operations++;
-      try {
-        const result = await work(original);
-        if (closed || active !== original || revision !== originalRevision) return fail(409, 'O contexto da operação foi encerrado ou mudou. Atualize antes de continuar.');
-        return result;
-      } finally { operations--; }
-    },
     validateServer(value: unknown, body: unknown) {
       // Legacy read-only catalog clients remain supported in the initial context only.
       if (value === undefined && !changed) return;
       check(value);
       if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
     },
-    async close() { closed = true; active.catalog.close(); await active.editors.dispose(); },
+    async close() { closed = true; exports.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

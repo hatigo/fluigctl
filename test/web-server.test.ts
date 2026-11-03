@@ -44,6 +44,18 @@ test('HTTP serves packaged shell/assets and authenticated project capability met
   assert.equal(file.content, 'console.log("olá");');
 });
 
+test('packaged review uses an accessible app modal and no native alert/confirm calls', async (t) => {
+  const h = await fixture(t);
+  const shell = await (await fetch(h.origin + '/')).text();
+  const script = await (await fetch(h.origin + '/app.js')).text();
+  assert.match(shell, /<dialog[^>]*id="confirmation-dialog"[^>]*aria-labelledby="confirmation-title"[^>]*aria-describedby="confirmation-message"/);
+  assert.match(shell, /id="confirmation-cancel"[^>]*autofocus/);
+  assert.equal((shell.match(/id="dataset-review"/g) || []).length, 1);
+  assert.equal((shell.match(/id="code-diff"/g) || []).length, 1);
+  assert.doesNotMatch(script, /\b(?:alert|confirm)\s*\(/);
+  assert.match(script, /beforeunload/); // Keep the browser's exit protection.
+});
+
 test('API requires the current session bearer; URL tokens and other sessions are not accepted', async (t) => {
   const h = await fixture(t);
   const other = await fixture(t);

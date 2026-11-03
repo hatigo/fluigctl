@@ -41,11 +41,12 @@ test('one native pointer click starts comparison after selecting a server, inclu
     // not a click on the intentionally disabled control during context loading.
     await b.waitFor('!document.querySelector("#catalog-query").disabled && document.querySelector("#catalog-source").getAttribute("aria-busy") === "false"');
     const before = { lists, loads };
-    await b.confirmAction(() => b.click('#catalog-query'));
+    await b.click('#catalog-query');
+    assert.equal(await b.evaluate('document.querySelector("#confirmation-dialog").open'), false);
     await b.waitFor('!document.querySelector("#code-diff").hidden && !document.querySelector("#catalog-query").disabled');
     assert.deepEqual([lists, loads], [before.lists + 1, before.loads + 1]);
     await b.click('#diff-change');
-    await b.confirmAction(() => b.click('#catalog-query'));
+    await b.click('#catalog-query');
     await b.waitFor('!document.querySelector("#code-diff").hidden && !document.querySelector("#catalog-query").disabled');
     assert.deepEqual([lists, loads], [before.lists + 2, before.loads + 2]);
   }

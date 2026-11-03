@@ -166,7 +166,7 @@ export function openProject(input: string) {
         checked('');
         return { path: fallback, local: null, revision: null };
       }
-      const path = matches[0]!, file = this.file(path);
+      const path = matches[0]!, file = this.file(path, true);
       if (file.kind !== 'text') throw new ProjectError(409, 'O arquivo local não é texto UTF-8 dentro do limite de 512 KiB. Não foi comparado.');
       return { path, local: file.content, revision: file.revision };
     },
@@ -192,7 +192,7 @@ export function openProject(input: string) {
       entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1);
       return { entries, truncated };
     },
-    file(path: string): ProjectFile {
+    file(path: string, exclusive = false): ProjectFile {
       if (!path) throw new ProjectError(400, 'Selecione um arquivo.');
       const canonical = checked(path);
       const before = lstatSync(canonical);
@@ -200,6 +200,7 @@ export function openProject(input: string) {
       const fd = openSync(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
       try {
         const opened = fstatSync(fd);
+        if (exclusive && opened.nlink !== 1) throw new ProjectError(403, 'O dataset não é um arquivo regular exclusivo.');
         if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || checked(path) !== canonical) {
           throw new ProjectError(409, 'O arquivo mudou. Abra novamente.');
         }
@@ -224,7 +225,7 @@ export function openProject(input: string) {
         }
         const data = bytes.subarray(0, length);
         let content: string;
-        try { content = new TextDecoder('utf-8', { fatal: true }).decode(data); }
+        try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); }
         catch { return { ...base, kind: 'binary' }; }
         if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) return { ...base, kind: 'binary' };
         return { ...base, kind: 'text', content, revision: createHash('sha256').update(data).digest('hex') };

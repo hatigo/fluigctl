@@ -17,7 +17,7 @@ export interface CatalogOptions {
   now?: () => number;
 }
 export const CATALOG_LIMITS = Object.freeze({ items: 1000, responseBytes: 4 * 1024 * 1024, ttlMs: 10 * 60_000 });
-const reader: DatasetReader = {
+export const datasetReader: DatasetReader = {
   async list(server, password, signal) {
     return (await datasetClient(serverUrl(server), server.companyId, server.username, password, { signal, maxBytes: CATALOG_LIMITS.responseBytes })).listCustom();
   },
@@ -31,7 +31,7 @@ const fail = (status: number, message: string): never => { throw new ProjectErro
 
 /** A read-only catalog snapshot, not an authorization to import. No payload is retained after reply. */
 export function datasetCatalog(project: ReturnType<typeof openProject>, settings: ReturnType<typeof serverSettings>, options: CatalogOptions = {}) {
-  const remote = options.datasets ?? reader, now = options.now ?? Date.now;
+  const remote = options.datasets ?? datasetReader, now = options.now ?? Date.now;
   const closing = new AbortController();
   let busy = false;
   let current: { id: string; server: string; revision: string; ids: Set<string>; expiresAt: number } | undefined;

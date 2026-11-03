@@ -40,11 +40,10 @@ export async function webBrowser(t: TestContext, directory: string, url: string)
   await once(socket, 'open');
   let sequence = 0;
   const prompts: Prompt[] = [];
-  let waitingPrompt: ((prompt: Prompt) => void) | undefined;
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(String(data)) as Message;
     if (message.method === 'browsingContext.userPromptOpened' && message.params) {
-      if (waitingPrompt) waitingPrompt(message.params); else prompts.push(message.params);
+      prompts.push(message.params);
     }
     if (message.id === undefined) return;
     const waiter = pending.get(message.id);
@@ -78,7 +77,9 @@ export async function webBrowser(t: TestContext, directory: string, url: string)
     await evaluate(`new Promise((resolve,reject)=>{const ready=()=>(${expression});if(ready())return resolve(true);const observer=new MutationObserver(()=>{if(ready()){clearTimeout(timer);observer.disconnect();resolve(true)}});const timer=setTimeout(()=>{observer.disconnect();reject(new Error('Condition not reached: '+${JSON.stringify(expression)}))},12000);observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true})})`, true, target);
   }
   async function click(selector: string) {
-    const point = JSON.parse(await evaluate<string>(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw new Error('Missing click target');el.scrollIntoView({block:'center',inline:'center'});const r=el.getBoundingClientRect();return JSON.stringify({x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)})})()`)) as { x: number; y: number };
+    // Paint the scroll/sticky layout before measuring; still dispatch exactly one
+    // native click. Without this barrier Firefox can hit the old compositor position.
+    const point = JSON.parse(await evaluate<string>(`(async()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw new Error('Missing click target');el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const r=el.getBoundingClientRect();const point={x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};if(!el.contains(document.elementFromPoint(point.x,point.y)))throw new Error('Click target obscured: '+${JSON.stringify(selector)});return JSON.stringify(point)})()`, true)) as { x: number; y: number };
     await command('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', ...point }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
   }
   function fill(id: string, value: string, target = context) {
@@ -88,16 +89,11 @@ export async function webBrowser(t: TestContext, directory: string, url: string)
     await command('input.performActions', { context, actions: [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }] });
   }
   async function confirmAction(action: () => Promise<unknown>, accept = true) {
-    // Attach the rejection handler immediately so a missing target cannot be unhandled.
-    const done = action().then(() => undefined, (error: unknown) => error);
-    const prompt = prompts.shift() ?? await new Promise<Prompt>((resolve, reject) => {
-      const timer = setTimeout(() => { waitingPrompt = undefined; reject(new Error('Expected confirmation did not appear')); }, 10_000);
-      waitingPrompt = (value) => { clearTimeout(timer); waitingPrompt = undefined; resolve(value); };
-    });
-    await command('browsingContext.handleUserPrompt', { context: prompt.context, accept });
-    const error = await done;
-    if (error) throw error;
-    return prompt;
+    await action();
+    await waitFor('document.querySelector("#confirmation-dialog")?.open');
+    const message = await evaluate<string>('document.querySelector("#confirmation-dialog").textContent');
+    await click(accept ? '#confirmation-accept' : '#confirmation-cancel');
+    return { message };
   }
   const viewport = (width: number, height: number) => command('browsingContext.setViewport', { context, viewport: { width, height } });
   async function screenshot(name: string) {
@@ -109,5 +105,5 @@ export async function webBrowser(t: TestContext, directory: string, url: string)
   }
   await viewport(1440, 1000);
   await command('browsingContext.navigate', { context, url, wait: 'complete' });
-  return { context, command, evaluate, waitFor, click, fill, key, confirmAction, viewport, screenshot, close };
+  return { context, command, evaluate, waitFor, click, fill, key, confirmAction, nativePrompts: () => [...prompts], viewport, screenshot, close };
 }

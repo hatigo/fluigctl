@@ -29,11 +29,10 @@ export async function braveBrowser(t: TestContext, directory: string, url: strin
   let sequence = 0, sessionId = '';
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const prompts: string[] = [];
-  let waitingPrompt: ((message: string) => void) | undefined;
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(String(data)) as { id?: number; method?: string; params?: { message: string }; result?: unknown; error?: { message: string } };
     if (message.method === 'Page.javascriptDialogOpening' && message.params) {
-      if (waitingPrompt) waitingPrompt(message.params.message); else prompts.push(message.params.message);
+      prompts.push(message.params.message);
     }
     if (message.id === undefined) return;
     const waiter = pending.get(message.id);
@@ -64,33 +63,29 @@ export async function braveBrowser(t: TestContext, directory: string, url: strin
     await evaluate(`new Promise((resolve,reject)=>{const ready=()=>(${expression});if(ready())return resolve(true);const observer=new MutationObserver(()=>{if(ready()){clearTimeout(timer);observer.disconnect();resolve(true)}});const timer=setTimeout(()=>{observer.disconnect();reject(new Error('Condition not reached: '+${JSON.stringify(expression)}))},12000);observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true})})`, true);
   }
   async function click(selector: string) {
-    const point = JSON.parse(await evaluate<string>(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw new Error('Missing click target');el.scrollIntoView({block:'center',inline:'center'});const r=el.getBoundingClientRect();return JSON.stringify({x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)})})()`)) as { x: number; y: number };
+    const point = JSON.parse(await evaluate<string>(`(async()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw new Error('Missing click target');el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const r=el.getBoundingClientRect();const point={x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};if(!el.contains(document.elementFromPoint(point.x,point.y)))throw new Error('Click target obscured: '+${JSON.stringify(selector)});return JSON.stringify(point)})()`, true)) as { x: number; y: number };
     await command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
     await command('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
     await command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
   }
   async function key(value: string) {
-    const keys: Record<string, [string, number]> = { '\uE015': ['ArrowDown', 40], '\uE007': ['Enter', 13], '\uE004': ['Tab', 9] };
+    const keys: Record<string, [string, number]> = { '\uE015': ['ArrowDown', 40], '\uE007': ['Enter', 13], '\uE004': ['Tab', 9], '\uE00C': ['Escape', 27] };
     const entry = keys[value];
     if (!entry) throw new Error('Unsupported test key');
     const [key, windowsVirtualKeyCode] = entry;
-    await command('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, windowsVirtualKeyCode });
+    await command('Input.dispatchKeyEvent', { type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', key, windowsVirtualKeyCode, ...(key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode });
   }
   async function confirmAction(action: () => Promise<unknown>, accept = true) {
-    const done = action().then(() => undefined, (error: unknown) => error);
-    const message = prompts.shift() ?? await new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => { waitingPrompt = undefined; reject(new Error('Expected confirmation did not appear')); }, 10000);
-      waitingPrompt = (message) => { clearTimeout(timer); waitingPrompt = undefined; resolve(message); };
-    });
-    await command('Page.handleJavaScriptDialog', { accept });
-    const error = await done;
-    if (error) throw error;
+    await action();
+    await waitFor('document.querySelector("#confirmation-dialog")?.open');
+    const message = await evaluate<string>('document.querySelector("#confirmation-dialog").textContent');
+    await click(accept ? '#confirmation-accept' : '#confirmation-cancel');
     return { message };
   }
   const viewport = (width: number, height: number) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await viewport(1440, 1000);
   await command('Page.navigate', { url });
   await waitFor('document.readyState === "complete" && document.querySelector("#project-tab")');
-  return { evaluate, waitFor, click, key, confirmAction, viewport, close };
+  return { evaluate, waitFor, click, key, confirmAction, nativePrompts: () => [...prompts], viewport, close };
 }

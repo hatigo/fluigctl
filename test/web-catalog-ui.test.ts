@@ -45,7 +45,7 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
     await b.evaluate('(()=>{const field=document.querySelector("#catalog-server");if(field.value!=="fixture"){field.value="fixture";field.dispatchEvent(new Event("change",{bubbles:true}))}})()');
     await b.waitFor('!document.querySelector("#catalog-query").disabled');
   };
-  const compare = () => b.confirmAction(() => b.click('#catalog-query'));
+  const compare = () => b.click('#catalog-query');
   const compared = () => b.waitFor('!document.querySelector("#catalog-comparison").hidden && document.querySelector("#catalog-status").dataset.tone === "success" && !document.querySelector("#catalog-query").disabled');
   const failed = () => b.waitFor('document.querySelector("#catalog-status").dataset.tone === "error" && document.querySelector("#catalog-source").getAttribute("aria-busy") === "false"');
 
@@ -74,12 +74,12 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
     await b.waitFor('!document.querySelector("#catalog-query").disabled');
     assert.equal(await b.evaluate('Boolean(document.querySelector("#catalog-servers-refresh"))'), false);
     assert.equal(lists, 0);
-    const prompt = await b.confirmAction(() => b.click('#catalog-query'), false);
-    assert.match(prompt.message, /datasets\/dsEqual.js/); assert.match(prompt.message, /fixture-login/); assert.match(prompt.message, /PRODUÇÃO/);
-    assert.ok(!prompt.message.includes(secret)); assert.equal(lists, 0);
+    assert.match(await b.evaluate<string>('document.querySelector("#review-destination").textContent'), /fixture.*PRODUÇÃO/);
+    assert.equal(await b.evaluate('document.querySelector("#confirmation-dialog").open'), false);
+    assert.equal(lists, 0);
     await compare(); await compared();
     assert.equal(lists, 1); assert.deepEqual(loaded, ['dsEqual']);
-    assert.equal(await b.evaluate('document.querySelector("#catalog-result").textContent'), 'Igual pela comparação do CLI');
+    assert.equal(await b.evaluate('document.querySelector("#catalog-result").textContent'), 'Há diferenças no código');
     assert.equal(await b.evaluate('document.querySelector("#catalog-normalization").hidden'), false);
     assert.equal(await b.evaluate('Boolean(window.catalogExecuted || document.querySelector("#catalog-remote script") || document.querySelector("#catalog-description img"))'), false);
     assert.equal(await b.evaluate('document.querySelector("#catalog-remote").textContent'), safeCode);
@@ -97,7 +97,7 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
     await b.evaluate('[...document.querySelectorAll("#files button")].find(button=>button.textContent.includes("nested")).click()');
     await b.waitFor(`document.querySelector('[data-file="datasets/nested/dsDifferent.js"]')`);
     await file('datasets/nested/dsDifferent.js'); await openComparison(); await compare(); await compared();
-    assert.equal(await b.evaluate('document.querySelector("#catalog-result").textContent'), 'Diferente do local');
+    assert.equal(await b.evaluate('document.querySelector("#catalog-result").textContent'), 'Há diferenças no código');
     assert.equal(await b.evaluate('document.querySelector("#catalog-path").textContent'), 'Arquivo do projeto: datasets/nested/dsDifferent.js');
     await b.screenshot('project-dataset-comparison');
     for (const width of [390, 320]) { await b.viewport(width, 844); assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'), true); }
