@@ -85,7 +85,12 @@ export function rmSettings(options: RmServerOptions = {}) {
 
   function input(body: unknown, state: Snapshot) {
     if (!object(body) || Object.keys(body).some((k) => !['revision', 'mode', 'name', 'url', 'username', 'passwordEnv', 'prod', 'password'].includes(k))) return fail(400, 'Campos de servidor RM inválidos.');
-    if (!slug(body.name) || !['create', 'edit'].includes(String(body.mode)) || !text(body.username) || (body.prod !== undefined && typeof body.prod !== 'boolean') || (body.passwordEnv !== undefined && !envName(body.passwordEnv)) || (body.password !== undefined && !text(body.password, 4096))) return fail(400, 'Campos de servidor RM inválidos.');
+    if (!slug(body.name)) return fail(400, 'Nome inválido: use só minúsculas, números e hífen, começando por letra ou número (ex.: cetenco-hml).');
+    if (!['create', 'edit'].includes(String(body.mode))) return fail(400, 'Operação inválida.');
+    if (!text(body.username)) return fail(400, 'Informe o usuário do RM.');
+    if (body.prod !== undefined && typeof body.prod !== 'boolean') return fail(400, 'Campo de produção inválido.');
+    if (body.passwordEnv !== undefined && !envName(body.passwordEnv)) return fail(400, 'Variável de senha inválida: use letras maiúsculas, números e sublinhado (ex.: RM_CETENCO_HML_PASSWORD).');
+    if (body.password !== undefined && !text(body.password, 4096)) return fail(400, 'Senha inválida: não pode ter quebra de linha.');
     const name = body.name;
     const old = Object.hasOwn(state.value.rms, name) ? state.value.rms[name] : undefined;
     if (body.mode === 'create' && old) return fail(409, 'Já existe um servidor RM com esse nome.');

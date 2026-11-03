@@ -92,6 +92,7 @@ export function initRm({ $, api, askConfirmation, workspace }) {
   async function submitRm(save) {
     if (rmBusy || !rmCatalog || !$('rms-form').reportValidity()) return;
     const values = rmValues();
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(values.name)) { tone('rms-status', 'Nome inválido: use só minúsculas, números e hífen (ex.: cetenco-hml).', 'error'); $('rms-name').focus(); return; }
     const body = {
       revision: rmCatalog.revision, mode: rmMode, name: values.name, url: values.url, username: values.username, prod: values.prod,
       ...(values.passwordEnv ? { passwordEnv: values.passwordEnv } : {}),

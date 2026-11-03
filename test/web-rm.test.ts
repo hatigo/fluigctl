@@ -313,3 +313,16 @@ test('a tela do RM é servida e todos os elementos que ela usa existem no HTML',
   assert.ok(app.includes('rm\\/sentences'));
   assert.ok(!app.includes(new URL(h.app.url).hash.slice(1)));
 });
+
+test('nome com maiúsculas é recusado com a explicação do que usar', async (t) => {
+  const h = await fixture(t);
+  const lista = await (await h.get('/api/rm/servers')).json();
+  const r = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'RM-cetenco-hml', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Nome inválido: use só minúsculas, números e hífen/);
+  const semUsuario = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'ok', url: 'http://rm.exemplo/wsDataServer', username: '', password: SENHA });
+  assert.match((await semUsuario.json()).error, /Informe o usuário/);
+  const semSenha = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'ok', url: 'http://rm.exemplo/wsDataServer', username: 'u' });
+  assert.match((await semSenha.json()).error, /Senha indisponível/);
+  assert.deepEqual(h.sondagens, []);
+});
