@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { PROJECT_LIMITS, ProjectError } from './project.js';
 import { renderProjectDiagram } from './diagram.js';
@@ -7,11 +8,14 @@ import { serverSettings, type ServerOptions } from './servers.js';
 import { type CatalogOptions } from './catalog.js';
 import type { ExportOptions } from './dataset-export.js';
 import { workspaceContext } from './context.js';
+import { rmSettings, type RmServerOptions } from './rm-servers.js';
+import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
 
 const ASSETS = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
+  '/rm.js': ['rm.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
 } as const;
 
@@ -69,7 +73,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -77,7 +81,9 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const token = randomBytes(32).toString('hex');
   let origin = '';
   const settings = serverSettings(options.servers);
-  const context = workspaceContext(root, settings, () => origin, options);
+  const rmServers = rmSettings(options.rm?.servers ?? (options.servers?.configFile ? { directory: dirname(options.servers.configFile) } : {}));
+  const rmSent = rmSentences(rmServers, options.rm?.sentences);
+  const context = workspaceContext(root, settings, () => origin, options, rmSent);
   const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('referrer-policy', 'no-referrer');
@@ -120,6 +126,24 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const body = await jsonBody(req);
         return reply(res, 200, await (url.pathname.endsWith('/save') ? settings.save(body) : settings.test(body)));
       }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/rm/')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const contextHeader = req.headers['x-fluigctl-context'];
+        if (url.pathname === '/api/rm/servers/test' || url.pathname === '/api/rm/servers/save') {
+          const body = await jsonBody(req);
+          return reply(res, 200, await (url.pathname.endsWith('/save') ? rmServers.save(body) : rmServers.test(body)));
+        }
+        if (url.pathname === '/api/rm/sentences/list') return reply(res, 200, await context.run(contextHeader, async () => rmSent.list(await jsonBody(req))));
+        if (url.pathname === '/api/rm/sentences/read') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.read(project, await jsonBody(req))));
+        if (url.pathname === '/api/rm/sentences/local') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.local(project, await jsonBody(req))));
+        if (url.pathname === '/api/rm/sentences/prepare' || url.pathname === '/api/rm/sentences/execute') {
+          return reply(res, 200, await context.rmPublication(contextHeader, url.pathname.endsWith('/prepare') ? 'prepare' : 'execute', () => jsonBody(req)));
+        }
+        if (url.pathname === '/api/rm/sentences/discard') return reply(res, 200, rmSent.discard(await jsonBody(req)));
+        return reply(res, 404, { error: 'Recurso não disponível.' });
+      }
       if (req.method === 'POST' && ['/api/diagram/open', '/api/diagram/close'].includes(url.pathname)) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
         if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
@@ -153,6 +177,14 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => ({ name: project.name, readOnly: false, codeReadOnly: true, diagramEditing: true, limits: PROJECT_LIMITS })));
       }
+      if (url.pathname === '/api/rm/servers') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, rmServers.list());
+      }
+      if (url.pathname === '/api/rm/sentences/status') {
+        if ([...url.searchParams.keys()].some((key) => key !== 'operation') || url.searchParams.getAll('operation').length !== 1) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, rmSent.status(url.searchParams.get('operation')!));
+      }
       if (url.pathname === '/api/servers') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, settings.list());
@@ -185,6 +217,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       closing ??= (async () => {
         const disposing = context.close();
         settings.close();
+        rmServers.close();
         await new Promise<void>((resolve, reject) => {
           server.close((error) => error ? reject(error) : resolve());
           server.closeAllConnections();

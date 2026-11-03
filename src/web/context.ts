@@ -5,9 +5,10 @@ import { diagramSessions } from './diagram-session.js';
 import { datasetCatalog, type CatalogOptions } from './catalog.js';
 import { datasetExports, type ExportOptions } from './dataset-export.js';
 import type { serverSettings } from './servers.js';
+import type { rmSentences } from './rm-sentences.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
-export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions } = {}) {
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
   const exports = datasetExports(settings, options.exports);
   function create(path: string) {
     const project = openProject(path);
@@ -56,6 +57,12 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       const selection = { context: revision, server, revision: serverRevision };
       return run(value, async ({ project }) => exports[action](project, selection, await body()));
     },
+    rmPublication(value: unknown, action: 'prepare' | 'execute', body: () => Promise<unknown>) {
+      check(value);
+      if (!rm) return fail(503, 'Consultas RM indisponíveis.');
+      if (operations) return fail(409, 'Aguarde a operação em andamento antes de preparar ou enviar.');
+      return run(value, async ({ project }) => rm[action](project, await body()));
+    },
     exportStatus: exports.status,
     discardExport: exports.discard,
     async select(body: unknown) {
@@ -98,6 +105,6 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       check(value);
       if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
     },
-    async close() { closed = true; exports.close(); active.catalog.close(); await active.editors.dispose(); },
+    async close() { closed = true; exports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

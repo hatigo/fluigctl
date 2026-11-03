@@ -29,9 +29,10 @@
   <nav class="workspace-nav" aria-label="Áreas de trabalho">
     <div role="tablist" aria-label="Área de trabalho">
       <button id="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel">Projeto<span id="project-tab-state" class="tab-state"></span></button>
+      <button id="rm-tab" type="button" role="tab" aria-selected="false" aria-controls="rm-panel" tabindex="-1">Consultas RM<span id="rm-tab-state" class="tab-state"></span></button>
       <button id="servers-tab" type="button" role="tab" aria-selected="false" aria-controls="servers-panel" tabindex="-1">Servidores<span id="server-tab-state" class="tab-state"></span></button>
     </div>
-    <span class="nav-hint">Seu projeto, na sua máquina</span>
+    <span class="nav-hint">Projeto: Fluig · Consultas RM: RM · Servidores: os dois</span>
   </nav>
   <main id="workspace" tabindex="-1">
     <section id="project-panel" role="tabpanel" aria-labelledby="project-tab">
@@ -96,8 +97,57 @@
       </div>
       <p id="status" class="feedback project-status" data-tone="busy" role="status" aria-live="polite">Conectando à sessão local…</p>
     </section>
+    <section id="rm-panel" role="tabpanel" aria-labelledby="rm-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">RM · CONSULTAS SQL</span><h1>Consultas RM</h1><p>Consulte o catálogo de sentenças do RM, compare com os arquivos de <code>sentencas/</code> do projeto e publique fora de produção. Nada é executado.</p></div><span id="rmf-prod" class="badge">Sem RM selecionado</span></div>
+      <form id="rmf-source" class="rmf-source" aria-label="Consultar o catálogo do RM">
+        <label>RM<select id="rmf-server" disabled aria-label="Servidor RM"><option value="">Nenhum RM cadastrado</option></select></label>
+        <label>Prefixo do código<input id="rmf-prefix" maxlength="40" value="00." placeholder="ex.: 00.0006" autocomplete="off" spellcheck="false"></label>
+        <label>Coligada<input id="rmf-coligada" inputmode="numeric" maxlength="5" placeholder="todas" autocomplete="off"></label>
+        <label>Aplicação<input id="rmf-aplicacao" maxlength="1" placeholder="todas" autocomplete="off"></label>
+        <button id="rmf-list" type="submit" class="button-primary" disabled>Consultar RM</button>
+      </form>
+      <p id="rmf-status" class="feedback" data-tone="info" role="status" aria-live="polite">Abra esta área para carregar seus servidores RM.</p>
+      <div class="rmf-layout">
+        <aside class="explorer" aria-label="Consultas">
+          <div class="section-heading"><h2>No RM <span id="rmf-count" class="count">0</span></h2></div>
+          <ul id="rmf-results" aria-label="Consultas no RM"></ul>
+          <div class="section-heading rmf-local-heading"><h2>No projeto <span id="rmf-local-count" class="count">0</span></h2><button id="rmf-local-refresh" class="button-small" type="button">Atualizar</button></div>
+          <p class="section-description">Arquivos de <code>sentencas/</code></p>
+          <ul id="rmf-locals" aria-label="Arquivos locais de sentenças"></ul>
+        </aside>
+        <section class="viewer" aria-label="Detalhe da consulta">
+          <div id="rmf-empty" class="empty-state"><span class="empty-icon" aria-hidden="true">◇</span><h3>Escolha uma consulta</h3><p>Selecione uma sentença do RM ou um arquivo local para comparar. Para criar uma nova, escolha o arquivo local dela.</p></div>
+          <div id="rmf-detail" hidden>
+            <div class="viewer-heading">
+              <div class="file-heading"><span class="eyebrow">SENTENÇA</span><h2 id="rmf-code">—</h2><p id="rmf-title" class="file-path"></p></div>
+              <div class="viewer-actions"><span id="rmf-state" class="badge"></span><button id="rmf-prepare" class="button-small" type="button" hidden>Preparar envio…</button></div>
+            </div>
+            <p id="rmf-note" class="info-note" hidden></p>
+            <section id="rmf-plan" class="dataset-review" hidden aria-labelledby="rmf-plan-title">
+              <header class="review-header"><div><span class="eyebrow">REVISÃO DO ENVIO</span><h3 id="rmf-plan-title">Revisar antes de enviar</h3><p id="rmf-plan-target" class="file-path"></p></div><span id="rmf-plan-action" class="badge"></span></header>
+              <p id="rmf-plan-text" class="review-help"></p>
+              <pre id="rmf-command" tabindex="0" hidden></pre>
+              <footer class="review-actions"><div class="export-actions"><button id="rmf-plan-close" class="button-quiet" type="button">Fechar revisão</button><div><button id="rmf-recover" type="button" hidden>Consultar resultado</button><button id="rmf-execute" class="button-primary" type="button" hidden>Enviar ao RM…</button></div></div></footer>
+            </section>
+            <section id="rmf-diff" aria-label="Diferenças entre o RM e o arquivo local" hidden>
+              <div class="diff-toolbar"><strong id="rmf-diff-title">Diff · RM → Local</strong><span class="diff-legend">− RM / + Local · somente leitura</span><span id="rmf-diff-summary" role="status"></span></div>
+              <div id="rmf-diff-lines" class="diff-lines" role="region" tabindex="0" aria-label="Código com diferenças e números de linha"></div>
+            </section>
+            <div class="rmf-texts">
+              <section><h3>No RM</h3><pre id="rmf-remote" tabindex="0" aria-label="Consulta no RM, somente leitura"></pre></section>
+              <section><h3>No projeto</h3><pre id="rmf-local" tabindex="0" aria-label="Arquivo local, somente leitura"></pre></section>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Servidores</h1><p>Gerencie suas conexões com o Fluig. Testar não publica nem altera artefatos.</p></div><span class="badge">Credenciais no backend</span></div>
+      <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Servidores</h1><p>Gerencie suas conexões com o Fluig e com o RM. Testar não publica nem altera artefatos.</p></div><span class="badge">Credenciais no backend</span></div>
+      <div class="kind-switch" role="tablist" aria-label="Tipo de servidor">
+        <button id="servers-kind-fluig" type="button" role="tab" aria-selected="true" aria-controls="servers-fluig-section">Servidores Fluig</button>
+        <button id="servers-kind-rm" type="button" role="tab" aria-selected="false" aria-controls="servers-rm-section" tabindex="-1">Servidores RM</button>
+      </div>
+      <div id="servers-fluig-section" role="tabpanel" aria-labelledby="servers-kind-fluig">
       <div class="server-feedback"><p id="servers-status" class="feedback" data-tone="info" role="status" aria-live="polite">Abra esta área para carregar seus servidores.</p><button id="servers-recovery" class="button-small" type="button" hidden>Recarregar cadastro</button></div>
       <div class="servers-layout">
         <section class="server-directory" aria-label="Servidores cadastrados">
@@ -137,7 +187,47 @@
           </form>
         </div>
       </div>
-      <details class="server-help"><summary>Como as credenciais e a produção são protegidas?</summary><p>A senha fica na variável de ambiente ou no arquivo env do fluigctl, nunca no projeto. A tela não consulta credenciais do VS Code. Testar não salva; salvar valida novamente. Uma conexão marcada como produção não pode perder a proteção pela web. Exportação web limitada a datasets CUSTOM existentes, fora de produção. Importação ainda não disponível.</p></details>
+      </div>
+      <div id="servers-rm-section" role="tabpanel" aria-labelledby="servers-kind-rm" hidden>
+        <div class="server-feedback"><p id="rms-status" class="feedback" data-tone="info" role="status" aria-live="polite">Abra esta área para carregar seus servidores RM.</p><button id="rms-recovery" class="button-small" type="button" hidden>Recarregar cadastro</button></div>
+        <div class="servers-layout">
+          <section class="server-directory" aria-label="Servidores RM cadastrados">
+            <div class="section-heading"><h2>Seus RM <span id="rms-count" class="count">0</span></h2><button id="rms-refresh" class="button-small" type="button">Atualizar</button></div>
+            <button id="rms-new" class="button-primary new-server" type="button" disabled><span aria-hidden="true">+</span> Novo servidor RM</button>
+            <ul id="rms-list" aria-label="RM cadastrados"></ul>
+            <p class="directory-note">Cadastro compartilhado com o CLI (<code>fluigctl rm</code>), independente do projeto aberto e dos servidores Fluig.</p>
+          </section>
+          <div class="server-detail">
+            <div id="rms-empty" class="empty-state">
+              <span class="empty-icon" aria-hidden="true">⇄</span><h2 id="rms-empty-title">Uma conexão de cada vez</h2><p id="rms-empty-description">Selecione um RM para revisar o cadastro ou crie sua primeira conexão.</p>
+              <div class="info-note">O acesso ao RM só acontece ao confirmar <strong>Testar conexão</strong> ou <strong>Validar e salvar</strong>. O teste só lê o catálogo de consultas.</div>
+            </div>
+            <form id="rms-form" aria-labelledby="rms-heading" hidden>
+              <div class="section-heading form-heading"><div><span class="eyebrow">CONEXÃO RM</span><h2 id="rms-heading">Novo servidor RM</h2></div><span id="rms-draft" class="badge" hidden>Alterações não salvas</span></div>
+              <p class="section-description">Campos com <span aria-hidden="true">*</span> são obrigatórios. Salvar valida o acesso novamente.</p>
+              <fieldset id="rms-fields"><legend class="sr-only">Configuração do servidor RM</legend>
+                <section class="form-section" aria-labelledby="rms-connection-heading"><h3 id="rms-connection-heading">Endereço e identificação</h3>
+                  <div class="form-grid">
+                    <label class="full-width">Nome <span aria-hidden="true">*</span><input id="rms-name" required maxlength="80" pattern="[a-z0-9][a-z0-9-]*" placeholder="ex.: cetenco-hml" autocomplete="off" spellcheck="false" aria-describedby="rms-name-help"><small id="rms-name-help">Minúsculas, números e hífen. O nome não pode ser alterado depois.</small></label>
+                    <label class="full-width">URL do wsDataServer <span aria-hidden="true">*</span><input id="rms-url" type="url" required maxlength="2048" placeholder="https://rm.exemplo.com.br:8051/wsDataServer" autocomplete="off" spellcheck="false" aria-describedby="rms-url-help"><small id="rms-url-help">Sem /MEX, sem ?wsdl e sem usuário ou senha na URL. O computador precisa alcançar o RM (VPN).</small></label>
+                  </div>
+                </section>
+                <section class="form-section" aria-labelledby="rms-credentials-heading"><h3 id="rms-credentials-heading">Credenciais</h3>
+                  <label>Usuário <span aria-hidden="true">*</span><input id="rms-username" required maxlength="256" autocomplete="off" spellcheck="false"></label>
+                  <label>Senha nova <span class="optional">opcional</span><input id="rms-password" type="password" maxlength="4096" autocomplete="new-password" aria-describedby="rms-password-help"><small id="rms-password-help">Vazio mantém a credencial resolvida no backend. A senha digitada é apagada ao enviar e nunca é devolvida.</small></label>
+                  <label>Variável de senha <span class="optional">opcional</span><input id="rms-password-env" maxlength="160" pattern="[A-Z_][A-Z0-9_]*" placeholder="Padrão do nome do servidor" autocomplete="off" spellcheck="false" aria-describedby="rms-env-help"><small id="rms-env-help">Conserva a referência existente ao editar. Num novo cadastro, usa o padrão RM_&lt;NOME&gt;_PASSWORD.</small></label>
+                </section>
+                <section class="form-section" aria-labelledby="rms-environment-heading"><h3 id="rms-environment-heading">Ambiente e validação</h3>
+                  <label class="checkbox-label production-option"><input id="rms-prod" type="checkbox" aria-describedby="rms-prod-help"><span>Este RM é de produção<small id="rms-prod-help">Depois de marcado, só pode ser desmarcado pelo terminal. A web não publica consultas em produção.</small></span></label>
+                  <p id="rms-identity" class="identity-note">O teste lê o catálogo de consultas SQL (GlbConsSqlData).</p>
+                </section>
+                <div class="form-actions"><button id="rms-cancel" class="button-quiet" type="button">Fechar edição</button><div><button id="rms-test" type="button">Testar conexão</button><button id="rms-save" class="button-primary" type="submit">Validar e salvar</button></div></div>
+              </fieldset>
+            </form>
+          </div>
+        </div>
+      </div>
+      <details class="server-help"><summary>Como as credenciais e a produção são protegidas?</summary><p>A senha fica na variável de ambiente ou no arquivo env do fluigctl, nunca no projeto. A tela não consulta credenciais do VS Code. Testar não salva; salvar valida novamente. Uma conexão marcada como produção não pode perder a proteção pela web. Exportação web limitada a datasets CUSTOM existentes e a consultas RM, sempre fora de produção. Importação ainda não disponível.</p></details>
     </section>
   </main>
   <dialog id="confirmation-dialog" class="confirmation-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">

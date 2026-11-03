@@ -14,11 +14,11 @@ export interface ServerOptions {
   rename?: typeof renameSync;
 }
 
-const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
-const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
-const text = (value: unknown, limit = 256): value is string => typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\x00-\x1f\x7f]/.test(value);
-const slug = (value: unknown): value is string => text(value, 80) && value !== 'constructor' && /^[a-z0-9][a-z0-9-]*$/.test(value);
-const envName = (value: unknown): value is string => text(value, 160) && /^[A-Z_][A-Z0-9_]*$/.test(value);
+export const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
+export const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+export const text = (value: unknown, limit = 256): value is string => typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\x00-\x1f\x7f]/.test(value);
+export const slug = (value: unknown): value is string => text(value, 80) && value !== 'constructor' && /^[a-z0-9][a-z0-9-]*$/.test(value);
+export const envName = (value: unknown): value is string => text(value, 160) && /^[A-Z_][A-Z0-9_]*$/.test(value);
 
 function host(value: unknown): string {
   if (!text(value) || /[\s/@?#\\]/.test(value) || (value.includes(':') && !/^\[[0-9a-fA-F:.]+\]$/.test(value))) return fail(400, 'Host inválido. Informe somente o nome ou IP, sem protocolo, porta ou caminho.');
@@ -29,7 +29,7 @@ function host(value: unknown): string {
   } catch { return fail(400, 'Host inválido. Informe somente o nome ou IP, sem protocolo, porta ou caminho.'); }
 }
 
-function regular(path: string): Buffer | null {
+export function regular(path: string): Buffer | null {
   // Configuration is outside the project, but must not follow credential symlinks.
   try {
     const stat = lstatSync(path);
@@ -41,7 +41,7 @@ function regular(path: string): Buffer | null {
   }
 }
 
-function directories(path: string): void {
+export function directories(path: string): void {
   let current = parse(path).root;
   for (const part of path.slice(current.length).split(sep).filter(Boolean)) {
     current = join(current, part);

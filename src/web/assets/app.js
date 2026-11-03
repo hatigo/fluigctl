@@ -1,4 +1,5 @@
 import { lineDiff } from '/diff.js';
+import { initRm } from '/rm.js';
 
 (() => {
   'use strict';
@@ -19,6 +20,7 @@ import { lineDiff } from '/diff.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
+  let rmArea = null;
   const expandedPaths = new Set();
   const pendingQueries = new Map();
 
@@ -104,7 +106,7 @@ import { lineDiff } from '/diff.js';
   }
 
   addEventListener('beforeunload', (event) => {
-    if (editor?.pending || serverDirty || serverOperation === 'saving' || exportBusy || exportUnresolved) { event.preventDefault(); event.returnValue = ''; }
+    if (editor?.pending || serverDirty || serverOperation === 'saving' || exportBusy || exportUnresolved || rmArea?.hasPending()) { event.preventDefault(); event.returnValue = ''; }
   });
 
   function closeSession(session, keepalive = false) {
@@ -145,7 +147,7 @@ import { lineDiff } from '/diff.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|catalog|exports)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|catalog|exports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -967,7 +969,8 @@ import { lineDiff } from '/diff.js';
   $('export-execute').addEventListener('click', () => void executeExport());
   $('export-recover').addEventListener('click', () => void recoverExport());
 
-  const areas = ['project', 'servers'];
+  rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace });
+  const areas = ['project', 'rm', 'servers'];
   function showArea(area) {
     for (const name of areas) {
       const active = name === area;
@@ -977,6 +980,7 @@ import { lineDiff } from '/diff.js';
     }
     // Hiding a panel never disposes its editor or discards a form draft.
     if (area === 'servers' && !serverCatalog && !serverBusy) void loadServers();
+    if (area === 'rm') rmArea.showFeatures();
   }
   for (const area of areas) {
     $(`${area}-tab`).addEventListener('click', () => showArea(area));

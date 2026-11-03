@@ -192,6 +192,20 @@ export function openProject(input: string) {
       entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1);
       return { entries, truncated };
     },
+    sentenceFile(codigo: string): { path: string; local: string | null; revision: string | null } {
+      if (!/^[A-Za-z0-9._-]{1,16}$/.test(codigo) || !allowed(`${codigo}.sql`)) throw new ProjectError(422, 'Código de sentença não pode virar um arquivo seguro.');
+      const path = `sentencas/${codigo}.sql`;
+      parts(path);
+      checked('');
+      try { checked(path); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { path, local: null, revision: null };
+        throw error;
+      }
+      const file = this.file(path, true);
+      if (file.kind !== 'text') throw new ProjectError(409, 'O arquivo local da sentença não é texto UTF-8 dentro do limite de 512 KiB.');
+      return { path, local: file.content, revision: file.revision };
+    },
     file(path: string, exclusive = false): ProjectFile {
       if (!path) throw new ProjectError(400, 'Selecione um arquivo.');
       const canonical = checked(path);

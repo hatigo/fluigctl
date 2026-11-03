@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import type { ClienteRm } from '../src/rm/dataserver.js';
+import { sentencasDoXml, type Sentenca } from '../src/rm/sentenca.js';
+import { startWebApp } from '../src/web/server.js';
+
+const SENHA = 'senha-secreta-do-rm-123';
+const ARQUIVO = (sql = 'SELECT CODCCUSTO FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA') =>
+  `-- codigo: 00.00064.STG\n-- titulo: Minutas - centro de custo do projeto\n-- param: PAR_CODCOLIGADA System.Int16\n-- campo: CODCCUSTO System.String\n\n${sql}\n`;
+
+function fakeRm() {
+  const guardadas = new Map<string, { sentenca: Sentenca; xml: string }>();
+  const chamadas: string[] = [];
+  const cliente: ClienteRm = {
+    async listar(filtro) {
+      chamadas.push('listar');
+      return [...guardadas.values()]
+        .filter(({ sentenca: s }) => filtro.prefixo === undefined || s.codigo.startsWith(filtro.prefixo))
+        .map(({ sentenca: s }) => ({ coligada: s.coligada, aplicacao: s.aplicacao, codigo: s.codigo, titulo: s.titulo }));
+    },
+    async ler(coligada, aplicacao, codigo) {
+      chamadas.push('ler');
+      return guardadas.get(`${coligada};${aplicacao};${codigo}`);
+    },
+    async gravar(coligada, aplicacao, xml) {
+      chamadas.push('gravar');
+      const s = sentencasDoXml(xml)[0]!;
+      guardadas.set(`${coligada};${aplicacao};${s.codigo}`, { sentenca: s, xml });
+      return `${coligada};${aplicacao};${s.codigo}`;
+    },
+  };
+  return { guardadas, chamadas, cliente };
+}
+
+async function fixture(t: test.TestContext, opcoes: { probe?: () => Promise<{ ok: boolean; consultas: number }> } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'web-rm-'));
+  const root = join(home, 'project');
+  mkdirSync(join(root, 'sentencas'), { recursive: true });
+  const config = join(home, 'config');
+  const rm = fakeRm();
+  const sondagens: string[] = [];
+  const app = await startWebApp(root, {
+    servers: { configFile: join(config, 'servers.json') },
+    rm: {
+      servers: { directory: config, probe: async (r, senha) => { sondagens.push(`${r.url}|${senha}`); return (opcoes.probe ?? (async () => ({ ok: true, consultas: 7 })))(); } },
+      sentences: { client: () => rm.cliente, backupDirectory: join(home, 'backups') },
+    },
+  });
+  const url = new URL(app.url);
+  const headers = { authorization: `Bearer ${url.hash.slice(1)}` };
+  const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) =>
+    fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
+  const get = (caminho: string) => fetch(url.origin + caminho, { headers });
+  const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
+  t.after(async () => { await app.close(); rmSync(home, { recursive: true, force: true }); });
+  return { app, root, home, config, origin: url.origin, headers, post, get, contexto, rm, sondagens };
+}
+
+type H = Awaited<ReturnType<typeof fixture>>;
+
+async function cadastrar(h: H, extra: Record<string, unknown> = {}) {
+  const lista = await (await h.get('/api/rm/servers')).json();
+  const r = await h.post('/api/rm/servers/save', { revision: lista.revision, mode: 'create', name: 'cetenco-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', password: SENHA, ...extra });
+  assert.equal(r.status, 200, await r.clone().text());
+  return (await (await h.get('/api/rm/servers')).json()) as { revision: string; servers: Array<Record<string, unknown>> };
+}
+
+test('as rotas do RM exigem a sessão e a origem da página', async (t) => {
+  const h = await fixture(t);
+  assert.equal((await fetch(h.origin + '/api/rm/servers')).status, 401);
+  assert.equal((await fetch(h.origin + '/api/rm/servers/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+  const semOrigem = await fetch(h.origin + '/api/rm/servers/test', { method: 'POST', headers: { ...h.headers, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(semOrigem.status, 403);
+  assert.equal((await h.post('/api/rm/nao-existe', {})).status, 404);
+});
+
+test('cadastrar um RM valida o acesso, grava rm.json sem senha e a senha só no arquivo env com permissão 600', async (t) => {
+  const h = await fixture(t);
+  const vazia = await (await h.get('/api/rm/servers')).json();
+  assert.deepEqual(vazia.servers, []);
+
+  const lista = await cadastrar(h);
+  assert.deepEqual(lista.servers, [{ name: 'cetenco-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', passwordEnv: 'RM_CETENCO_HML_PASSWORD', prod: false }]);
+  assert.deepEqual(h.sondagens, [`http://rm.exemplo:8051/wsDataServer|${SENHA}`]);
+
+  const rmJson = readFileSync(join(h.config, 'rm.json'), 'utf8');
+  assert.doesNotMatch(rmJson, new RegExp(SENHA));
+  const env = join(h.config, 'env');
+  assert.match(readFileSync(env, 'utf8'), /export RM_CETENCO_HML_PASSWORD='senha-secreta-do-rm-123'/);
+  assert.equal(statSync(env).mode & 0o777, 0o600);
+  assert.ok(!JSON.stringify(lista).includes(SENHA));
+  assert.deepEqual(readdirSync(h.config).filter((n) => n.startsWith('.web-servers')), []);
+});
+
+test('testar não grava nada, e a resposta não traz a senha', async (t) => {
+  const h = await fixture(t);
+  const lista = await (await h.get('/api/rm/servers')).json();
+  const r = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'novo', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  assert.deepEqual(corpo, { ok: true, saved: false, consultas: 7, prod: false });
+  assert.ok(!existsSync(join(h.config, 'rm.json')));
+  assert.ok(!existsSync(join(h.config, 'env')));
+});
+
+test('URL com usuário, ?wsdl, /MEX ou protocolo estranho é recusada antes de qualquer acesso', async (t) => {
+  const h = await fixture(t);
+  const lista = await (await h.get('/api/rm/servers')).json();
+  for (const url of ['http://u:s@rm.exemplo/wsDataServer', 'http://rm.exemplo/wsDataServer?wsdl', 'http://rm.exemplo/wsDataServer/MEX', 'ftp://rm.exemplo/x', 'rm.exemplo']) {
+    const r = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'x', url, username: 'u', password: SENHA });
+    assert.equal(r.status, 400, url);
+  }
+  assert.deepEqual(h.sondagens, []);
+});
+
+test('revisão antiga, nome repetido e campos desconhecidos são recusados', async (t) => {
+  const h = await fixture(t);
+  const antes = await (await h.get('/api/rm/servers')).json();
+  await cadastrar(h);
+  const velha = await h.post('/api/rm/servers/save', { revision: antes.revision, mode: 'create', name: 'outro', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
+  assert.equal(velha.status, 409);
+  const atual = await (await h.get('/api/rm/servers')).json();
+  const repetido = await h.post('/api/rm/servers/save', { revision: atual.revision, mode: 'create', name: 'cetenco-hml', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
+  assert.equal(repetido.status, 409);
+  const extra = await h.post('/api/rm/servers/save', { revision: atual.revision, mode: 'create', name: 'x', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA, dataServer: 'Outro' });
+  assert.equal(extra.status, 400);
+});
+
+test('falha do RM ao validar não grava nada e não vaza detalhes', async (t) => {
+  const h = await fixture(t, { probe: async () => { throw new Error(`HTTP 500 com ${SENHA}`); } });
+  const lista = await (await h.get('/api/rm/servers')).json();
+  const r = await h.post('/api/rm/servers/save', { revision: lista.revision, mode: 'create', name: 'x', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
+  assert.equal(r.status, 502);
+  assert.ok(!(await r.text()).includes(SENHA));
+  assert.ok(!existsSync(join(h.config, 'rm.json')));
+});
+
+test('RM de produção não perde a marca pela web', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h, { prod: true });
+  assert.equal(lista.servers[0]!.prod, true);
+  const r = await h.post('/api/rm/servers/save', { revision: lista.revision, mode: 'edit', name: 'cetenco-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', prod: false });
+  assert.equal(r.status, 403);
+});
+
+test('consultas: lista, abre a remota com a local e diz se são iguais', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
+  const ctx = await h.contexto();
+
+  assert.deepEqual((await (await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision }, ctx)).json()).rows, []);
+  const aberta = await h.post('/api/rm/sentences/read', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx);
+  assert.equal(aberta.status, 404);
+
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  assert.equal(prep.action, 'create');
+  assert.deepEqual(prep.remote, null);
+  const exec = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json();
+  assert.equal(exec.state, 'verified', JSON.stringify(exec));
+
+  const rows = (await (await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision, prefix: '00.0006' }, ctx)).json()).rows;
+  assert.deepEqual(rows, [{ coligada: 0, aplicacao: 'T', codigo: '00.00064.STG', titulo: 'Minutas - centro de custo do projeto' }]);
+  const lida = await (await h.post('/api/rm/sentences/read', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx)).json();
+  assert.equal(lida.equal, true);
+  assert.deepEqual(lida.differences, []);
+  assert.match(lida.remote, /^-- codigo: 00\.00064\.STG\n/);
+  assert.equal(lida.prod, false);
+});
+
+test('atualizar: prepara com a diferença, guarda cópia privada, grava e confere', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  const arquivo = join(h.root, 'sentencas', '00.00064.STG.sql');
+  writeFileSync(arquivo, ARQUIVO());
+  const ctx = await h.contexto();
+  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  await h.post('/api/rm/sentences/execute', { operation: um.operation }, ctx);
+
+  writeFileSync(arquivo, ARQUIVO('SELECT CODCCUSTO, NOME FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA'));
+  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  assert.equal(dois.action, 'update');
+  assert.deepEqual(dois.differences, ['SQL']);
+  const exec = await (await h.post('/api/rm/sentences/execute', { operation: dois.operation }, ctx)).json();
+  assert.equal(exec.state, 'verified');
+  assert.ok(exec.backup);
+  assert.equal(statSync(exec.backup).mode & 0o777, 0o600);
+  assert.match(readFileSync(exec.backup, 'utf8'), /FROM MPRJ/);
+  const status = await (await h.get(`/api/rm/sentences/status?operation=${dois.operation}`)).json();
+  assert.equal(status.state, 'verified');
+});
+
+test('igual ao RM: nada a enviar e nenhuma gravação', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
+  const ctx = await h.contexto();
+  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  await h.post('/api/rm/sentences/execute', { operation: um.operation }, ctx);
+  const gravacoes = h.rm.chamadas.filter((c) => c === 'gravar').length;
+  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  assert.equal(dois.action, 'igual');
+  assert.equal(dois.equal, true);
+  assert.equal(h.rm.chamadas.filter((c) => c === 'gravar').length, gravacoes);
+});
+
+test('executar exige a preparação: sem ela, com outro id ou repetida, nada é enviado', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
+  const ctx = await h.contexto();
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: 'a'.repeat(32) }, ctx)).status, 409);
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: 'b'.repeat(32) }, ctx)).status, 409);
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).status, 200);
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).status, 409);
+  assert.equal(h.rm.chamadas.filter((c) => c === 'gravar').length, 1);
+});
+
+test('arquivo local alterado depois da preparação impede o envio', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  const arquivo = join(h.root, 'sentencas', '00.00064.STG.sql');
+  writeFileSync(arquivo, ARQUIVO());
+  const ctx = await h.contexto();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  writeFileSync(arquivo, ARQUIVO('SELECT 1'));
+  const exec = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json();
+  assert.equal(exec.state, 'failed');
+  assert.match(exec.message, /Nenhum envio/);
+  assert.equal(h.rm.chamadas.filter((c) => c === 'gravar').length, 0);
+});
+
+test('consulta do RM alterada por outra pessoa depois da preparação impede o envio', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  const arquivo = join(h.root, 'sentencas', '00.00064.STG.sql');
+  writeFileSync(arquivo, ARQUIVO());
+  const ctx = await h.contexto();
+  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  await h.post('/api/rm/sentences/execute', { operation: um.operation }, ctx);
+
+  writeFileSync(arquivo, ARQUIVO('SELECT CODCCUSTO, NOME FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA'));
+  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const chave = '0;T;00.00064.STG';
+  const atual = h.rm.guardadas.get(chave)!;
+  h.rm.guardadas.set(chave, { sentenca: { ...atual.sentenca, titulo: 'mexeram' }, xml: atual.xml.replace('Minutas - centro', 'mexeram - centro') });
+  const exec = await (await h.post('/api/rm/sentences/execute', { operation: dois.operation }, ctx)).json();
+  assert.equal(exec.state, 'failed');
+  assert.match(exec.message, /remota mudou/);
+});
+
+test('produção: a web não publica e entrega o comando do terminal', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h, { prod: true });
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
+  const ctx = await h.contexto();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  assert.equal(prep.blocked, true);
+  assert.match(prep.command, /fluigctl push sentence 'sentencas\/00\.00064\.STG\.sql' --rm 'cetenco-hml'/);
+  assert.equal(h.rm.chamadas.length, 0);
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: 'c'.repeat(32) }, ctx)).status, 409);
+});
+
+test('arquivo local inválido é explicado e nada é enviado; código inseguro é recusado', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), '-- codigo: 00.00064.STG\n-- titulo: t\n\nDELETE FROM MCNT');
+  const ctx = await h.contexto();
+  const r = await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx);
+  assert.equal(r.status, 422);
+  assert.match((await r.json()).error, /deve começar com SELECT/);
+  for (const codigo of ['../x', "a'b", 'x'.repeat(40), '']) {
+    assert.equal((await h.post('/api/rm/sentences/local', { codigo }, ctx)).status, 400, codigo);
+  }
+  assert.equal(h.rm.chamadas.length, 0);
+});
+
+test('nenhuma resposta do RM expõe a senha', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
+  const ctx = await h.contexto();
+  const corpos: string[] = [];
+  const registrar = async (r: Response) => { corpos.push(await r.text()); return r; };
+  await registrar(await h.get('/api/rm/servers'));
+  await registrar(await h.get('/api/context'));
+  await registrar(await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision }, ctx));
+  const prep = await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx);
+  const json = JSON.parse(await registrar(prep).then(() => corpos.at(-1)!));
+  await registrar(await h.post('/api/rm/sentences/execute', { operation: json.operation }, ctx));
+  assert.ok(corpos.every((c) => !c.includes(SENHA)));
+});
+
+test('a tela do RM é servida e todos os elementos que ela usa existem no HTML', async (t) => {
+  const h = await fixture(t);
+  const rm = await fetch(h.origin + '/rm.js');
+  assert.equal(rm.status, 200);
+  assert.ok(rm.headers.get('content-type')?.startsWith('text/javascript'));
+  const codigo = await rm.text();
+  const html = await (await fetch(h.origin + '/')).text();
+  const usados = new Set([...codigo.matchAll(/\$\('([a-z0-9-]+)'\)/g)].map((m) => m[1]!));
+  const ausentes = [...usados].filter((id) => !html.includes(`id="${id}"`));
+  assert.deepEqual(ausentes, []);
+  for (const kind of ['fluig', 'rm']) {
+    assert.ok(html.includes(`id="servers-kind-${kind}"`) && html.includes(`id="servers-${kind}-section"`), kind);
+  }
+  assert.ok(!codigo.includes('innerHTML'));
+  const app = await (await fetch(h.origin + '/app.js')).text();
+  assert.ok(app.includes('rm\\/sentences'));
+  assert.ok(!app.includes(new URL(h.app.url).hash.slice(1)));
+});

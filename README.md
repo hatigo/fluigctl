@@ -878,6 +878,23 @@ O push:
 - depois de cada gravação lê de novo e confere título, SQL, parâmetros e campos; se o RM devolver
   diferente, sai com código 7, aponta a cópia e não segue para as demais.
 
+### Pela interface local (`fluigctl ui`)
+
+A tela separa o que é do Fluig do que é do RM:
+
+- **Projeto**: explorador, diagramas e comparação/exportação de datasets (Fluig).
+- **Consultas RM**: escolha um RM cadastrado, consulte o catálogo de sentenças (prefixo, coligada, aplicação),
+  abra uma sentença do RM ou um arquivo de `sentencas/` do projeto, compare os dois e publique.
+- **Servidores**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,
+  criar, editar, testar e salvar. O de RM é o mesmo `rm.json` do `fluigctl rm`.
+
+Publicar uma sentença pela tela é em duas etapas, como a exportação de datasets: **Preparar** lê o RM e valida o arquivo
+local (mostra se vai criar ou atualizar, e o diff) e só **Enviar ao RM** grava, depois de uma confirmação com
+projeto, arquivo, sentença, RM, destino e usuário. O envio revalida o arquivo local e o que está no RM, guarda a cópia
+privada da versão anterior, grava, lê de volta e confere. Um resultado incerto bloqueia novos envios na sessão. Em RM
+marcado como produção a tela só lê: ela mostra o comando do terminal (`fluigctl push sentence ... --rm <nome>`).
+A senha é digitada no cadastro, vai direto para o arquivo de senhas do fluigctl e nunca volta ao navegador.
+
 ## O que mudou no git
 
 ```sh
