@@ -819,6 +819,65 @@ descrição atuais (`loadDataset`):
 - depois do envio, lê de novo e confere que o servidor devolve o código local.
   Se não devolver, sai com código 7 e aponta a cópia.
 
+## Publicando uma consulta SQL (sentença) no RM
+
+As consultas SQL do RM (`GCONSSQL`, as `00.00064.STG` da vida) são gravadas direto no RM, pelo
+`wsDataServer` e o DataServer `GlbConsSqlData` — o mesmo caminho do cadastro de consultas do RM. O
+`fluigctl` não passa pelo Fluig nesse caso, então o RM é cadastrado à parte do servidor Fluig.
+
+```
+fluigctl rm add cetenco-hml --url https://rm.exemplo.com.br:8051/wsDataServer --user integracao
+fluigctl rm password cetenco-hml        # pede a senha no terminal, sem eco; o fluigctl não a lê de lugar nenhum
+fluigctl rm test cetenco-hml            # só leitura
+```
+
+`~/.config/fluigctl/rm.json` guarda URL, usuário e o **nome** da variável da senha
+(`cetenco-hml` → `RM_CETENCO_HML_PASSWORD`), nunca a senha. A senha vem da variável de ambiente ou de
+`~/.config/fluigctl/env`, como a dos servidores Fluig. `fluigctl rm set-prod <nome>` (ou `--prod` no
+`add`) liga o gate de produção: o push passa a exigir a senha digitada no terminal.
+
+Cada sentença é um arquivo `.sql` com um cabeçalho de comentários e, abaixo, o SQL:
+
+```sql
+-- codigo: 00.00064.STG
+-- titulo: Minutas - centro de custo do projeto
+-- coligada: 0
+-- aplicacao: T
+-- param: PAR_CODCOLIGADA System.Int16
+-- param: PAR_IDPRJ System.Int32
+-- campo: CODCCUSTO System.String
+
+SELECT CODCCUSTO
+FROM MPRJ (NOLOCK)
+WHERE CODCOLIGADA = :PAR_CODCOLIGADA
+  AND IDPRJ = :PAR_IDPRJ
+```
+
+`coligada` e `aplicacao` têm padrão `0` e `T`. Os parâmetros do cabeçalho têm que bater com os `:NOME` do
+SQL (usado e não declarado, ou declarado e não usado, é erro), e vão para o RM na ordem em que aparecem
+no SQL. Só consulta: o SQL tem que começar com `SELECT` ou `WITH`, ter um único comando e não usar
+`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `CREATE`, `TRUNCATE`, `MERGE`, `EXEC`, `GRANT` nem `REVOKE`.
+`-- disponivel`, `-- disponivelfiltro`, `-- disponivelrelatorio`, `-- disponivelvisao`, `-- disponivelmenu`,
+`-- semsegcolunas` e `-- semsegestendida` (0 ou 1) só aparecem no arquivo quando diferem do padrão
+(Filtros, Relatórios e Visões ligados; Portal e Menu desligados).
+
+```
+fluigctl push sentence <arquivo.sql|pasta> --rm cetenco-hml [--create] [--dry-run]
+fluigctl sentence ls --rm cetenco-hml [--prefix 00.0006] [--application T] [--coligada 0]
+fluigctl sentence pull 00.00064.STG --rm cetenco-hml [--dir sentencas] [--overwrite] [--stdout]
+```
+
+O push:
+
+- lê e valida **todos** os arquivos antes de falar com o RM; um arquivo inválido impede o envio dos demais;
+- consulta o que já existe: sentença nova exige `--create` (um código digitado errado não vira uma
+  consulta nova), e uma que já está igual no RM não é reenviada;
+- num update, guarda o que estava no RM em
+  `~/.local/state/fluigctl/backups/<host>/sentencas/<codigo>.<data>.xml` e preserva os campos que o
+  `fluigctl` não edita (`IDGRUPO`, `NIVEL`, `IDDBCONNECTION`, `VERSAO`, `CONTROLE`);
+- depois de cada gravação lê de novo e confere título, SQL, parâmetros e campos; se o RM devolver
+  diferente, sai com código 7, aponta a cópia e não segue para as demais.
+
 ## O que mudou no git
 
 ```sh
@@ -1292,7 +1351,7 @@ outra fonte (um `.ttf`, ou `arial` para as larguras embutidas do Windows).
 | 4 | credencial ausente ou recusada |
 | 5 | gate de produção abortado (inclui ausência de TTY) |
 | 6 | resolução ambígua ou sem correspondência — falta uma flag |
-| 7 | o servidor Fluig recusou a operação |
+| 7 | o servidor Fluig (ou o RM, nos comandos `rm` e `sentence`) recusou a operação |
 
 ## Protocolo
 

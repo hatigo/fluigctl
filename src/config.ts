@@ -44,7 +44,7 @@ export function envFilePath(): string {
  * Lê uma linha `NOME=valor` de um arquivo no formato de ambiente de shell.
  * Aceita `export`, aspas simples, duplas ou nenhuma.
  */
-function leDoArquivo(caminho: string, nome: string): string | undefined {
+export function leDoArquivo(caminho: string, nome: string): string | undefined {
   let conteudo: string;
   try {
     const modo = statSync(caminho).mode & 0o077;

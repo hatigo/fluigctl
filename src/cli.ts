@@ -61,6 +61,7 @@ import { abrirPreview, consultaDoServidor, fecharPreview, executarServidorPrevie
 import { baixarStyleGuide, diretorioDoCache } from './form/style-guide.js';
 import type { ContextoPreview, ModoPreview } from './form/frame-api.js';
 import { runWebApp } from './web/session.js';
+import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
 
@@ -153,6 +154,8 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       abre, mostra, movimenta e cancela solicitações sem a tela do Fluig. O show traz o histórico
       com a mensagem de falha das service tasks; tarefa de pool é assumida antes do move;
       --wait espera o job do servidor rodar as service tasks com execução posterior
+
+${USO_RM}
 
   fluigctl changed [--since <ref>] [--server <nome>]
       lista o que mudou no git como artefatos do Fluig e sugere o comando de cada um; não envia nada
@@ -438,10 +441,11 @@ async function comandoPush(argv: string[]): Promise<void> {
   const tipo = argv[0];
   if (!ehTipoPush(tipo)) {
     throw new ErroFluigctl(
-      `push aceita "dataset", "form", "process", "widget", "layout", "diagram", "event" ou "mechanism" — recebi "${tipo ?? ''}"`,
+      `push aceita "dataset", "form", "process", "widget", "layout", "diagram", "event", "mechanism" ou "sentence" — recebi "${tipo ?? ''}"`,
       2,
     );
   }
+  if (tipo === 'sentence') return pushSentenceCli(argv.slice(1));
   if (tipo === 'process') return pushProcessCli(argv.slice(1));
   if (tipo === 'widget') return pushWcmCli(argv.slice(1), 'widget');
   if (tipo === 'layout') return pushWcmCli(argv.slice(1), 'layout');
@@ -676,7 +680,7 @@ async function pushProcessCli(argv: string[]): Promise<void> {
   );
 }
 
-const TIPOS_PUSH = ['dataset', 'form', 'process', 'widget', 'layout', 'diagram', 'event', 'mechanism'] as const;
+const TIPOS_PUSH = ['dataset', 'form', 'process', 'widget', 'layout', 'diagram', 'event', 'mechanism', 'sentence'] as const;
 type TipoPush = (typeof TIPOS_PUSH)[number];
 const ehTipoPush = (t: string | undefined): t is TipoPush =>
   t !== undefined && (TIPOS_PUSH as readonly string[]).includes(t);
@@ -1601,6 +1605,8 @@ async function main(argv: string[]): Promise<void> {
 
   if (comando === 'ui') return comandoUi(argv.slice(1));
   if (comando === 'server') return comandoServer(argv.slice(1));
+  if (comando === 'rm') return comandoRm(argv.slice(1));
+  if (comando === 'sentence') return comandoSentence(argv.slice(1));
   if (comando === 'skill') return comandoSkill(argv.slice(1));
   if (comando === 'diagram') return comandoDiagram(argv.slice(1));
   if (comando === 'form') return comandoForm(argv.slice(1));
