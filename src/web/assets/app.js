@@ -22,7 +22,7 @@ import { initWorkbench } from '/workbench.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let rmArea = null, importArea = null, workbench = null, currentArea = 'project';
+  let rmArea = null, importArea = null, workbench = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -175,9 +175,10 @@ import { initWorkbench } from '/workbench.js';
   }
 
   function updateReceiptNavigation() {
-    const exportButton = $('export-receipt-open'), importButton = $('import-receipt-open');
+    const exportButton = $('export-receipt-open'), importButton = $('import-receipt-open'), rmButton = $('rm-receipt-open');
     if (exportButton) exportButton.hidden = !lastExportReceipt;
     if (importButton) importButton.hidden = !importArea?.hasReceipt();
+    if (rmButton) rmButton.hidden = !rmArea?.hasReceipt();
   }
 
   async function api(path, options = {}) {
@@ -1253,9 +1254,14 @@ import { initWorkbench } from '/workbench.js';
     if (!importArea?.showReceipt()) return;
     showArea('project');
   });
+  $('rm-receipt-open').addEventListener('click', () => {
+    if (!rmArea?.showReceipt()) return;
+    showArea('rm');
+  });
   updateReceiptNavigation();
   const areas = ['project', 'rm', 'servers'];
   function showArea(area) {
+    if (area !== 'servers') returnArea = area;
     currentArea = area;
     for (const name of areas) {
       const active = name === area;
@@ -1268,26 +1274,41 @@ import { initWorkbench } from '/workbench.js';
     if (area === 'rm') rmArea.showFeatures();
     workbench?.setArea(area);
   }
+  /**
+   * Settings are a detour, not a destination: remember the actual work area and
+   * restore it without reopening, re-preparing or querying anything. Central task
+   * state belongs to its own module and stays mounted while settings are shown.
+   */
+  function openConnections() {
+    if (currentArea !== 'servers') returnArea = currentArea;
+    showArea('servers');
+  }
+  function returnToWork() {
+    showArea(areas.includes(returnArea) ? returnArea : 'project');
+  }
+  function activateArea(area) {
+    if (area === 'servers') openConnections(); else showArea(area);
+  }
+  $('servers-return').addEventListener('click', returnToWork);
   for (const area of areas) {
-    $(`${area}-tab`).addEventListener('click', () => showArea(area));
+    $(`${area}-tab`).addEventListener('click', () => activateArea(area));
     $(`${area}-tab`).addEventListener('keydown', (event) => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       const forward = ['ArrowRight', 'ArrowDown'].includes(event.key);
       const next = event.key === 'Home' ? areas[0] : event.key === 'End' ? areas.at(-1) : areas[(areas.indexOf(area) + (forward ? 1 : -1) + areas.length) % areas.length];
-      showArea(next);
+      activateArea(next);
       $(`${next}-tab`).focus();
     });
   }
   function contextSummary() {
     const target = workspace?.servers.find((server) => server.name === workspace.server);
-    const rm = $('rmf-server')?.selectedOptions?.[0];
     return {
       project: { name: workspace?.project.name || $('project-name').textContent, path: workspace?.project.path || '' },
       fluig: { name: workspace?.server || '', url: target?.url || '', prod: !!target?.prod },
-      rm: { active: currentArea === 'rm', name: rm?.value || '', prod: $('rmf-prod')?.dataset.tone === 'warning' },
+      rm: currentArea === 'rm' ? (rmArea?.summary() || { active: true }) : { active: false },
     };
   }
-  workbench = initWorkbench({ summary: contextSummary, openConnections: () => showArea('servers') });
+  workbench = initWorkbench({ summary: contextSummary, openConnections });
   void start();
 })();

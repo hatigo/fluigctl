@@ -163,6 +163,8 @@ code { font: 13px/1.75 ui-monospace, SFMono-Regular, Consolas, monospace; }
 #servers-panel { max-width: 1300px; margin: 0 auto; padding: 28px 32px 24px; }
 .page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .page-heading p { color: var(--muted); font-size: 13px; margin-bottom: 0; }
+.page-heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.page-heading-actions .badge { flex-shrink: 0; }
 .servers-layout { display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); align-items: start; gap: 24px; }
 .server-directory { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .server-directory h2 { font-size: 13px; }
@@ -435,12 +437,14 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 #import-review pre { max-height: 350px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 #import-lines { max-height: 420px; overflow: auto; }
 #dataset-import .review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-#rmf-plan { margin: 16px 0 4px; }
+#rmf-plan { margin: 0; }
 #rmf-receipt { margin-bottom: 18px; }
+#rmf-detail > .review-actions { margin-top: 18px; border: 1px solid var(--line); border-radius: 10px; }
+#rmf-receipt-kind[data-tone="warning"] { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 #rmf-receipt-backup { padding: 12px 16px; }
 #rmf-plan .review-help { margin: 14px 22px; }
 #rmf-diff { margin-top: 14px; }
 #rmf-state[data-tone="warning"] { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 #rmf-prod[data-tone="warning"] { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 @media (max-width: 1000px) { #rm-panel { padding: 24px; } .rmf-layout { grid-template-columns: 1fr; } .rmf-layout .explorer { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); } .rmf-texts { grid-template-columns: 1fr; } }
-@media (max-width: 720px) { #rm-panel { padding: 22px 16px; } }
+@media (max-width: 720px) { #rm-panel { padding: 22px 16px; } .page-heading-actions { justify-content: flex-start; width: 100%; } }

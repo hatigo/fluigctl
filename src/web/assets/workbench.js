@@ -100,6 +100,11 @@ export function initWorkbench({ summary, openConnections } = {}) {
       rmSection.hidden = !active;
       if (active) {
         text('summary-rm-name', rm.name || 'Sem RM selecionado');
+        const address = $('summary-rm-address');
+        if (address) {
+          address.textContent = rm.url || '';
+          address.title = rm.url || '';
+        }
         badge('summary-rm-badge', rm.name ? (rm.prod ? 'PRODUÇÃO · só leitura na web' : 'Não marcado como produção') : '', !!rm.prod);
       }
     }

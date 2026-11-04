@@ -158,6 +158,7 @@ test('RM browser: context invalidation and receipt-only recovery', { skip: proce
     await b.confirmAction(() => b.click('#rmf-execute')); await b.waitFor('document.querySelector("#rmf-receipt").dataset.state === "prepared" && !document.querySelector("#rmf-recover").disabled');
     assert.equal(await b.evaluate('document.querySelector("#context-open").disabled && Boolean(sessionStorage.getItem("fluigctl-rm-operation"))'), true);
     clockOffset = 300001; await b.click('#rmf-recover'); await b.waitFor('document.querySelector("#rmf-receipt").dataset.state === "failed" && !document.querySelector("#context-open").disabled');
+    assert.equal(await b.evaluate('document.querySelector("#rmf-receipt-kind").textContent'), 'Não enviado');
     clockOffset = 0; await b.evaluate('window.fetch=window.unsentRmFetch'); assert.deepEqual([writes, reads, lists], before);
     assert.equal(await b.evaluate('Boolean(sessionStorage.getItem("fluigctl-rm-operation"))'), false);
   });

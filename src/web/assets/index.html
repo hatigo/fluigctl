@@ -12,7 +12,7 @@
   <a class="skip-link" href="#workspace">Ir para o conteúdo</a>
   <header class="app-header">
     <div class="brand"><strong>fluigctl</strong><span class="header-divider" aria-hidden="true"></span><span class="brand-context"><span class="header-workspace-label">WORKSPACE</span><span id="project-name">Projeto local</span></span></div>
-    <div class="header-actions"><button id="export-receipt-open" class="header-button" type="button" hidden>Resultado da exportação</button><button id="import-receipt-open" class="header-button" type="button" hidden>Resultado da importação</button><span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span><button id="theme-toggle" class="header-button" type="button" aria-pressed="false" title="Ativar tema escuro nesta aba (somente memória)">Tema escuro</button><button id="context-toggle" class="header-button" type="button" aria-expanded="false" aria-controls="context-summary" title="Mostrar ou ocultar o resumo de contexto">Contexto</button></div>
+    <div class="header-actions"><button id="rm-receipt-open" class="header-button" type="button" hidden>Resultado do RM</button><button id="export-receipt-open" class="header-button" type="button" hidden>Resultado da exportação</button><button id="import-receipt-open" class="header-button" type="button" hidden>Resultado da importação</button><span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span><button id="theme-toggle" class="header-button" type="button" aria-pressed="false" title="Ativar tema escuro nesta aba (somente memória)">Tema escuro</button><button id="context-toggle" class="header-button" type="button" aria-expanded="false" aria-controls="context-summary" title="Mostrar ou ocultar o resumo de contexto">Contexto</button></div>
   </header>
   <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true">
     <label>Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
@@ -147,40 +147,41 @@
           <p class="section-description">Arquivos de <code>sentencas/</code></p>
           <ul id="rmf-locals" aria-label="Arquivos locais de sentenças"></ul>
         </aside>
-        <section class="viewer" aria-label="Detalhe da consulta">
+        <section class="viewer" aria-label="Tarefa da consulta RM" data-rmf-task="empty">
           <section id="rmf-receipt" class="dataset-review" aria-labelledby="rmf-receipt-heading" hidden>
-            <header class="review-header"><div><span class="eyebrow">RESULTADO DO ENVIO</span><h3 id="rmf-receipt-heading">Publicação no RM</h3><p id="rmf-receipt-target" class="file-path"></p></div></header>
+            <header class="review-header"><div><span class="eyebrow">RESULTADO DO ENVIO</span><h3 id="rmf-receipt-heading">Publicação no RM</h3><p id="rmf-receipt-target" class="file-path"></p></div><span id="rmf-receipt-kind" class="badge"></span></header>
             <p id="rmf-receipt-message" class="feedback" role="status" aria-live="polite"></p>
             <p id="rmf-receipt-backup" class="file-path" hidden></p>
-            <footer class="review-actions"><button id="rmf-recover" type="button" hidden>Consultar resultado</button></footer>
+            <footer class="review-actions"><div class="export-actions"><button id="rmf-receipt-back" class="button-quiet" type="button">Voltar à lista</button><div><button id="rmf-recover" type="button" hidden>Consultar resultado</button></div></div></footer>
           </section>
           <div id="rmf-empty" class="empty-state"><span class="empty-icon" aria-hidden="true">◇</span><h3>Escolha uma consulta</h3><p>Selecione uma sentença do RM ou um arquivo local para comparar. Para criar uma nova, escolha o arquivo local dela.</p></div>
           <div id="rmf-detail" hidden>
             <div class="viewer-heading">
-              <div class="file-heading"><span class="eyebrow">SENTENÇA</span><h2 id="rmf-code">—</h2><p id="rmf-title" class="file-path"></p></div>
-              <div class="viewer-actions"><span id="rmf-state" class="badge"></span><button id="rmf-prepare" class="button-small" type="button" hidden>Preparar envio…</button></div>
+              <div class="file-heading"><span class="eyebrow">SENTENÇA · SQL LOCAL E RM</span><h2 id="rmf-code">—</h2><p id="rmf-title" class="file-path"></p></div>
+              <div class="viewer-actions"><span id="rmf-state" class="badge"></span></div>
             </div>
             <p id="rmf-note" class="info-note" hidden></p>
-            <section id="rmf-plan" class="dataset-review" hidden aria-labelledby="rmf-plan-title">
-              <header class="review-header"><div><span class="eyebrow">REVISÃO DO ENVIO</span><h3 id="rmf-plan-title">Revisar antes de enviar</h3><p id="rmf-plan-target" class="file-path"></p></div><span id="rmf-plan-action" class="badge"></span></header>
-              <p id="rmf-plan-text" class="review-help"></p>
-              <pre id="rmf-command" tabindex="0" hidden></pre>
-              <footer class="review-actions"><div class="export-actions"><button id="rmf-plan-close" class="button-quiet" type="button">Fechar revisão</button><div><button id="rmf-execute" class="button-primary" type="button" hidden>Enviar ao RM…</button></div></div></footer>
-            </section>
             <section id="rmf-diff" aria-label="Diferenças entre o RM e o arquivo local" hidden>
               <div class="diff-toolbar"><strong id="rmf-diff-title">Diff · RM → Local</strong><span class="diff-legend">− RM / + Local · somente leitura</span><span id="rmf-diff-summary" role="status"></span></div>
               <div id="rmf-diff-lines" class="diff-lines" role="region" tabindex="0" aria-label="Código com diferenças e números de linha"></div>
             </section>
             <div class="rmf-texts">
-              <section><h3>No RM</h3><pre id="rmf-remote" tabindex="0" aria-label="Consulta no RM, somente leitura"></pre></section>
-              <section><h3>No projeto</h3><pre id="rmf-local" tabindex="0" aria-label="Arquivo local, somente leitura"></pre></section>
+              <section><span class="eyebrow">RM · REMOTO</span><h3>No RM</h3><pre id="rmf-remote" tabindex="0" aria-label="Consulta no RM, somente leitura"></pre></section>
+              <section><span class="eyebrow">WORKSPACE · SQL LOCAL</span><h3>No projeto</h3><pre id="rmf-local" tabindex="0" aria-label="Arquivo local SQL, somente leitura"></pre></section>
             </div>
+            <footer class="review-actions"><div class="export-actions"><button id="rmf-back" class="button-quiet" type="button">Voltar à lista</button><div><button id="rmf-prepare" class="button-primary" type="button" hidden>Preparar envio…</button></div></div></footer>
           </div>
+          <section id="rmf-plan" class="dataset-review" hidden aria-labelledby="rmf-plan-title">
+            <header class="review-header"><div><span class="eyebrow">REVISÃO DO ENVIO</span><h3 id="rmf-plan-title">Revisar antes de enviar</h3><p id="rmf-plan-target" class="file-path"></p></div><span id="rmf-plan-action" class="badge"></span></header>
+            <p id="rmf-plan-text" class="review-help"></p>
+            <pre id="rmf-command" tabindex="0" hidden></pre>
+            <footer class="review-actions"><div class="export-actions"><button id="rmf-plan-close" class="button-quiet" type="button">Voltar ao detalhe</button><div><button id="rmf-execute" class="button-primary" type="button" hidden>Enviar ao RM…</button></div></div></footer>
+          </section>
         </section>
       </div>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Conexões</h1><p>Gerencie as conexões Fluig e RM deste ambiente. Testar não publica nem altera artefatos.</p></div><span class="badge">Credenciais no backend</span></div>
+      <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Conexões</h1><p>Gerencie as conexões Fluig e RM deste ambiente. Testar não publica nem altera artefatos.</p></div><div class="page-heading-actions"><button id="servers-return" class="button-small" type="button">Voltar ao trabalho</button><span class="badge">Credenciais no backend</span></div></div>
       <div class="kind-switch" role="tablist" aria-label="Tipo de servidor">
         <button id="servers-kind-fluig" type="button" role="tab" aria-selected="true" aria-controls="servers-fluig-section">Servidores Fluig</button>
         <button id="servers-kind-rm" type="button" role="tab" aria-selected="false" aria-controls="servers-rm-section" tabindex="-1">Servidores RM</button>
@@ -285,6 +286,7 @@
     <section id="summary-rm" class="summary-card" aria-labelledby="summary-rm-label" hidden>
       <span id="summary-rm-label" class="summary-label">CONEXÃO RM</span>
       <strong id="summary-rm-name">Sem RM selecionado</strong>
+      <span id="summary-rm-address" class="file-path"></span>
       <span id="summary-rm-badge" class="badge" hidden></span>
       <p id="summary-rm-note" class="section-description">A conexão RM é independente da Conexão Fluig. Navegar entre Integrações e Arquivos não troca o destino Fluig nem autoriza escrita.</p>
     </section>
