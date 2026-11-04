@@ -55,7 +55,11 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.equal(await ui('code', 'hidden'), true);
     assert.equal(await b.evaluate('document.querySelector("#files").textContent.includes(".env")'), false);
     await b.evaluate('document.querySelector("#project-tab").focus()');
-    await b.key('\uE014'); // ArrowRight: activate the next tab, with roving focus.
+    await b.key('\uE014'); // ArrowRight: RM is now the next top-level area.
+    assert.equal(await b.evaluate('document.activeElement.id'), 'rm-tab');
+    assert.equal(await ui('rm-panel', 'hidden'), false);
+    assert.equal(probes, 0);
+    await b.key('\uE014');
     await b.waitFor('document.querySelector("#servers-status").textContent.includes("Cadastro carregado")');
     assert.equal(await b.evaluate('document.activeElement.id'), 'servers-tab');
     assert.equal(await ui('servers-tab', 'ariaSelected'), 'true');

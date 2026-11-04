@@ -57,8 +57,10 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
     try { return await Promise.race([operation(), interruption]); }
     catch (error) {
       if (error instanceof ProjectError) throw error;
-      const known = error as { codigo?: number; message?: string };
-      const detail = known.codigo === 4 ? 'O RM recusou a autenticação ou o acesso ao DataServer.' : known.codigo === 7 || known.codigo === 6 ? String(known.message).slice(0, 240) : 'Não foi possível concluir a comunicação com o RM. Confira URL, VPN e credenciais.';
+      const known = error as { codigo?: number };
+      // RM SOAP faultstrings/ReadRecord errors can echo credentials or payloads.
+      // A known CLI error code is not permission to serialize its remote message.
+      const detail = known.codigo === 4 ? 'O RM recusou a autenticação ou o acesso ao DataServer.' : 'Não foi possível concluir a comunicação com o RM. Confira URL, VPN, credenciais e acesso ao DataServer.';
       return fail(signal.aborted ? 504 : 502, detail);
     } finally { signal.removeEventListener('abort', abort); }
   }
@@ -219,6 +221,7 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
       }, true);
     },
 
+    invalidate() { plan = undefined; },
     discard(body: unknown) {
       const operation = str(shape(body, ['operation']).operation, 32);
       if (!/^[a-f0-9]{32}$/.test(operation)) return fail(400, 'Identificador de operação inválido.');
@@ -229,8 +232,9 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
       if (!/^[a-f0-9]{32}$/.test(operation)) return fail(400, 'Identificador de operação inválido.');
       if (receipt?.operation === operation) return { ...receipt, server: { ...receipt.server } };
       if (plan?.operation === operation) {
-        if (plan.expiresAt <= now()) return { operation, state: 'failed' as const, message: 'Preparação expirada sem início do envio. Prepare novamente.' };
-        return { operation, state: 'prepared' as const, message: 'Preparação existente, sem confirmação de início do envio. Não reenvie automaticamente.' };
+        const metadata = { operation, codigo: plan.sentenca.codigo, path: plan.path, project: plan.project.root, server: { ...plan.target } };
+        if (plan.expiresAt <= now()) return { ...metadata, state: 'failed' as const, message: 'Preparação expirada sem início do envio. Prepare novamente.' };
+        return { ...metadata, state: 'prepared' as const, message: 'Preparação existente, sem confirmação de início do envio. Não reenvie automaticamente.' };
       }
       return fail(409, 'Operação não encontrada nesta sessão. Confira o RM antes de preparar um novo envio.');
     },

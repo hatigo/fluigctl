@@ -1,7 +1,7 @@
 import { lineDiff } from '/diff.js';
 
 /** Área do RM: cadastro de servidores RM e consultas SQL (sentenças). Tudo vai ao DOM por textContent. */
-export function initRm({ $, api, askConfirmation, workspace }) {
+export function initRm({ $, api, askConfirmation, workspace, session, onActivity, contextReady }) {
   const tone = (id, message, kind = 'info') => { $(id).textContent = message; $(id).dataset.tone = kind; };
   const clear = (el) => el.replaceChildren();
   const li = (child) => { const item = document.createElement('li'); item.appendChild(child); return item; };
@@ -20,11 +20,11 @@ export function initRm({ $, api, askConfirmation, workspace }) {
   }
   function refreshRmState() {
     $('servers-kind-rm').textContent = rmBusy ? 'Servidores RM · em andamento' : rmDirty ? 'Servidores RM · rascunho' : 'Servidores RM';
-    $('rm-tab-state').textContent = featureBusy ? ' · em andamento' : plan ? ' · envio preparado' : '';
+    $('rm-tab-state').textContent = featureBusy ? ' · em andamento' : unresolved ? ' · sem confirmação' : locked ? ' · resultado incerto' : plan ? ' · envio preparado' : '';
   }
   function rmActivity(operation = '') {
     rmOperation = operation; rmBusy = !!operation;
-    $('rms-fields').disabled = rmBusy;
+    $('rms-fields').disabled = rmBusy || featureBusy || unresolved;
     $('rms-new').disabled = rmBusy || !rmCatalog;
     $('rms-refresh').disabled = rmBusy;
     $('rms-recovery').disabled = rmBusy;
@@ -33,8 +33,8 @@ export function initRm({ $, api, askConfirmation, workspace }) {
     $('rms-save').dataset.loading = String(operation === 'saving');
     $('rms-test').dataset.loading = String(operation === 'testing');
     $('rms-form').setAttribute('aria-busy', String(rmBusy));
-    for (const button of $('rms-list').querySelectorAll('button')) button.disabled = rmBusy;
-    refreshRmState();
+    for (const button of $('rms-list').querySelectorAll('button')) button.disabled = rmBusy || featureBusy || unresolved;
+    activity(featureBusy);
   }
   const discardRm = async () => !rmDirty || askConfirmation({ title: 'Descartar o rascunho do RM?', message: 'Os campos não salvos deste cadastro serão perdidos. O cadastro já gravado não será alterado.', accept: 'Descartar rascunho', danger: true });
   function hideRmForm() {
@@ -44,7 +44,7 @@ export function initRm({ $, api, askConfirmation, workspace }) {
     refreshRmState();
   }
   async function editRm(server) {
-    if (rmBusy || !(await discardRm()) || rmBusy) return;
+    if (rmBusy || unresolved || featureBusy || !(await discardRm()) || rmBusy || unresolved || featureBusy) return;
     $('rms-form').reset();
     rmMode = server ? 'edit' : 'create'; rmEditing = server?.name ?? null;
     $('rms-name').value = server?.name ?? ''; $('rms-url').value = server?.url ?? ''; $('rms-username').value = server?.username ?? '';
@@ -64,7 +64,7 @@ export function initRm({ $, api, askConfirmation, workspace }) {
     $('rms-count').textContent = String(rmCatalog.servers.length);
     for (const server of rmCatalog.servers) {
       const button = document.createElement('button');
-      button.type = 'button'; button.className = 'server-card'; button.disabled = rmBusy; button.dataset.server = server.name;
+      button.type = 'button'; button.className = 'server-card'; button.disabled = rmBusy || featureBusy || unresolved; button.dataset.server = server.name;
       button.setAttribute('aria-pressed', String(server.name === rmEditing));
       const heading = document.createElement('span'), name = document.createElement('strong'), address = document.createElement('span'), user = document.createElement('span');
       heading.className = 'server-card-heading'; name.textContent = server.name; heading.appendChild(name);
@@ -78,7 +78,7 @@ export function initRm({ $, api, askConfirmation, workspace }) {
     if (!rmCatalog.servers.length) note($('rms-list'), 'Nenhum RM ainda. Use Novo servidor RM para começar.');
   }
   async function loadRms() {
-    if (rmBusy || !(await discardRm()) || rmBusy) return;
+    if (rmBusy || featureBusy || unresolved || !(await discardRm()) || rmBusy || featureBusy || unresolved) return;
     rmActivity('loading'); $('rms-recovery').hidden = true; tone('rms-status', 'Carregando cadastro…', 'busy');
     try {
       rmCatalog = await api('/api/rm/servers');
@@ -90,7 +90,7 @@ export function initRm({ $, api, askConfirmation, workspace }) {
     finally { rmActivity(); }
   }
   async function submitRm(save) {
-    if (rmBusy || !rmCatalog || !$('rms-form').reportValidity()) return;
+    if (rmBusy || featureBusy || unresolved || !rmCatalog || !$('rms-form').reportValidity()) return;
     const values = rmValues();
     if (!/^[a-z0-9][a-z0-9-]*$/.test(values.name)) { tone('rms-status', 'Nome inválido: use só minúsculas, números e hífen (ex.: cetenco-hml).', 'error'); $('rms-name').focus(); return; }
     const body = {
@@ -102,9 +102,10 @@ export function initRm({ $, api, askConfirmation, workspace }) {
       ? 'O catálogo de consultas do RM será lido para validar o acesso antes de salvar o cadastro global. Nenhuma consulta será criada ou alterada.'
       : 'O catálogo de consultas do RM será lido. O cadastro não será salvo e nenhuma consulta será criada ou alterada.',
       details: [['RM', values.name], ['URL', values.url], ['Usuário', values.username], ['Ambiente', values.prod ? 'PRODUÇÃO' : 'Não marcado como produção']], accept: save ? 'Validar e salvar' : 'Testar conexão' });
-    if (!allow || rmBusy || rmCatalog?.revision !== body.revision || rmMode !== body.mode || JSON.stringify(values) !== JSON.stringify(rmValues()) || (body.password || '') !== $('rms-password').value) { delete body.password; return; }
+    if (!allow || rmBusy || featureBusy || unresolved || rmCatalog?.revision !== body.revision || rmMode !== body.mode || JSON.stringify(values) !== JSON.stringify(rmValues()) || (body.password || '') !== $('rms-password').value) { delete body.password; return; }
     const hadPassword = !!body.password;
-    $('rms-password').value = ''; $('rms-recovery').hidden = true;
+    $('rms-password').value = ''; updateRmDraft(); $('rms-recovery').hidden = true;
+    if (save) invalidateSelection('Cadastro RM em alteração. Reabra a consulta antes de preparar.');
     rmActivity(save ? 'saving' : 'testing');
     tone('rms-status', save ? 'Validando o acesso antes de salvar. Aguarde…' : 'Lendo o catálogo do RM. Aguarde…', 'busy');
     try {
@@ -112,19 +113,19 @@ export function initRm({ $, api, askConfirmation, workspace }) {
       if (save) {
         hideRmForm(); rmCatalog = null; clear($('rms-list')); $('rms-count').textContent = '—';
         $('rms-empty-title').textContent = 'Cadastro salvo'; $('rms-empty-description').textContent = 'Acesso validado e cadastro atualizado. Nenhuma consulta foi criada ou alterada.';
-        try { rmCatalog = await api('/api/rm/servers'); renderRms(); tone('rms-status', `Cadastro de ${values.name} salvo. Já aparece em Consultas RM.`, 'success'); void loadFeatureServers(); }
+        try { rmCatalog = await api('/api/rm/servers'); renderRms(); tone('rms-status', `Cadastro de ${values.name} salvo. Já aparece em Consultas RM.`, 'success'); }
         catch { tone('rms-status', 'Cadastro salvo, mas não foi possível atualizar a lista. Recarregue o cadastro; não repita a gravação.', 'success'); $('rms-recovery').hidden = false; }
       } else tone('rms-status', `Acesso confirmado · ${result.consultas} consulta(s) 00.* no catálogo. Nada foi salvo.${hadPassword ? ' Redigite a senha se quiser salvar.' : ' Salvar fará uma nova validação.'}`, 'success');
     } catch (error) {
       const recovery = error.network && save ? ' O resultado da gravação pode ser incerto. Confira o cadastro antes de repetir.' : error.status === 409 ? ' Rascunho preservado. Recarregue o cadastro para revisar a versão atual.' : ' Os campos não secretos foram preservados.';
       tone('rms-status', error.message + recovery, 'error');
       $('rms-recovery').hidden = !(error.network || error.status === 409);
-    } finally { delete body.password; rmActivity(); }
+    } finally { delete body.password; rmActivity(); if (save) void loadFeatureServers(); }
   }
   $('rms-refresh').addEventListener('click', () => void loadRms());
   $('rms-recovery').addEventListener('click', () => void loadRms());
   $('rms-new').addEventListener('click', () => { if (rmCatalog) void editRm(null); });
-  $('rms-cancel').addEventListener('click', async () => { if (rmBusy || !(await discardRm()) || rmBusy) return; hideRmForm(); tone('rms-status', 'Edição fechada. Nenhuma alteração foi gravada.'); $('rms-new').focus(); });
+  $('rms-cancel').addEventListener('click', async () => { if (rmBusy || featureBusy || unresolved || !(await discardRm()) || rmBusy || featureBusy || unresolved) return; hideRmForm(); tone('rms-status', 'Edição fechada. Nenhuma alteração foi gravada.'); $('rms-new').focus(); });
   $('rms-form').addEventListener('input', updateRmDraft);
   $('rms-form').addEventListener('change', updateRmDraft);
   $('rms-form').addEventListener('submit', (event) => { event.preventDefault(); void submitRm(true); });
@@ -143,47 +144,76 @@ export function initRm({ $, api, askConfirmation, workspace }) {
   for (const kind of kinds) {
     $(`servers-kind-${kind}`).addEventListener('click', () => showKind(kind));
     $(`servers-kind-${kind}`).addEventListener('keydown', (event) => {
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const next = kinds[(kinds.indexOf(kind) + 1) % kinds.length];
+      const next = event.key === 'Home' ? kinds[0] : event.key === 'End' ? kinds.at(-1) : kinds[(kinds.indexOf(kind) + 1) % kinds.length];
       showKind(next); $(`servers-kind-${next}`).focus();
     });
   }
 
   /* ------------------------------ Consultas RM ------------------------------ */
-  let featureServers = null, featureBusy = false, selection = null, view = null, plan = null, operation = null, unresolved = false, generation = 0;
+  let featureServers = null, featureBusy = false, view = null, plan = null, operation = null, unresolved = false, locked = false, generation = 0;
+  let selectedRm = '', serversRequest = 0, localsRequest = 0, recovering = false;
+  const storageKey = 'fluigctl-rm-operation';
+  function remember(value) {
+    try { if (value) sessionStorage.setItem(storageKey, JSON.stringify({ session, operation: value })); else sessionStorage.removeItem(storageKey); } catch { /* No replay when storage is unavailable. */ }
+  }
+  function scope() { return { generation, context: workspace()?.revision, server: featureServer(), revision: featureServers?.revision }; }
+  function current(value) { return value.generation === generation && value.context === workspace()?.revision && value.server === featureServer() && value.revision === featureServers?.revision; }
+  function invalidateSelection(message, clearCatalog = true) {
+    ++generation;
+    invalidatePlan(); view = null; featureBusy = false;
+    if (clearCatalog) { clear($('rmf-results')); $('rmf-count').textContent = '0'; }
+    $('rmf-detail').hidden = true; $('rmf-empty').hidden = false; $('rmf-diff').hidden = true;
+    $('rmf-remote').textContent = ''; $('rmf-local').textContent = ''; clear($('rmf-diff-lines'));
+    $('rmf-code').textContent = ''; $('rmf-title').textContent = ''; $('rmf-prepare').hidden = true;
+    if (message) tone('rmf-status', message);
+    activity(false);
+  }
 
   const featureServer = () => $('rmf-server').value;
-  function activity(busy) {
+  function activity(busy, notify = true) {
     featureBusy = busy;
-    $('rmf-list').disabled = busy || !featureServer();
-    $('rmf-server').disabled = busy || !featureServers?.servers.length || unresolved;
-    $('rmf-prepare').disabled = busy || unresolved;
-    $('rmf-execute').disabled = busy || unresolved;
+    const blocked = busy || unresolved || rmBusy || !contextReady();
+    $('rmf-list').disabled = blocked || !featureServer();
+    $('rmf-server').disabled = blocked || !featureServers?.servers.length;
+    $('rmf-prepare').disabled = blocked || locked || !featureServer();
+    $('rmf-execute').disabled = blocked || locked;
+    $('rmf-plan-close').disabled = busy || unresolved;
+    $('rmf-recover').disabled = recovering;
     $('rmf-source').setAttribute('aria-busy', String(busy));
-    refreshRmState();
+    $('rms-fields').disabled = rmBusy || busy || unresolved;
+    $('rms-new').disabled = rmBusy || busy || unresolved || !rmCatalog;
+    for (const id of ['rms-refresh', 'rms-recovery', 'rms-cancel']) $(id).disabled = rmBusy || busy || unresolved;
+    for (const button of $('rms-list').querySelectorAll('button')) button.disabled = rmBusy || busy || unresolved;
+    refreshRmState(); if (notify) onActivity();
   }
   function renderEnvironment() {
     const server = featureServers?.servers.find((item) => item.name === featureServer());
-    $('rmf-prod').textContent = !server ? 'Sem RM selecionado' : server.prod ? 'PRODUÇÃO · só leitura na web' : 'Fora de produção';
+    $('rmf-prod').textContent = !server ? 'Sem RM selecionado' : server.prod ? 'PRODUÇÃO · só leitura na web' : 'Não marcado como produção';
     $('rmf-prod').dataset.tone = server?.prod ? 'warning' : 'info';
   }
   async function loadFeatureServers() {
-    if (featureBusy) return;
+    if (featureBusy || unresolved || rmBusy) return;
+    const request = ++serversRequest, captured = scope();
     try {
-      const previous = featureServer();
-      featureServers = await api('/api/rm/servers');
+      const previous = featureServers ? featureServer() : null;
+      const result = await api('/api/rm/servers');
+      if (request !== serversRequest || !current(captured) || featureBusy || unresolved || rmBusy) return;
+      if (featureServers && result.revision !== featureServers.revision) invalidateSelection('Cadastro RM alterado. Selecione o destino e reabra a consulta.');
+      featureServers = result;
       clear($('rmf-server'));
       if (!featureServers.servers.length) {
         const option = document.createElement('option'); option.value = ''; option.textContent = 'Nenhum RM cadastrado'; $('rmf-server').appendChild(option);
         tone('rmf-status', 'Cadastre um RM em Servidores · Servidores RM para consultar as sentenças.', 'info');
       } else {
+        $('rmf-server').appendChild(new Option('Selecione um RM', ''));
         for (const server of featureServers.servers) { const option = document.createElement('option'); option.value = server.name; option.textContent = server.prod ? `${server.name} · PRODUÇÃO` : server.name; $('rmf-server').appendChild(option); }
-        if (featureServers.servers.some((item) => item.name === previous)) $('rmf-server').value = previous;
+        $('rmf-server').value = previous === null ? featureServers.servers[0].name : featureServers.servers.some((item) => item.name === previous) ? previous : '';
         tone('rmf-status', 'Escolha o RM e consulte o catálogo, ou abra um arquivo local para comparar e publicar.');
       }
-      renderEnvironment(); activity(false);
-    } catch (error) { tone('rmf-status', error.message, 'error'); }
+      selectedRm = featureServer(); renderEnvironment(); activity(false);
+    } catch (error) { if (request === serversRequest && current(captured) && !featureBusy) tone('rmf-status', error.message, 'error'); }
   }
 
   function renderResults(rows, total, truncated) {
@@ -203,24 +233,28 @@ export function initRm({ $, api, askConfirmation, workspace }) {
   }
   async function listRm(event) {
     event?.preventDefault();
-    if (featureBusy || !featureServer()) return;
-    const body = { server: featureServer(), revision: featureServers.revision };
+    if (featureBusy || unresolved || rmBusy || !contextReady() || !featureServer() || !featureServers) return;
+    const captured = scope();
+    const body = { server: captured.server, revision: captured.revision };
     if ($('rmf-prefix').value) body.prefix = $('rmf-prefix').value;
     if ($('rmf-coligada').value) body.coligada = $('rmf-coligada').value;
     if ($('rmf-aplicacao').value) body.aplicacao = $('rmf-aplicacao').value;
     activity(true); tone('rmf-status', 'Lendo o catálogo de consultas do RM…', 'busy');
     try {
       const result = await api('/api/rm/sentences/list', { method: 'POST', body, timeout: 70000 });
+      if (!current(captured)) return;
       renderResults(result.rows, result.total, result.truncated);
       tone('rmf-status', `${result.total} consulta(s) em ${result.server.name}. Somente leitura.`, 'success');
-    } catch (error) { tone('rmf-status', error.message, 'error'); if (error.status === 409) void loadFeatureServers(); }
-    finally { activity(false); }
+    } catch (error) { if (current(captured)) tone('rmf-status', error.message, 'error'); }
+    finally { if (current(captured)) { activity(false); } }
   }
 
   async function loadLocals() {
+    const request = ++localsRequest, context = workspace()?.revision;
     clear($('rmf-locals'));
     try {
       const tree = await api('/api/tree?path=sentencas');
+      if (request !== localsRequest || context !== workspace()?.revision) return;
       const files = tree.entries.filter((entry) => entry.kind === 'file' && /^[A-Za-z0-9._-]{1,16}\.sql$/.test(entry.name));
       $('rmf-local-count').textContent = String(files.length);
       for (const file of files) {
@@ -237,6 +271,7 @@ export function initRm({ $, api, askConfirmation, workspace }) {
       if (!files.length) note($('rmf-locals'), 'Nenhum arquivo .sql em sentencas/.');
       if (tree.truncated) note($('rmf-locals'), 'Lista truncada pelo limite de leitura.');
     } catch (error) {
+      if (request !== localsRequest || context !== workspace()?.revision) return;
       $('rmf-local-count').textContent = '0';
       note($('rmf-locals'), error.status === 404 ? 'Este projeto não tem a pasta sentencas/.' : error.message);
     }
@@ -246,9 +281,11 @@ export function initRm({ $, api, askConfirmation, workspace }) {
   function renderDiff(remote, local) {
     const result = lineDiff(remote ?? '', local ?? '');
     $('rmf-diff').hidden = false; clear($('rmf-diff-lines'));
-    if (result.limited) { $('rmf-diff-summary').textContent = 'Textos completos abaixo'; return; }
+    if (result.limited) { $('rmf-diff-lines').hidden = true; $('rmf-diff-summary').textContent = 'Diff limitada a 20.000 linhas; textos completos abaixo'; return; }
+    $('rmf-diff-lines').hidden = false;
     $('rmf-diff-summary').textContent = result.added || result.removed ? `−${result.removed} / +${result.added} linhas` : 'Sem diferenças';
     const fragment = document.createDocumentFragment();
+    if (result.rows.length > 2000) $('rmf-diff-summary').textContent += ' · primeiras 2.000 linhas; textos completos abaixo';
     for (const row of result.rows.slice(0, 2000)) {
       const line = document.createElement('div'); line.className = `diff-line diff-${row.kind}`;
       for (const [className, value] of [['diff-number', row.oldLine ?? ''], ['diff-number', row.newLine ?? ''], ['diff-sign', { equal: ' ', delete: '−', insert: '+' }[row.kind]], ['diff-text', row.text]]) {
@@ -259,57 +296,63 @@ export function initRm({ $, api, askConfirmation, workspace }) {
     $('rmf-diff-lines').appendChild(fragment);
   }
   function invalidatePlan() {
-    plan = null; $('rmf-plan').hidden = true; $('rmf-execute').hidden = true; $('rmf-command').hidden = true; refreshRmState();
+    const old = plan; plan = null;
+    if (old?.operation) void api('/api/rm/sentences/discard', { method: 'POST', body: { operation: old.operation } }).catch(() => {});
+    $('rmf-plan').hidden = true; $('rmf-execute').hidden = true; $('rmf-command').hidden = true; refreshRmState();
   }
   function renderDetail() {
     $('rmf-empty').hidden = true; $('rmf-detail').hidden = false; invalidatePlan();
     $('rmf-code').textContent = view.codigo; $('rmf-title').textContent = view.titulo || '';
-    $('rmf-remote').textContent = view.remote ?? 'Esta sentença não existe neste RM.';
+    $('rmf-remote').textContent = featureServer() ? view.remote ?? 'Esta sentença não existe neste RM.' : 'Selecione um RM e reabra a consulta para comparar.';
     $('rmf-local').textContent = view.local ?? 'Não há arquivo local para esta sentença.';
     const hasLocal = view.local !== null;
     if (view.remote !== null && hasLocal) renderDiff(view.remote, view.local); else $('rmf-diff').hidden = true;
     const server = featureServers?.servers.find((item) => item.name === featureServer());
     $('rmf-note').hidden = !view.localError; $('rmf-note').textContent = view.localError ? `Arquivo local com problema: ${view.localError}` : '';
-    if (view.remote === null && hasLocal) setBadge('Só no projeto · não existe no RM', 'warning');
+    if (!featureServer()) setBadge('Arquivo local · sem RM selecionado', 'info');
+    else if (view.remote === null && hasLocal) setBadge('Só no projeto · não existe no RM', 'warning');
     else if (view.remote !== null && !hasLocal) setBadge('Só no RM · sem arquivo local', 'info');
     else if (view.equal === true) setBadge('Igual ao RM', 'info');
     else if (view.equal === false) setBadge(`Diferente · ${view.differences.join(', ')}`, 'warning');
     else setBadge('Arquivo local inválido', 'warning');
-    $('rmf-prepare').hidden = !(hasLocal && !view.localError && view.equal !== true);
+    $('rmf-prepare').hidden = !(featureServer() && hasLocal && !view.localError && view.equal !== true);
     $('rmf-prepare').textContent = view.remote === null ? 'Preparar criação…' : 'Preparar atualização…';
     $('rmf-prepare').title = server?.prod ? 'RM de produção: a web mostra o comando do terminal.' : '';
   }
-  async function openSentence(codigo, coligada, aplicacao, quiet = false) {
-    if (featureBusy || unresolved) return;
-    const mine = ++generation;
-    activity(true); if (!quiet) tone('rmf-status', `Abrindo ${codigo}…`, 'busy');
-    let local = null;
+  async function openSentence(codigo, coligada, aplicacao) {
+    if (featureBusy || unresolved || rmBusy || !contextReady()) return;
+    invalidateSelection(undefined, false);
+    const captured = scope();
+    activity(true); tone('rmf-status', `Abrindo ${codigo}…`, 'busy');
     try {
-      local = await api('/api/rm/sentences/local', { method: 'POST', body: { codigo } });
+      const local = await api('/api/rm/sentences/local', { method: 'POST', body: { codigo } });
+      if (!current(captured)) return;
       const col = coligada ?? local.coligada ?? 0, app = aplicacao ?? local.aplicacao ?? 'T';
-      selection = { codigo, coligada: col, aplicacao: app };
       let remote = null;
-      if (featureServer()) {
-        try { remote = await api('/api/rm/sentences/read', { method: 'POST', body: { server: featureServer(), revision: featureServers.revision, codigo, coligada: col, aplicacao: app }, timeout: 70000 }); }
+      if (captured.server) {
+        try { remote = await api('/api/rm/sentences/read', { method: 'POST', body: { server: captured.server, revision: captured.revision, codigo, coligada: col, aplicacao: app }, timeout: 70000 }); }
         catch (error) { if (error.status !== 404) throw error; }
       }
-      if (mine !== generation) return;
+      if (!current(captured)) return;
       view = remote
         ? { codigo, titulo: remote.titulo, remote: remote.remote, local: remote.local, localError: remote.localError, equal: remote.equal, differences: remote.differences ?? [] }
         : { codigo, titulo: local.titulo, remote: null, local: local.local, localError: local.error && local.local !== null ? local.error : null, equal: null, differences: [] };
       renderDetail();
-      if (!quiet) tone('rmf-status', 'Consulta aberta. Comparação somente leitura.', 'success');
-    } catch (error) { tone('rmf-status', error.message, 'error'); }
-    finally { activity(false); }
+      tone('rmf-status', captured.server ? 'Consulta aberta. Comparação somente leitura.' : 'Arquivo local aberto. Selecione um RM e reabra a consulta para comparar.', 'success');
+    } catch (error) { if (current(captured)) tone('rmf-status', error.message, 'error'); }
+    finally { if (current(captured)) activity(false); }
   }
 
   async function prepare() {
-    if (featureBusy || unresolved || !view || !featureServer()) return;
-    const mine = generation, codigo = view.codigo;
+    if (featureBusy || unresolved || locked || rmBusy || !contextReady() || !view || !featureServer()) return;
+    const captured = scope(), codigo = view.codigo;
     activity(true); tone('rmf-status', 'Preparando: lendo o RM e validando o arquivo local…', 'busy'); invalidatePlan();
     try {
-      const result = await api('/api/rm/sentences/prepare', { method: 'POST', body: { server: featureServer(), revision: featureServers.revision, codigo }, timeout: 70000 });
-      if (mine !== generation) return;
+      const result = await api('/api/rm/sentences/prepare', { method: 'POST', body: { server: captured.server, revision: captured.revision, codigo }, timeout: 70000 });
+      if (!current(captured)) {
+        if (result.operation) void api('/api/rm/sentences/discard', { method: 'POST', body: { operation: result.operation } }).catch(() => {});
+        return;
+      }
       $('rmf-plan').hidden = false;
       $('rmf-plan-target').textContent = result.server ? `${result.server.name} · ${result.server.url} · ${result.server.username}` : '';
       if (result.blocked) {
@@ -319,59 +362,90 @@ export function initRm({ $, api, askConfirmation, workspace }) {
         tone('rmf-status', 'Produção: a web não publica. Use o terminal.', 'info');
         return;
       }
-      plan = { ...result, context: workspace().revision, codigo };
+      plan = { ...result, scope: captured, codigo };
       $('rmf-command').hidden = true;
       if (result.action === 'igual') {
         $('rmf-plan-action').textContent = 'Igual'; $('rmf-plan-action').dataset.tone = 'info';
-        $('rmf-plan-text').textContent = 'O RM já tem exatamente esta consulta. Nada a enviar.'; $('rmf-execute').hidden = true; plan = null;
+        $('rmf-plan-text').textContent = 'O RM já tem uma consulta equivalente conforme a comparação do CLI. Nada a enviar.'; $('rmf-execute').hidden = true; plan = null;
         tone('rmf-status', 'Nada a enviar.', 'success'); return;
       }
       $('rmf-plan-action').textContent = result.action === 'create' ? 'Criar nova' : `Atualizar · ${result.differences.join(', ')}`; $('rmf-plan-action').dataset.tone = 'warning';
       $('rmf-plan-text').textContent = result.action === 'create'
         ? 'A consulta ainda não existe no RM e será criada com o conteúdo do arquivo local. Só consulta: nada será executado.'
         : 'A consulta atual do RM será substituída pelo arquivo local revisado abaixo. Uma cópia privada da versão atual é guardada antes do envio. Nada será executado.';
+      $('rmf-remote').textContent = result.remote ?? 'Esta sentença não existe neste RM.';
+      $('rmf-local').textContent = result.local;
       renderDiff(result.remote, result.local);
       $('rmf-execute').hidden = false; refreshRmState();
       tone('rmf-status', 'Revise as diferenças e o destino. Só Enviar ao RM grava.', 'info');
-    } catch (error) { tone('rmf-status', error.message, 'error'); }
-    finally { activity(false); }
+    } catch (error) { if (current(captured)) tone('rmf-status', error.message, 'error'); }
+    finally { if (current(captured)) activity(false); }
   }
 
   function receipt(result) {
-    unresolved = result.state === 'uncertain'; plan = null; $('rmf-execute').hidden = true; $('rmf-recover').hidden = true;
-    tone('rmf-status', result.message, result.state === 'verified' ? 'success' : 'error');
-    $('rmf-plan-action').textContent = result.state === 'verified' ? 'Enviado e conferido' : result.state === 'uncertain' ? 'Resultado incerto' : 'Falhou';
-    $('rmf-plan-action').dataset.tone = result.state === 'verified' ? 'info' : 'warning';
-    $('rmf-plan-text').textContent = result.message + (result.backup ? ` Cópia da versão anterior: ${result.backup}` : '');
+    const terminal = ['verified', 'failed', 'uncertain'].includes(result.state);
+    unresolved = !terminal; locked ||= result.state === 'uncertain';
+    invalidatePlan();
+    $('rmf-receipt').hidden = false;
+    $('rmf-receipt').dataset.state = result.state;
+    if (result.server) $('rmf-receipt-target').textContent = `${result.project} · ${result.path} → ${result.server.name} · ${result.server.url} · ${result.server.username}`;
+    const kind = result.state === 'verified' ? 'success' : terminal ? 'error' : 'busy';
+    tone('rmf-receipt-message', result.message, kind);
+    $('rmf-receipt-backup').hidden = !result.backup;
+    $('rmf-receipt-backup').textContent = result.backup ? `Cópia da versão anterior: ${result.backup}` : '';
+    $('rmf-recover').hidden = terminal;
+    remember(unresolved || locked ? operation : null);
+    tone('rmf-status', result.message, kind);
     refreshRmState();
   }
   async function recover() {
-    if (!operation) return;
-    activity(true); tone('rmf-status', 'Consultando o resultado do envio…', 'busy');
-    try { receipt(await api(`/api/rm/sentences/status?operation=${encodeURIComponent(operation)}`)); }
-    catch (error) { tone('rmf-status', `${error.message} Confira o RM antes de enviar de novo.`, 'error'); $('rmf-recover').hidden = false; }
-    finally { activity(false); }
+    if (!operation || recovering) return;
+    const requested = operation;
+    recovering = true; activity(true);
+    try {
+      const result = await api(`/api/rm/sentences/status?operation=${encodeURIComponent(requested)}`);
+      if (operation === requested) receipt(result);
+    } catch (error) {
+      unresolved = true; remember(requested);
+      $('rmf-receipt').hidden = false; $('rmf-receipt').dataset.state = 'unknown';
+      tone('rmf-receipt-message', `${error.message} Não reenvie. Consulte o resultado ou confira o RM antes de reiniciar a sessão.`, 'error');
+      $('rmf-recover').hidden = false;
+    } finally { recovering = false; activity(false); }
+  }
+  async function restore() {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+      if (value?.session === session && /^[a-f0-9]{32}$/.test(value.operation)) operation = value.operation;
+      else if (value) sessionStorage.removeItem(storageKey);
+    } catch { /* No automatic replay. */ }
+    if (operation) { unresolved = true; await recover(); }
   }
   async function execute() {
-    const current = plan;
-    if (!current || featureBusy || unresolved || current.context !== workspace().revision) return;
-    if (Date.now() >= current.expiresAt) { invalidatePlan(); tone('rmf-status', 'A preparação expirou. Prepare novamente.', 'error'); return; }
+    const reviewed = plan;
+    if (!reviewed || featureBusy || unresolved || locked || rmBusy || !contextReady() || !current(reviewed.scope)) return;
+    if (Date.now() >= reviewed.expiresAt) { invalidatePlan(); tone('rmf-status', 'A preparação expirou. Prepare novamente.', 'error'); return; }
     const allow = await askConfirmation({
-      title: current.action === 'create' ? 'Criar consulta no RM?' : 'Atualizar consulta no RM?',
-      message: current.action === 'create' ? 'A sentença será criada no RM com o conteúdo do arquivo local. A consulta não será executada.' : 'A sentença atual do RM será substituída pelo arquivo local revisado. Uma cópia privada da versão anterior será guardada. A consulta não será executada.',
-      details: [['Projeto', current.project], ['Arquivo', current.path], ['Sentença', current.codigo], ['RM', current.server.name], ['Destino', current.server.url], ['Usuário', current.server.username]],
-      accept: current.action === 'create' ? 'Criar no RM' : 'Atualizar no RM', danger: true });
-    if (!allow || plan !== current || featureBusy || unresolved || current.context !== workspace().revision) return;
-    plan = null; operation = current.operation; unresolved = true; activity(true);
-    tone('rmf-status', 'Revalidando e enviando ao RM. Não feche a página…', 'busy');
-    try { receipt(await api('/api/rm/sentences/execute', { method: 'POST', body: { operation: current.operation }, timeout: 70000 })); }
-    catch { $('rmf-recover').hidden = false; tone('rmf-status', 'Sem confirmação do envio. Consulte o resultado antes de qualquer reenvio.', 'error'); await recover(); }
+      title: reviewed.action === 'create' ? 'Criar consulta no RM?' : 'Atualizar consulta no RM?',
+      message: reviewed.action === 'create' ? 'A sentença será criada no RM com o conteúdo do arquivo local. A consulta não será executada.' : 'A sentença atual do RM será substituída pelo arquivo local revisado. Uma cópia privada da versão anterior será guardada. A consulta não será executada.',
+      details: [['Projeto', reviewed.project], ['Arquivo', reviewed.path], ['Sentença', reviewed.codigo], ['RM', reviewed.server.name], ['Destino', reviewed.server.url], ['Usuário', reviewed.server.username]],
+      accept: reviewed.action === 'create' ? 'Criar no RM' : 'Atualizar no RM', danger: true });
+    if (!allow || plan !== reviewed || featureBusy || unresolved || locked || rmBusy || !contextReady() || !current(reviewed.scope)) return;
+    if (Date.now() >= reviewed.expiresAt) { invalidatePlan(); tone('rmf-status', 'A preparação expirou. Prepare novamente.', 'error'); return; }
+    plan = null; operation = reviewed.operation; unresolved = true; remember(operation);
+    receipt({ ...reviewed, state: 'executing', message: 'Revalidando e enviando ao RM. Não feche a página…' });
+    activity(true);
+    try { receipt(await api('/api/rm/sentences/execute', { method: 'POST', body: { operation: reviewed.operation }, timeout: 70000 })); }
+    catch { await recover(); }
     finally { activity(false); }
-    if (!unresolved && selection && view) { await openSentence(selection.codigo, selection.coligada, selection.aplicacao, true); if ($('rmf-results').children.length) void listRm(); }
+    // Recovery reads only the in-memory receipt, never a write retry or remote reread.
   }
 
   $('rmf-source').addEventListener('submit', (event) => void listRm(event));
-  $('rmf-server').addEventListener('change', () => { renderEnvironment(); activity(false); clear($('rmf-results')); $('rmf-count').textContent = '0'; });
+  $('rmf-server').addEventListener('change', () => {
+    if (unresolved) { $('rmf-server').value = selectedRm; return; }
+    selectedRm = featureServer();
+    invalidateSelection('RM alterado. Selecione uma consulta para obter uma nova comparação.'); renderEnvironment();
+  });
   $('rmf-local-refresh').addEventListener('click', () => void loadLocals());
   $('rmf-prepare').addEventListener('click', () => void prepare());
   $('rmf-execute').addEventListener('click', () => void execute());
@@ -379,8 +453,18 @@ export function initRm({ $, api, askConfirmation, workspace }) {
   $('rmf-plan-close').addEventListener('click', () => { if (featureBusy || unresolved) return; invalidatePlan(); $('rmf-prepare').focus(); });
 
   return {
-    showServers() { /* o tipo escolhido é preservado ao trocar de área */ },
     showFeatures() { void loadFeatureServers(); void loadLocals(); },
+    restore,
+    contextChanged(previous, next) {
+      if (!previous || previous.revision === next.revision) return;
+      ++serversRequest; ++localsRequest;
+      invalidateSelection('Contexto alterado. Reabra a consulta antes de preparar um envio.');
+      clear($('rmf-locals')); $('rmf-local-count').textContent = '0';
+      if (previous.project.id !== next.project.id) { selectedRm = ''; $('rmf-server').value = ''; renderEnvironment(); }
+      if (!$('rm-panel').hidden) void loadLocals();
+    },
+    contextActivity() { activity(featureBusy, false); },
+    blocksContext: () => featureBusy || unresolved || rmBusy,
     hasPending: () => rmBusy || rmDirty || featureBusy || unresolved,
   };
 }

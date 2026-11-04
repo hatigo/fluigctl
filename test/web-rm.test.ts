@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { ErroFluigctl } from '../src/errors.js';
 import type { ClienteRm } from '../src/rm/dataserver.js';
 import { sentencasDoXml, type Sentenca } from '../src/rm/sentenca.js';
 import { startWebApp } from '../src/web/server.js';
@@ -35,7 +36,7 @@ function fakeRm() {
   return { guardadas, chamadas, cliente };
 }
 
-async function fixture(t: test.TestContext, opcoes: { probe?: () => Promise<{ ok: boolean; consultas: number }> } = {}) {
+async function fixture(t: test.TestContext, opcoes: { probe?: () => Promise<{ ok: boolean; consultas: number }>; now?: () => number; timeoutMs?: number } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'web-rm-'));
   const root = join(home, 'project');
   mkdirSync(join(root, 'sentencas'), { recursive: true });
@@ -46,7 +47,7 @@ async function fixture(t: test.TestContext, opcoes: { probe?: () => Promise<{ ok
     servers: { configFile: join(config, 'servers.json') },
     rm: {
       servers: { directory: config, probe: async (r, senha) => { sondagens.push(`${r.url}|${senha}`); return (opcoes.probe ?? (async () => ({ ok: true, consultas: 7 })))(); } },
-      sentences: { client: () => rm.cliente, backupDirectory: join(home, 'backups') },
+      sentences: { client: () => rm.cliente, backupDirectory: join(home, 'backups'), ...(opcoes.now ? { now: opcoes.now } : {}), ...(opcoes.timeoutMs ? { timeoutMs: opcoes.timeoutMs } : {}) },
     },
   });
   const url = new URL(app.url);
@@ -325,4 +326,76 @@ test('nome com maiúsculas é recusado com a explicação do que usar', async (t
   const semSenha = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'ok', url: 'http://rm.exemplo/wsDataServer', username: 'u' });
   assert.match((await semSenha.json()).error, /Senha indisponível/);
   assert.deepEqual(h.sondagens, []);
+});
+
+test('alterar a revisão do contexto revoga o plano RM, mesmo mantendo a mesma pasta', async (t) => {
+  const h = await fixture(t), lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas/00.00064.STG.sql'), ARQUIVO());
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, await h.contexto())).json();
+  const previous = await (await h.get('/api/context')).json();
+  const next = await (await h.post('/api/context', { revision: previous.revision, kind: 'server', value: null, serversRevision: previous.serversRevision })).json();
+  const response = await h.post('/api/rm/sentences/execute', { operation: prep.operation }, { 'x-fluigctl-context': next.revision });
+  assert.equal(response.status, 409); assert.ok(!h.rm.chamadas.includes('gravar'));
+});
+
+test('status preparado/expirado só lê memória e nunca envia ou consulta novamente o RM', async (t) => {
+  let now = 1000;
+  const h = await fixture(t, { now: () => now }), lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas/00.00064.STG.sql'), ARQUIVO());
+  const ctx = await h.contexto();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const calls = [...h.rm.chamadas];
+  assert.equal((await (await h.get('/api/rm/sentences/status?operation=' + prep.operation)).json()).state, 'prepared');
+  now += 300001;
+  assert.equal((await (await h.get('/api/rm/sentences/status?operation=' + prep.operation)).json()).state, 'failed');
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).status, 409);
+  assert.deepEqual(h.rm.chamadas, calls);
+});
+
+test('envio em andamento tem recibo executing; descarte não cancela o envio e contexto não pode mudar', async (t) => {
+  const h = await fixture(t), lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas/00.00064.STG.sql'), ARQUIVO());
+  const ctx = await h.contexto(), original = h.rm.cliente.gravar;
+  let release!: () => void, started!: () => void;
+  const gate = new Promise<void>(r => { release = r; }), entered = new Promise<void>(r => { started = r; });
+  t.after(() => release());
+  h.rm.cliente.gravar = async (...args) => { started(); await gate; return original(...args); };
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const pending = h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx);
+  await entered;
+  assert.equal((await (await h.get('/api/rm/sentences/status?operation=' + prep.operation)).json()).state, 'executing');
+  await h.post('/api/rm/sentences/discard', { operation: prep.operation });
+  const metadata = await (await h.get('/api/context')).json();
+  assert.equal((await h.post('/api/context', { revision: metadata.revision, kind: 'project', value: h.root })).status, 409);
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).status, 409);
+  release(); assert.equal((await (await pending).json()).state, 'verified');
+  const calls = [...h.rm.chamadas];
+  assert.equal((await (await h.get('/api/rm/sentences/status?operation=' + prep.operation)).json()).state, 'verified');
+  assert.deepEqual(h.rm.chamadas, calls); assert.equal(calls.filter(c => c === 'gravar').length, 1);
+});
+
+test('timeout após despacho é incerto e bloqueia novos envios, inclusive após mudar o projeto', async (t) => {
+  const h = await fixture(t, { timeoutMs: 30 }), lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas/00.00064.STG.sql'), ARQUIVO());
+  let release!: () => void;
+  const original = h.rm.cliente.gravar, gate = new Promise<void>(r => { release = r; });
+  h.rm.cliente.gravar = async (...args) => { await gate; return original(...args); };
+  t.after(() => release());
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, await h.contexto())).json();
+  const result = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, await h.contexto())).json();
+  assert.equal(result.state, 'uncertain'); release();
+  const metadata = await (await h.get('/api/context')).json();
+  assert.equal((await h.post('/api/context', { revision: metadata.revision, kind: 'project', value: h.root })).status, 200);
+  assert.equal((await h.post('/api/rm/sentences/execute', { operation: 'a'.repeat(32) }, await h.contexto())).status, 503);
+  const calls = [...h.rm.chamadas];
+  assert.equal((await (await h.get('/api/rm/sentences/status?operation=' + prep.operation)).json()).state, 'uncertain');
+  assert.deepEqual(h.rm.chamadas, calls);
+});
+
+test('falhas SOAP com código conhecido também são sanitizadas antes da resposta HTTP', async (t) => {
+  const h = await fixture(t), lista = await cadastrar(h);
+  h.rm.cliente.listar = async () => { throw new ErroFluigctl('faultstring: ' + SENHA + ' Cookie=fixture', 7); };
+  const response = await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision }, await h.contexto());
+  assert.equal(response.status, 502);
+  const body = await response.text(); assert.ok(!body.includes(SENHA)); assert.ok(!body.includes('Cookie=fixture'));
 });

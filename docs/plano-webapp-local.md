@@ -1,13 +1,13 @@
 # Webapp local do fluigctl — servidores, projeto e transferências
 
-Status: E0/E1/E1a commitados em `dafa71a`; E2 em `b89b721`; refinamento de UI/UX em `fcc02f4`. Primeiro incremento de E3 implementado: comparação contextual de datasets, diff e contexto global de projeto/servidor. Primeiro recorte de E5 implementado a pedido do usuário: exportação de datasets CUSTOM existentes fora de produção, com preparação e confirmação próprias. Os demais catálogos de E3, E4 e o restante de E5/E6 continuam pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
+Status: E0/E1/E1a commitados em `dafa71a`; E2 em `b89b721`; refinamento de UI/UX em `fcc02f4`. Primeiro incremento de E3 implementado: comparação contextual de datasets, diff e contexto global de projeto/servidor. Primeiro recorte de E5 implementado a pedido do usuário: exportação de datasets CUSTOM existentes fora de produção, com preparação e confirmação próprias. Comparação/contexto foram commitados em `aeb858b`; exportação/modais em `4eb1cd5`. A integração RM foi acrescentada em `efad912`, `6468609` e `1faf7ee`, com consolidação de contexto/recuperação descrita abaixo. O primeiro recorte de E4 foi implementado: importação contextual de código de datasets CUSTOM para arquivos locais. Os demais catálogos/tipos de E3/E4 e o restante de E5/E6 continuam pendentes. Extensão posterior solicitada pelo usuário: integrar o visualizador/editor existente de diagramas, conforme E1a abaixo. Isso substitui a restrição inicial de diagrama somente leitura, sem autorizar edição livre de código ou operações reais em servidores.
 
 ## 1. Objetivo e escopo confirmado
 
 Oferecer ao usuário uma interface web local que começa a substituir o Eclipse nos fluxos já atendidos pelo CLI:
 
 - uma pasta de projeto ativa por vez, com troca explícita e projetos recentes na sessão;
-- um servidor opcional ativo no cabeçalho, compartilhado pelas ações, sem vínculo permanente à pasta;
+- um servidor Fluig opcional ativo no cabeçalho, compartilhado pelas ações Fluig, sem vínculo permanente à pasta; um destino RM independente na área Consultas RM;
 - cadastro, edição, listagem e teste de servidores;
 - árvore de arquivos e visualização de código, somente leitura;
 - catálogo remoto com busca e importação individual de artefatos;
@@ -43,6 +43,7 @@ Cuidados encontrados, a confirmar com testes antes de reaproveitar código:
 | Tipo na interface | Publicação | Importação/catalogação |
 | --- | --- | --- |
 | Dataset customizado | `pushDataset` | catálogo customizado + `pullDataset` |
+| Sentença SQL RM (extensão posterior) | `push sentence`; web cria/atualiza via `GlbConsSqlData` fora de produção | listagem/comparação web; `sentence pull` somente no CLI |
 | Formulário | `pushForm` | catálogo de formulários + `pullForm` por documentId selecionado |
 | Processo — scripts | `pushProcess` | catálogo de processos + `pullProcess` |
 | Processo — diagrama completo | `pushDiagram` | catálogo de processos + `pullDiagram` |
@@ -153,13 +154,19 @@ Listar/buscar por tipo e selecionar por identidade estável, nunca só por nome 
 
 Aceite: todos os catálogos suportados testados, uma seleção por vez, erros de conexão/permissão distintos de catálogo vazio; preparar não escreve nem localmente nem no servidor.
 
-**Primeiro incremento autorizado de E3 — datasets, com correção de navegação aprovada pelo usuário:** não há aba Catálogo. A área Projeto continua como entrada única para os arquivos; um dataset local oferece **Comparar com servidor**, usando o servidor ativo do cabeçalho, destino explícito na área de revisão e comparação individual igual/diferente. No refinamento posterior de UX aprovado pelo usuário, um clique em Comparar inicia somente leitura, sem confirmação extra; publicações continuam exigindo confirmação em modal. A listagem CUSTOM é apenas uma verificação interna do identificador selecionado, sem uma segunda lista de datasets. Importação de itens ainda não locais deverá ser uma ação contextual futura em Projeto e não foi implementada. Reutiliza SOAP `listCustom`, login/REST `loadDataset` e a normalização de comparação do CLI; não executa dataset. O destino segue `datasets/**/<id>.js`, recusando ambiguidades e buscas incompletas. Campos, paths e comandos arbitrários não são aceitos. A revisão dos arquivos de cadastro/senha é conferida antes e depois da rede; uma lista opaca por sessão expira em dez minutos. O código remoto não é retido como plano executável e a comparação não autoriza E4. Limites de rede/arquivos, recusas conservadoras e operação estão em [webapp-local.md](webapp-local.md). Formulários, processos, widgets, eventos e mecanismos ainda não foram implementados na interface: **este recorte não declara o aceite integral de E3**. Desenvolvimento e testes usam somente configurações temporárias, clientes falsos e Fluig sintético em loopback.
+**Primeiro incremento autorizado de E3 — datasets, com correção de navegação aprovada pelo usuário:** não há aba Catálogo. A área Projeto continua como entrada única para os arquivos; um dataset local oferece **Comparar com servidor**, usando o servidor ativo do cabeçalho, destino explícito na área de revisão e comparação individual igual/diferente. No refinamento posterior de UX aprovado pelo usuário, um clique em Comparar inicia somente leitura, sem confirmação extra; publicações continuam exigindo confirmação em modal. A listagem CUSTOM é apenas uma verificação interna do identificador selecionado, sem uma segunda lista de datasets. Importação de itens ainda não locais passa por **Importar dataset…** no explorador de Projeto, implementada no primeiro recorte de E4 abaixo; não há aba permanente de catálogo. Reutiliza SOAP `listCustom`, login/REST `loadDataset` e a normalização de comparação do CLI; não executa dataset. O destino segue `datasets/**/<id>.js`, recusando ambiguidades e buscas incompletas. Campos, paths e comandos arbitrários não são aceitos. A revisão dos arquivos de cadastro/senha é conferida antes e depois da rede; uma lista opaca por sessão expira em dez minutos. O código remoto não é retido como plano executável e a comparação não autoriza E4. Limites de rede/arquivos, recusas conservadoras e operação estão em [webapp-local.md](webapp-local.md). Formulários, processos, widgets, eventos e mecanismos ainda não foram implementados na interface: **este recorte não declara o aceite integral de E3**. Desenvolvimento e testes usam somente configurações temporárias, clientes falsos e Fluig sintético em loopback.
 
 ### E4 — Importação confirmada
 
 Implementar confirmação normal e de sobrescrita, aplicação confinada e atualização da árvore. Rejeitar plano expirado/repetido, alterações locais e destinos inseguros. Definir e testar comportamento de falha de disco: não declarar atomicidade multi-arquivo se não houver compensação demonstrada.
 
 Aceite: sucesso por tipo, conflito sem escrita silenciosa, arquivos só locais preservados; hostil remoto não escreve fora da raiz nem em áreas protegidas; sem efeitos remotos.
+
+**Primeiro recorte autorizado de E4 — datasets CUSTOM:** ação contextual em Projeto, usando o servidor Fluig do cabeçalho. Catálogo de importação separado do comparador; buscar/selecionar prepara conteúdo remoto congelado e destino único existente ou `datasets/<id>.js`. Não aceita código/destino/flags arbitrários do browser. Revisão mostra diff e distingue criar, sobrescrever e identidade exata, sem confundir igualdade normalizada com bytes iguais. Modal autoriza ID opaco de uso único, com TTL de cinco minutos e nova validação após confirmação.
+
+Aplicação revalida contexto/cadastro/env/raiz/destino/hash local, guarda backup privado local antes de sobrescrever e usa staging com fsync. Criação não sobrescreve arquivo surgido depois; atualização usa rename após última revalidação. No Linux usa descritor validado da pasta. Não há CAS/lock de editores externos, rollback automático ou transação durável contra crash; falhas podem deixar backup/staging/pasta vazia, sem prometer ausência total de resíduos. Recibo local permite recuperar resposta perdida/reload sem replay ou nova leitura do Fluig. Incerteza após escrita bloqueia importações no processo. A origem pode ser produção porque não há escrita/execução no Fluig.
+
+Interfaces em `src/web/dataset-import.ts` e capacidade específica em `project.ts`, sem adaptar o executor CLI `aplicarPull` como escrita genérica. Alternativa rejeitada: chamar pull após confirmar, pois isso releria conteúdo/destino em vez de aplicar os bytes revisados. A alternativa escolhida reutiliza o leitor/catálogo com limites existentes e mantém confirmação/aplicação confinada num módulo próprio. Testes HTTP/domínio e cenários Firefox/Brave usam apenas clientes/projetos sintéticos. Operação, limites e testes em [webapp-local.md](webapp-local.md). Não declara aceite integral de E4, suporte aos demais tipos ou autorização para operações reais/commit/push.
 
 ### E5 — Publicação manual
 
@@ -206,6 +213,21 @@ O usuário aprovou manter o webapp com **um projeto e um servidor opcional ativo
 
 O backend vincula as APIs de projeto à revisão opaca do contexto. Trocas durante consultas são recusadas, versões antigas não leem a nova raiz e seleções com resposta perdida não são repetidas automaticamente. Reabrir a mesma pasta cria nova identidade de projeto e limpa a tela, evitando conservar um iframe revogado. Configuração inválida não bloqueia a exploração local. Todas as abas do processo compartilham o contexto: não há editor/workspace independente por aba. Operação, compatibilidade inicial de chamadas sem revisão e testes estão em [webapp-local.md](webapp-local.md). Importação, demais tipos de publicação e demais tipos de E3 continuam separados.
 
+## Extensão RM e consolidação autorizada
+
+Os commits `efad912`, `6468609` e `1faf7ee` adicionaram cadastro RM separado, CLI de sentenças e área **Consultas RM**, além das seções Fluig/RM em Servidores. Isso não reintroduz Catálogo Fluig: a comparação/exportação de datasets continua contextual em Projeto. O RM pode criar/atualizar sentenças fora de produção, mas não executa SQL, importa arquivos pela web ou amplia a publicação Fluig.
+
+Após a inspeção, o usuário autorizou consolidar essa integração antes de ampliar capacidades:
+
+- Invalidar catálogo/detalhe/diff/preparação ao mudar RM ou contexto; trocar/reabrir projeto também desmarca RM. Respostas atrasadas de metadados/listagem/leitura/preparação não podem repor seleção antiga. Revisão de contexto nova revoga o plano RM no backend, preservando recibos.
+- Revalidar seleção, revisão e prazo **depois** do modal. Uma confirmação aberta não autoriza plano invalidado, expirado ou redirecionado.
+- Separar recibo da revisão; conservar destino original mesmo após mudar projeto/RM. Antes do POST, persistir apenas identidade da operação ligada à sessão da aba. Recuperar por status local após resposta perdida/reload, sem retry de escrita nem releitura remota automática.
+- Distinguir status pendente (`executing`, preparação sem confirmação e falha de status) de estados terminais. Resultado incerto bloqueia envios RM no processo; reload ou troca de projeto não liberam esse bloqueio. Não há journal durável, cancelamento pós-despacho ou garantia CAS.
+- Atualizar navegação para três áreas/dois tipos de servidor; testar cenário RM em Firefox e Brave instalados com clientes falsos. Preservar modais estilizados e a exceção nativa de `beforeunload`.
+- Sanitizar também falhas SOAP classificadas pelo CLI: código de erro conhecido não autoriza devolver texto bruto do servidor. Atualizar documentação distinguindo RM/Fluig e seus limites.
+
+Evidências locais em `.tmp/webapp-rm-consolidation/`; operação, APIs e testes em [webapp-local.md](webapp-local.md). Esse incremento não é aceite integral de E3/E5/E6 nem uma auditoria de acessibilidade/segurança ou validação contra servidor real.
+
 ## 8. Próxima ação
 
-Validar o primeiro recorte de exportação de datasets existentes (E5), priorizado pelo usuário antes da importação. Criação de datasets, importação E4, demais tipos de E3/E5 e revisão independente E6 continuam separados; não reintroduzir uma aba Catálogo independente. A autorização de implementação não autoriza testes/publicações reais, mudanças em configurações reais, commit ou push automático. O conjunto anterior de comparação/contexto foi commitado em `aeb858b`; a exportação ainda depende de autorização específica para commit.
+Validar e revisar o recorte implementado de importação contextual de datasets, preservando a consolidação RM anterior e as alterações herdadas. Depois, delimitar o próximo tipo de artefato com o usuário, sem declarar E3/E4/E5 completos. Criação de datasets no servidor Fluig, demais tipos de transferência e revisão independente E6 continuam pendentes; não reintroduzir uma aba Catálogo independente. A autorização de implementação não autoriza testes/publicações reais, mudanças em configurações reais, commit ou push automático. Consolidação RM e importação ainda não foram commitadas; devem permanecer incrementos distinguíveis.

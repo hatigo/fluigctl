@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync, mkdirSync, writeFileSync, fsyncSync, renameSync, linkSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const PROJECT_LIMITS = Object.freeze({ fileBytes: 512 * 1024, entries: 500, scannedEntries: 2000, depth: 32 });
@@ -169,6 +169,52 @@ export function openProject(input: string) {
       const path = matches[0]!, file = this.file(path, true);
       if (file.kind !== 'text') throw new ProjectError(409, 'O arquivo local não é texto UTF-8 dentro do limite de 512 KiB. Não foi comparado.');
       return { path, local: file.content, revision: file.revision };
+    },
+    /** Narrow local import capability. No caller-selected destination or arbitrary write. */
+    importDataset(id: string, expected: { path: string; revision: string | null }, source: string) {
+      if (typeof source !== 'string' || Buffer.byteLength(source) > PROJECT_LIMITS.fileBytes || Buffer.from(source).toString('utf8') !== source || /[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(source)) throw new ProjectError(422, 'Fonte de importação inválida.');
+      const validate = () => {
+        const current = this.datasetFile(id);
+        if (current.path !== expected.path || current.revision !== expected.revision) throw new ProjectError(409, 'Destino local mudou após a revisão. Prepare novamente.');
+      };
+      validate();
+      try { checked('datasets'); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        checked(''); mkdirSync(join(root, 'datasets'), { mode: 0o700 });
+      }
+      const parentPath = dirname(expected.path), directory = checked(parentPath);
+      const dir = openSync(directory, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
+      const identity = fstatSync(dir);
+      const pinned = process.platform === 'linux' ? `/proc/self/fd/${dir}` : directory;
+      const stage = join(pinned, `.fluigctl-import-${randomBytes(16).toString('hex')}`), destination = join(pinned, basename(expected.path));
+      let committed = false, staged = false;
+      const parent = () => {
+        const current = lstatSync(checked(parentPath));
+        if (!identity.isDirectory() || current.dev !== identity.dev || current.ino !== identity.ino || (process.platform === 'linux' && !inside(root, realpathSync(pinned)))) throw new ProjectError(409, 'A pasta de destino mudou.');
+      };
+      try {
+        parent();
+        const fd = openSync(stage, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+        staged = true;
+        try { writeFileSync(fd, source, 'utf8'); fsyncSync(fd); } finally { closeSync(fd); }
+        parent(); validate(); parent();
+        if (expected.revision === null) {
+          // link is an atomic create-if-absent, unlike rename which could clobber a new file.
+          linkSync(stage, destination); committed = true; unlinkSync(stage); staged = false;
+        } else { renameSync(stage, destination); committed = true; staged = false; }
+        fsyncSync(dir); parent();
+        const after = this.datasetFile(id);
+        if (after.path !== expected.path || after.local !== source) throw new ProjectError(409, 'Conferência local divergente.');
+        return { state: 'verified' as const };
+      } catch (error) {
+        if (committed) return { state: 'uncertain' as const };
+        if (error instanceof ProjectError) throw error;
+        throw new ProjectError(409, 'Não foi possível aplicar a importação. Confira permissões e conflitos locais; prepare novamente.');
+      } finally {
+        try { if (staged) unlinkSync(stage); } catch { /* A private hidden staging file may remain; never remove the destination. */ }
+        try { closeSync(dir); } catch { /* Commit outcome was already determined above. */ }
+      }
     },
     tree(path = ''): { entries: ProjectEntry[]; truncated: boolean } {
       const dir = checked(path);

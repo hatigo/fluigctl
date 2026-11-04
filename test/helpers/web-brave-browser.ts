@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
@@ -29,11 +29,14 @@ export async function braveBrowser(t: TestContext, directory: string, url: strin
   let sequence = 0, sessionId = '';
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const prompts: string[] = [];
+  let acceptingReload = false, pageLoaded: (() => void) | undefined;
   socket.addEventListener('message', ({ data }) => {
-    const message = JSON.parse(String(data)) as { id?: number; method?: string; params?: { message: string }; result?: unknown; error?: { message: string } };
+    const message = JSON.parse(String(data)) as { id?: number; method?: string; params?: { message: string; type?: string }; result?: unknown; error?: { message: string } };
     if (message.method === 'Page.javascriptDialogOpening' && message.params) {
       prompts.push(message.params.message);
+      if (acceptingReload && message.params.type === 'beforeunload') void command('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
     }
+    if (message.method === 'Page.loadEventFired') pageLoaded?.();
     if (message.id === undefined) return;
     const waiter = pending.get(message.id);
     if (!waiter) return;
@@ -69,7 +72,7 @@ export async function braveBrowser(t: TestContext, directory: string, url: strin
     await command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
   }
   async function key(value: string) {
-    const keys: Record<string, [string, number]> = { '\uE015': ['ArrowDown', 40], '\uE007': ['Enter', 13], '\uE004': ['Tab', 9], '\uE00C': ['Escape', 27] };
+    const keys: Record<string, [string, number]> = { '\uE010': ['End', 35], '\uE011': ['Home', 36], '\uE012': ['ArrowLeft', 37], '\uE013': ['ArrowUp', 38], '\uE014': ['ArrowRight', 39], '\uE015': ['ArrowDown', 40], '\uE007': ['Enter', 13], '\uE004': ['Tab', 9], '\uE00C': ['Escape', 27] };
     const entry = keys[value];
     if (!entry) throw new Error('Unsupported test key');
     const [key, windowsVirtualKeyCode] = entry;
@@ -83,9 +86,26 @@ export async function braveBrowser(t: TestContext, directory: string, url: strin
     await click(accept ? '#confirmation-accept' : '#confirmation-cancel');
     return { message };
   }
+  async function reload() {
+    acceptingReload = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loaded = new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Brave reload timed out')), 15000);
+      pageLoaded = resolve;
+    });
+    try { await Promise.all([command('Page.reload'), loaded]); }
+    finally { clearTimeout(timer); pageLoaded = undefined; acceptingReload = false; }
+  }
   const viewport = (width: number, height: number) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  async function screenshot(name: string) {
+    const directory = process.env['FLUIGCTL_WEB_SCREENSHOTS'];
+    if (!directory) return;
+    mkdirSync(directory, { recursive: true });
+    const result = await command<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(directory, name + '.png'), Buffer.from(result.data, 'base64'));
+  }
   await viewport(1440, 1000);
   await command('Page.navigate', { url });
   await waitFor('document.readyState === "complete" && document.querySelector("#project-tab")');
-  return { evaluate, waitFor, click, key, confirmAction, nativePrompts: () => [...prompts], viewport, close };
+  return { evaluate, waitFor, click, key, confirmAction, nativePrompts: () => [...prompts], reload, viewport, screenshot, close };
 }

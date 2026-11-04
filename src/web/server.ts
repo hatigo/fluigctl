@@ -6,6 +6,7 @@ import { PROJECT_LIMITS, ProjectError } from './project.js';
 import { renderProjectDiagram } from './diagram.js';
 import { serverSettings, type ServerOptions } from './servers.js';
 import { type CatalogOptions } from './catalog.js';
+import type { ImportOptions } from './dataset-import.js';
 import type { ExportOptions } from './dataset-export.js';
 import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
@@ -16,6 +17,8 @@ const ASSETS = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/rm.js': ['rm.js', 'text/javascript; charset=utf-8'],
+  '/import.js': ['import.js', 'text/javascript; charset=utf-8'],
+  '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
 } as const;
 
@@ -73,7 +76,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -102,6 +105,14 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         if (url.pathname.endsWith('/discard')) return reply(res, 200, context.discardExport(await jsonBody(req)));
         return reply(res, 200, await context.publication(req.headers['x-fluigctl-context'], url.pathname.endsWith('/prepare') ? 'prepare' : 'execute', () => jsonBody(req)));
+      }
+      if (req.method === 'POST' && ['/api/imports/dataset/list', '/api/imports/dataset/prepare', '/api/imports/dataset/execute', '/api/imports/dataset/discard'].includes(url.pathname)) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        if (url.pathname.endsWith('/discard')) return reply(res, 200, context.discardImport(await jsonBody(req)));
+        const action = url.pathname.endsWith('/list') ? 'list' : url.pathname.endsWith('/prepare') ? 'prepare' : 'execute';
+        return reply(res, 200, await context.importDataset(req.headers['x-fluigctl-context'], action, () => jsonBody(req)));
       }
       if (req.method === 'POST' && url.pathname === '/api/context') {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -165,6 +176,10 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         return res.end(asset.body);
       }
       if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida. Abra o endereço fornecido pelo terminal.' });
+      if (url.pathname === '/api/imports/dataset/status') {
+        if ([...url.searchParams.keys()].some((key) => key !== 'operation') || url.searchParams.getAll('operation').length !== 1) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, context.importStatus(url.searchParams.get('operation')!));
+      }
       if (url.pathname === '/api/exports/dataset/status') {
         if ([...url.searchParams.keys()].some((key) => key !== 'operation') || url.searchParams.getAll('operation').length !== 1) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, context.exportStatus(url.searchParams.get('operation')!));

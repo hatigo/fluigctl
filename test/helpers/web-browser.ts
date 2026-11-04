@@ -40,10 +40,12 @@ export async function webBrowser(t: TestContext, directory: string, url: string)
   await once(socket, 'open');
   let sequence = 0;
   const prompts: Prompt[] = [];
+  let acceptingReload = false;
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(String(data)) as Message;
     if (message.method === 'browsingContext.userPromptOpened' && message.params) {
       prompts.push(message.params);
+      if (acceptingReload && message.params.type === 'beforeunload') void command('browsingContext.handleUserPrompt', { context: message.params.context, accept: true }).catch(() => {});
     }
     if (message.id === undefined) return;
     const waiter = pending.get(message.id);
@@ -95,6 +97,11 @@ export async function webBrowser(t: TestContext, directory: string, url: string)
     await click(accept ? '#confirmation-accept' : '#confirmation-cancel');
     return { message };
   }
+  async function reload() {
+    acceptingReload = true;
+    try { await command('browsingContext.reload', { context, wait: 'complete' }); }
+    finally { acceptingReload = false; }
+  }
   const viewport = (width: number, height: number) => command('browsingContext.setViewport', { context, viewport: { width, height } });
   async function screenshot(name: string) {
     const destination = globalThis.process.env['FLUIGCTL_WEB_SCREENSHOTS'];
@@ -105,5 +112,5 @@ export async function webBrowser(t: TestContext, directory: string, url: string)
   }
   await viewport(1440, 1000);
   await command('browsingContext.navigate', { context, url, wait: 'complete' });
-  return { context, command, evaluate, waitFor, click, fill, key, confirmAction, nativePrompts: () => [...prompts], viewport, screenshot, close };
+  return { context, command, evaluate, waitFor, click, fill, key, confirmAction, nativePrompts: () => [...prompts], reload, viewport, screenshot, close };
 }

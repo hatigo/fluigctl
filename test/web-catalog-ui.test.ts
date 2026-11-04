@@ -40,6 +40,12 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
     await b.waitFor(`document.querySelector('#file-path').textContent === ${JSON.stringify(path)} && !document.querySelector('#reload-file').disabled`);
   };
   const openComparison = async () => {
+    // U3 central tasks hide the file header while comparison is already active.
+    // Re-entering comparison is explicit; metadata changes may deselect the server.
+    if (await b.evaluate<string>('document.querySelector("#work-task").dataset.task') === 'comparison') {
+      await b.click('#comparison-close');
+      await b.waitFor('document.querySelector("#work-task").dataset.task === "file"');
+    }
     await b.click('#compare-dataset');
     await b.waitFor('!document.querySelector("#dataset-comparison").hidden && document.querySelector("#catalog-server option[value=fixture]") && !document.querySelector("#catalog-server").disabled');
     await b.evaluate('(()=>{const field=document.querySelector("#catalog-server");if(field.value!=="fixture"){field.value="fixture";field.dispatchEvent(new Event("change",{bubbles:true}))}})()');
@@ -49,9 +55,9 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
   const compared = () => b.waitFor('!document.querySelector("#catalog-comparison").hidden && document.querySelector("#catalog-status").dataset.tone === "success" && !document.querySelector("#catalog-query").disabled');
   const failed = () => b.waitFor('document.querySelector("#catalog-status").dataset.tone === "error" && document.querySelector("#catalog-source").getAttribute("aria-busy") === "false"');
 
-  await t.test('only Project/Servers tabs; comparing is a lazy action on a local dataset', async () => {
+  await t.test('Project/RM/Servers areas; dataset comparison stays contextual in Project', async () => {
     await b.waitFor('document.querySelector("#files button")');
-    assert.equal(await b.evaluate('document.querySelectorAll("[role=tab]").length'), 2);
+    assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 3);
     assert.equal(await b.evaluate('Boolean(document.querySelector("#catalog-tab, #catalog-panel, #catalog-items"))'), false);
     await b.evaluate('document.querySelector("#project-tab").focus()'); await b.key('\uE010');
     assert.equal(await b.evaluate('document.activeElement.id'), 'servers-tab');
@@ -147,7 +153,10 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
     const message = await b.evaluate<string>('document.querySelector("#catalog-status").textContent');
     assert.match(message, /Falha ao consultar/); assert.ok(!message.includes(secret));
     listMode = 'normal';
-    assert.equal(await b.evaluate('[...document.querySelectorAll("#dataset-comparison button")].some(button=>/importar|publicar|executar/i.test(button.textContent))'), false);
+    // U3 adds explicit comparison-origin transfer actions only after a successful
+    // differing result. A failed query still exposes neither preparation action.
+    assert.equal(await b.evaluate('document.querySelector("#comparison-actions").hidden'), true);
+    assert.equal(await b.evaluate('document.querySelector("#review-export").hidden'), true);
   });
   await t.test('diff pages and next-change navigation keep DOM bounded; oversized line counts show complete fallback texts', async () => {
     const local = Array.from({ length: 450 }, (_, i) => `line${i}\n`).join('');
@@ -170,6 +179,12 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
     } finally { writeFileSync(join(root, 'datasets/dsEqual.js'), safeCode + '\r\n'); remoteCode = safeCode; }
   });
   await t.test('file and explorer loading indicators persist until their delayed reads complete', async () => {
+    // U3 requires an explicit back from the comparison task before file controls
+    // are visible again; this is navigation, not a change to loading semantics.
+    if (await b.evaluate<string>('document.querySelector("#work-task").dataset.task') !== 'file') {
+      await b.click('#comparison-close');
+      await b.waitFor('document.querySelector("#work-task").dataset.task === "file"');
+    }
     for (const [button, prefix] of [['reload-file', '/api/file?'], ['refresh', '/api/tree?']]) {
       await b.evaluate(`window.loadingFetch=window.fetch;window.loadingOnce=true;window.releaseLoading=null;window.fetch=async (...args)=>{if(window.loadingOnce&&String(args[0]).startsWith(${JSON.stringify(prefix)})){window.loadingOnce=false;await new Promise(resolve=>{window.releaseLoading=resolve})}return window.loadingFetch(...args)}`);
       await b.click('#' + button);

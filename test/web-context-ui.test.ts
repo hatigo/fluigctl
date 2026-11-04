@@ -25,7 +25,12 @@ test('global project/server context in Firefox: reuse, safe folder changes, draf
   const select = async (name: string) => { await b.evaluate(`(()=>{const field=document.querySelector('#catalog-server');field.value=${JSON.stringify(name)};field.dispatchEvent(new Event('change'))})()`); await b.waitFor(`!document.querySelector('#catalog-server').disabled && document.querySelector('#catalog-server').value === ${JSON.stringify(name)}`); };
   const expand = async (name: string) => { await b.evaluate(`[...document.querySelectorAll('#files button')].find(button=>button.textContent.includes(${JSON.stringify(name)})).click()`); };
   const file = async (name: string) => { await b.click(`[data-file="${name}"]`); await b.waitFor(`document.querySelector('#file-path').textContent === ${JSON.stringify(name)} && !document.querySelector('#reload-file').disabled`); };
-  const compare = async () => { await b.click('#compare-dataset'); await b.waitFor('!document.querySelector("#catalog-query").disabled && !document.querySelector("#catalog-comparison").hidden'); };
+  const compare = async () => {
+    await b.click('#compare-dataset');
+    await b.waitFor('!document.querySelector("#dataset-comparison").hidden && !document.querySelector("#catalog-query").disabled');
+    await b.click('#catalog-query');
+    await b.waitFor('!document.querySelector("#catalog-query").disabled && !document.querySelector("#catalog-comparison").hidden');
+  };
   const folderForm = async (path: string) => { await b.click('#context-open'); await b.fill('context-folder', path); };
   const currentProject = (path: string) => `document.querySelector('#context-project').value === ${JSON.stringify(path)} && !document.querySelector('#context-project').disabled && document.querySelector('#files button') && document.querySelector('#files').getAttribute('aria-busy') === 'false'`;
   await b.waitFor(currentProject(a));

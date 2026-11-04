@@ -3,13 +3,15 @@ import { isAbsolute } from 'node:path';
 import { openProject, ProjectError } from './project.js';
 import { diagramSessions } from './diagram-session.js';
 import { datasetCatalog, type CatalogOptions } from './catalog.js';
+import { datasetImports, type ImportOptions } from './dataset-import.js';
 import { datasetExports, type ExportOptions } from './dataset-export.js';
 import type { serverSettings } from './servers.js';
 import type { rmSentences } from './rm-sentences.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
-export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
   const exports = datasetExports(settings, options.exports);
+  const imports = datasetImports(settings, options.imports ?? options.catalog);
   function create(path: string) {
     const project = openProject(path);
     return { id: randomBytes(16).toString('hex'), project, editors: diagramSessions(project, origin, options.diagramStateDirectory), catalog: datasetCatalog(project, settings, options.catalog) };
@@ -20,7 +22,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
   let recent = [{ name: active.project.name, path: active.project.root }];
   const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
   function available() { if (closed) fail(503, 'A sessão está encerrando.'); if (switching) fail(409, 'Aguarde a troca de contexto.'); }
-  function renew() { revision = randomBytes(16).toString('hex'); changed = true; }
+  function renew() { revision = randomBytes(16).toString('hex'); changed = true; rm?.invalidate(); imports.invalidate(); }
   function check(value: unknown, optional = false) {
     available();
     if (!(optional && value === undefined && !changed) && value !== revision) fail(409, 'O contexto mudou. Atualize o contexto antes de continuar.');
@@ -62,6 +64,15 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (!rm) return fail(503, 'Consultas RM indisponíveis.');
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de preparar ou enviar.');
       return run(value, async ({ project }) => rm[action](project, await body()));
+    },
+    importStatus: imports.status,
+    discardImport: imports.discard,
+    importDataset(value: unknown, action: 'list' | 'prepare' | 'execute', body: () => Promise<unknown>) {
+      check(value);
+      if (operations) return fail(409, 'Aguarde a operação em andamento antes de importar.');
+      if (!server || !serverRevision) return fail(409, 'Selecione o servidor Fluig antes de importar.');
+      const selection = { context: revision, server, revision: serverRevision };
+      return run(value, async ({ project }) => imports[action](project, selection, await body()));
     },
     exportStatus: exports.status,
     discardExport: exports.discard,
@@ -105,6 +116,6 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       check(value);
       if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
     },
-    async close() { closed = true; exports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
+    async close() { closed = true; exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

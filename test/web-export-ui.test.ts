@@ -32,7 +32,12 @@ test('dataset export in Firefox: frozen preview, explicit update, production, st
   t.after(async () => { gate?.release(); await browser?.close(); await app.close(); rmSync(home, { recursive: true, force: true }); });
   browser = await webBrowser(t, home, app.url); const b = browser;
   const select = async (value: string) => { await b.evaluate(`(()=>{const field=document.querySelector('#catalog-server');field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('change'))})()`); await b.waitFor('!document.querySelector("#catalog-server").disabled'); };
-  const open = async () => { await b.click('#export-dataset'); await b.waitFor('!document.querySelector("#dataset-export").hidden && !document.querySelector("#export-prepare").disabled'); };
+  const open = async () => {
+    // U3 central tasks: reopening from an active export review must not reach for
+    // the file panel button, which is intentionally hidden in that task.
+    if (await b.evaluate<string>('document.querySelector("#work-task").dataset.task') !== 'export') await b.click('#export-dataset');
+    await b.waitFor('!document.querySelector("#dataset-export").hidden && !document.querySelector("#export-prepare").disabled');
+  };
   const prepare = async () => { await open(); await b.click('#export-prepare'); await b.waitFor('!document.querySelector("#export-execute").disabled && !document.querySelector("#export-execute").hidden'); };
   const done = () => b.waitFor('document.querySelector("#export-status").dataset.tone === "success" && document.querySelector("#dataset-export").getAttribute("aria-busy") === "false"');
   await b.waitFor('document.querySelector("#files button")');
@@ -79,7 +84,12 @@ test('dataset export in Firefox: frozen preview, explicit update, production, st
     await prepare();
   });
   await t.test('comparison flows into a freshly prepared outgoing diff, never reusing the read-only snapshot as permission', async () => {
+    // U3 keeps one central task: leave the export review before opening comparison.
+    await b.click('#export-close');
+    await b.waitFor('document.querySelector("#dataset-export").hidden && !document.querySelector("#code").hidden');
     await b.click('#compare-dataset');
+    await b.waitFor('!document.querySelector("#dataset-comparison").hidden && !document.querySelector("#catalog-query").disabled');
+    await b.click('#catalog-query');
     await b.waitFor('!document.querySelector("#catalog-comparison").hidden && !document.querySelector("#catalog-query").disabled');
     assert.equal(await b.evaluate('document.querySelector("#dataset-export").hidden && !document.querySelector("#dataset-review").hidden'), true);
     assert.equal(await b.evaluate('document.querySelector("#export-actions").hidden'), true);

@@ -1,5 +1,7 @@
 import { lineDiff } from '/diff.js';
 import { initRm } from '/rm.js';
+import { initDatasetImport } from '/import.js';
+import { initWorkbench } from '/workbench.js';
 
 (() => {
   'use strict';
@@ -13,14 +15,15 @@ import { initRm } from '/rm.js';
   } catch { /* Initial URL still works when session storage is disabled. */ }
   let workspace = null, contextBusy = false, fileBusy = false;
   let exportPlan = null, exportOperation = null, exportBusy = false, exportUnresolved = false, exportLocked = false, exportGeneration = 0, exportPhase = '';
-  let reviewExportTarget = null;
+  let reviewExportTarget = null, lastExportReceipt = null;
   let selected = '';
   let fileRequest = 0;
   let treeGeneration = 0;
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let rmArea = null;
+  let rmArea = null, importArea = null, workbench = null, currentArea = 'project';
+  let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
 
@@ -106,7 +109,7 @@ import { initRm } from '/rm.js';
   }
 
   addEventListener('beforeunload', (event) => {
-    if (editor?.pending || serverDirty || serverOperation === 'saving' || exportBusy || exportUnresolved || rmArea?.hasPending()) { event.preventDefault(); event.returnValue = ''; }
+    if (editor?.pending || serverDirty || serverOperation === 'saving' || exportBusy || exportUnresolved || rmArea?.hasPending() || importArea?.blocks()) { event.preventDefault(); event.returnValue = ''; }
   });
 
   function closeSession(session, keepalive = false) {
@@ -142,12 +145,47 @@ import { initRm } from '/rm.js';
     status.dataset.tone = error ? 'error' : 'info';
   }
 
+  /** One explicit central task at a time. Panel visibility never owns domain state. */
+  function setTask(task, options = {}) {
+    if (task === 'import' && options.returnTo) taskReturn = options.returnTo;
+    if (task === 'file') taskReturn = 'file';
+    activeTask = task;
+    workbench?.setTask(task);
+  }
+
+  function comparisonFresh() {
+    return !!comparisonResult && comparisonPath !== '' && selected === comparisonPath && comparisonContext === workspace?.revision;
+  }
+
+  function showComparisonTask() {
+    if (!comparisonPath) { setTask('file'); return false; }
+    $('dataset-comparison').hidden = false;
+    $('dataset-export').hidden = true;
+    $('compare-dataset').setAttribute('aria-expanded', 'true');
+    setTask('comparison');
+    reviewActivity();
+    return true;
+  }
+
+  function leaveImportTask() {
+    const comparison = taskReturn === 'comparison' && comparisonFresh();
+    taskReturn = 'file';
+    if (comparison) showComparisonTask();
+    else setTask('file');
+  }
+
+  function updateReceiptNavigation() {
+    const exportButton = $('export-receipt-open'), importButton = $('import-receipt-open');
+    if (exportButton) exportButton.hidden = !lastExportReceipt;
+    if (importButton) importButton.hidden = !importArea?.hasReceipt();
+  }
+
   async function api(path, options = {}) {
     let response, result;
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|catalog|exports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -189,14 +227,16 @@ import { initRm } from '/rm.js';
   }
 
   async function openFile(path) {
-    if (exportBusy || exportUnresolved) { notice('Aguarde ou consulte o resultado da exportação antes de trocar o arquivo.', true); return; }
+    if (exportBusy || exportUnresolved || importArea?.blocks()) { notice('Aguarde ou consulte o resultado da transferência antes de trocar o arquivo.', true); return; }
     const request = ++fileRequest;
     if (!(await canLeaveEditor(request)) || request !== fileRequest) return;
+    importArea?.fileChanged();
     selected = path;
     fileBusy = true;
     contextActivity();
     invalidateCatalog();
     comparisonPath = '';
+    setTask('file');
     $('compare-dataset').hidden = true;
     $('export-dataset').hidden = true;
     clearEditor();
@@ -366,6 +406,8 @@ import { initRm } from '/rm.js';
         else if (pending) sessionStorage.removeItem('fluigctl-export-operation');
       } catch { /* Recovery still works in the current page. */ }
       if (exportOperation && /^[a-f0-9]{32}$/.test(exportOperation)) { exportUnresolved = true; await recoverExport(); }
+      await rmArea.restore();
+      await importArea.restore();
     } catch (error) { notice(error.message, true); }
   }
   let serverCatalog = null, serverMode = 'create', serverBaseline = '', editingServer = null;
@@ -489,7 +531,7 @@ import { initRm } from '/rm.js';
     } finally { serverActivity(); }
   }
   async function submitServer(save) {
-    if (serverBusy || exportBusy || exportUnresolved || !serverCatalog || !$('server-form').reportValidity()) return;
+    if (serverBusy || exportBusy || exportUnresolved || importArea?.blocks() || !serverCatalog || !$('server-form').reportValidity()) return;
     const values = serverValues();
     const target = `${values.ssl ? 'https' : 'http'}://${values.host}:${values.port}`;
     const body = {
@@ -503,7 +545,7 @@ import { initRm } from '/rm.js';
       ? 'Será feito login e consulta de sessão/usuário antes de salvar o cadastro global. Nenhum artefato será publicado.'
       : 'Será feito login e consulta de sessão/usuário. O cadastro não será salvo e nenhum artefato será publicado.',
       details: [['Servidor', values.name], ['Destino', target], ['Login', values.username], ['Ambiente', values.prod ? 'PRODUÇÃO' : 'Não marcado como produção']], accept: save ? 'Validar e salvar' : 'Testar conexão' });
-    if (!allow || serverBusy || exportBusy || exportUnresolved || serverCatalog?.revision !== body.revision || serverMode !== body.mode || JSON.stringify(values) !== JSON.stringify(serverValues()) || (body.password || '') !== $('server-password').value) { delete body.password; return; }
+    if (!allow || serverBusy || exportBusy || exportUnresolved || importArea?.blocks() || serverCatalog?.revision !== body.revision || serverMode !== body.mode || JSON.stringify(values) !== JSON.stringify(serverValues()) || (body.password || '') !== $('server-password').value) { delete body.password; return; }
     const hadPassword = !!body.password;
     $('server-password').value = '';
     $('servers-recovery').hidden = true;
@@ -557,12 +599,81 @@ import { initRm } from '/rm.js';
   $('server-form').addEventListener('submit', (event) => { event.preventDefault(); void submitServer(true); });
   $('server-test').addEventListener('click', () => void submitServer(false));
 
-  let activeDiff = null, diffPage = 0, diffChange = -1;
+  let activeDiff = null, activeSideRows = null, diffPage = 0, diffChange = -1;
   const diffPageSize = 200;
+
+  // Derive aligned, read-only cells from the same bounded lineDiff response.
+  // No second diff algorithm and no unbounded LCS: one visual row pairs one
+  // deletion with one insertion; remaining cells are explicitly one-sided.
+  function comparisonSideRows(diff) {
+    const rows = [];
+    let deletes = [], inserts = [];
+    const cell = (row, line) => row ? { line: row[line] ?? null, text: row.text, ending: row.ending } : null;
+    const flush = () => {
+      const count = Math.max(deletes.length, inserts.length);
+      for (let index = 0; index < count; index++) {
+        const left = deletes[index] || null, right = inserts[index] || null;
+        rows.push({ kind: left && right ? 'changed' : left ? 'only-local' : 'only-remote', left, right });
+      }
+      deletes = []; inserts = [];
+    };
+    for (const row of diff.rows) {
+      if (row.kind === 'equal') {
+        flush();
+        rows.push({ kind: 'equal', left: cell(row, 'oldLine'), right: cell(row, 'newLine') });
+      } else if (row.kind === 'delete') deletes.push(cell(row, 'oldLine'));
+      else inserts.push(cell(row, 'newLine'));
+    }
+    flush();
+    return rows;
+  }
+
+  function appendSideCell(fragment, side, cell, kind) {
+    const line = document.createElement('div');
+    line.className = `diff-side-cell ${kind === 'equal' ? 'diff-equal' : kind === 'local' ? 'diff-delete' : kind === 'remote' ? 'diff-insert' : 'diff-empty'}`;
+    line.dataset.side = side;
+    line.dataset.label = side === 'local' ? 'LOCAL · WORKSPACE' : 'FLUIG · CONEXÃO';
+    if (!cell) {
+      line.setAttribute('aria-hidden', 'true');
+      fragment.appendChild(line);
+      return;
+    }
+    for (const [className, text] of [['diff-number', cell.line ?? ''], ['diff-sign', kind === 'equal' ? ' ' : side === 'local' ? '−' : '+'], ['diff-text', cell.text]]) {
+      const part = document.createElement('span');
+      part.className = className;
+      part.textContent = String(text);
+      line.appendChild(part);
+    }
+    if (cell.ending !== '\n') {
+      const ending = document.createElement('span');
+      ending.className = 'diff-ending';
+      ending.textContent = cell.ending === '\r\n' ? 'CRLF' : cell.ending === '\r' ? 'CR' : 'Sem quebra final';
+      line.appendChild(ending);
+    }
+    fragment.appendChild(line);
+  }
+
   function diffPageRender() {
     if (!activeDiff || activeDiff.limited) return;
-    const start = diffPage * diffPageSize, rows = activeDiff.rows.slice(start, start + diffPageSize);
-    const fragment = document.createDocumentFragment();
+    const start = diffPage * diffPageSize, fragment = document.createDocumentFragment();
+    if (activeSideRows) {
+      const rows = activeSideRows.slice(start, start + diffPageSize);
+      const local = document.createElement('div'), remote = document.createElement('div');
+      local.className = 'diff-side-header'; local.textContent = $('diff-left-title').textContent;
+      remote.className = 'diff-side-header'; remote.textContent = $('diff-right-title').textContent;
+      fragment.append(local, remote);
+      for (const row of rows) {
+        appendSideCell(fragment, 'local', row.left, row.kind === 'equal' ? 'equal' : row.left ? 'local' : 'empty');
+        appendSideCell(fragment, 'fluig', row.right, row.kind === 'equal' ? 'equal' : row.right ? 'remote' : 'empty');
+      }
+      $('diff-lines').replaceChildren(fragment);
+      $('diff-page').textContent = `Página ${diffPage + 1} de ${Math.max(1, Math.ceil(activeSideRows.length / diffPageSize))} · ${activeSideRows.length} linhas`;
+      $('diff-previous').disabled = diffPage === 0;
+      $('diff-next').disabled = start + diffPageSize >= activeSideRows.length;
+      $('diff-change').disabled = !activeDiff.added && !activeDiff.removed;
+      return;
+    }
+    const rows = activeDiff.rows.slice(start, start + diffPageSize);
     for (const [index, row] of rows.entries()) {
       const line = document.createElement('div');
       line.className = `diff-line diff-${row.kind}`;
@@ -588,14 +699,18 @@ import { initRm } from '/rm.js';
     $('diff-change').disabled = !activeDiff.added && !activeDiff.removed;
   }
   function showDiff(local, remote, exporting = false) {
-    const left = exporting ? 'Servidor atual' : 'Local', right = exporting ? 'Código local a enviar' : 'Remoto';
-    $('diff-title').textContent = `Diff · ${left} → ${right}`;
-    $('diff-legend').textContent = `− ${left} / + ${right} · somente leitura`;
+    const left = exporting ? 'Servidor atual' : 'Local · workspace', right = exporting ? 'Código local a enviar' : 'Fluig · conexão';
+    $('diff-title').textContent = exporting ? `Diff · ${left} → ${right}` : `Diff · ${left} ↔ ${right}`;
+    $('diff-legend').textContent = exporting
+      ? `− ${left} / + ${right} · somente leitura`
+      : '− Local / + Fluig · somente leitura';
     $('diff-left-title').textContent = `${left} · texto completo`;
     $('diff-right-title').textContent = `${right} · texto completo`;
     $('diff-left-text').setAttribute('aria-label', `Código ${left} completo`);
     $('diff-right-text').setAttribute('aria-label', `Código ${right} completo`);
     activeDiff = lineDiff(local, remote);
+    activeSideRows = exporting || activeDiff.limited ? null : comparisonSideRows(activeDiff);
+    $('diff-lines').classList.toggle('diff-side-by-side', !exporting);
     diffPage = 0;
     diffChange = -1;
     $('catalog-local').textContent = local;
@@ -618,49 +733,120 @@ import { initRm } from '/rm.js';
     const row = changes[diffChange];
     diffPage = Math.floor(row / diffPageSize);
     diffPageRender();
-    $('diff-lines').querySelector(`[data-row="${row}"]`).scrollIntoView({ block: 'nearest' });
+    const target = $('diff-lines').querySelector(`[data-row="${row}"]`) || $('diff-lines').querySelector('.diff-side-cell.diff-delete, .diff-side-cell.diff-insert');
+    target?.scrollIntoView({ block: 'nearest' });
   });
 
   let catalogServers = null, catalogBusy = false, catalogGeneration = 0, comparisonPath = '';
+  let comparisonState = 'idle', comparisonResult = null, comparisonContext = '';
   function datasetId(path) {
     return /^datasets\/(?:[^/]+\/)*([A-Za-z_][A-Za-z0-9_.-]{0,127})\.js$/.exec(path)?.[1] || '';
   }
   function catalogNotice(message, tone = 'info') {
     $('catalog-status').textContent = message;
     $('catalog-status').dataset.tone = tone;
-    $('catalog-status').classList.toggle('sr-only', tone === 'success');
+  }
+  function updateComparisonIdentity() {
+    const target = comparisonResult?.server || workspace?.servers.find((server) => server.name === workspace.server);
+    const localName = workspace?.project.name || $('project-name').textContent || 'Projeto local';
+    const id = datasetId(comparisonPath);
+    $('comparison-local-name').textContent = localName;
+    $('comparison-local-path').textContent = comparisonPath || 'Nenhum dataset selecionado';
+    $('comparison-remote-name').textContent = target?.name || 'Sem conexão · trabalho local';
+    $('comparison-remote-address').textContent = target?.url || '';
+    $('comparison-remote-artifact').textContent = id ? `Dataset CUSTOM ${id}` : 'Dataset CUSTOM não selecionado';
   }
   function clearComparison() {
     $('catalog-comparison').hidden = true;
     $('code-diff').hidden = true;
     activeDiff = null;
+    activeSideRows = null;
     $('diff-lines').replaceChildren();
+    $('diff-lines').classList.remove('diff-side-by-side');
     $('catalog-local').textContent = '';
     $('catalog-remote').textContent = '';
+    $('comparison-actions').hidden = true;
+    $('review-export').hidden = true;
+    $('catalog-normalization').hidden = true;
     if (comparisonPath && selected === comparisonPath) $('code').hidden = false;
+  }
+  /**
+   * State is explicit, never inferred from CSS. entering the task only resets
+   * the read-only result; it never queries the Fluig.
+   */
+  function setComparisonState(state, title, message, tone = 'info') {
+    comparisonState = state;
+    if (state !== 'result' && state !== 'equal') {
+      comparisonResult = null;
+      comparisonContext = '';
+    }
+    $('comparison-state').dataset.state = state;
+    $('comparison-state-title').textContent = title;
+    $('comparison-state-message').textContent = message;
+    $('comparison-actions').hidden = true;
+    $('review-export').hidden = true;
+    updateComparisonIdentity();
+    catalogNotice(message, tone);
+    reviewActivity();
+  }
+  function renderComparisonResult(result) {
+    comparisonState = result.exact ? 'equal' : 'result';
+    comparisonResult = result;
+    comparisonContext = workspace?.revision || '';
+    $('comparison-state').dataset.state = comparisonState;
+    $('comparison-state-title').textContent = result.exact ? 'Nada a transferir' : 'Diferenças encontradas';
+    $('comparison-state-message').textContent = result.exact
+      ? 'O conteúdo local e o código no Fluig são idênticos byte a byte, incluindo BOM e fins de linha.'
+      : result.status === 'equal'
+        ? 'Textos diferentes, equivalentes pela normalização do CLI. Revise os bytes antes de transferir.'
+        : 'Há diferenças. Somente leitura: esta comparação não autoriza transferência.';
+    $('comparison-actions').hidden = result.exact;
+    $('comparison-import').hidden = result.exact;
+    $('review-export').hidden = result.exact;
+    $('catalog-name').textContent = result.id;
+    $('catalog-result').textContent = result.exact ? 'Código idêntico' : 'Há diferenças no código';
+    $('catalog-result').dataset.tone = result.exact ? 'info' : 'warning';
+    $('catalog-target').textContent = `${result.server.name} · ${result.server.url} · ${result.server.username}${result.server.prod ? ' · PRODUÇÃO' : ''}`;
+    $('catalog-path').textContent = `Arquivo do projeto: ${result.path}`;
+    $('catalog-description').textContent = result.description;
+    showDiff(result.local, result.remote);
+    $('catalog-normalization').hidden = result.status !== 'equal' || result.exact;
+    $('code').hidden = true;
+    $('catalog-comparison').hidden = false;
+    updateComparisonIdentity();
+    catalogNotice(`Comparação de ${result.id} concluída. Nenhum arquivo foi gravado.`, 'success');
+    reviewActivity();
   }
   function invalidateCatalog(serversChanged = false) {
     invalidateExport();
     ++catalogGeneration;
+    comparisonState = 'idle'; comparisonResult = null; comparisonContext = '';
     clearComparison();
     $('dataset-comparison').hidden = true;
     $('compare-dataset').setAttribute('aria-expanded', 'false');
     if (serversChanged) catalogServers = null;
+    updateComparisonIdentity();
+    updateReceiptNavigation();
+    // A discarded export review must not leave an empty central task. A retained
+    // receipt stays reachable through its explicit header navigation.
+    if (activeTask === 'export' && !exportBusy && !exportUnresolved) setTask('file');
     catalogActivity(catalogBusy);
   }
   function catalogActivity(busy, operation = 'comparing') {
     catalogBusy = busy;
     $('compare-dataset').disabled = busy || contextBusy || !comparisonPath;
-    $('catalog-query').disabled = busy || contextBusy || !workspace?.server || !catalogServers || !comparisonPath;
+    $('catalog-query').disabled = busy || contextBusy || !workspace?.server || !comparisonPath || (!catalogServers && comparisonState !== 'error');
+    $('comparison-import').disabled = busy || contextBusy || exportBusy || exportUnresolved || exportLocked || !comparisonFresh();
+    $('review-export').disabled = busy || contextBusy || exportBusy || exportUnresolved || serverBusy || exportLocked || !comparisonFresh();
     contextActivity();
-    $('catalog-query').textContent = busy && operation === 'comparing' ? 'Comparando…' : contextBusy ? 'Carregando contexto…' : 'Comparar';
+    $('catalog-query').textContent = busy && operation === 'comparing' ? 'Comparando…' : contextBusy ? 'Carregando contexto…' : 'Consultar versão no Fluig';
     busyIndicator($('catalog-query'), busy && operation === 'comparing');
     busyIndicator($('compare-dataset'), busy || contextBusy);
     $('catalog-source').setAttribute('aria-busy', String(busy || contextBusy));
     exportActivity();
   }
   function contextActivity() {
-    const busy = contextBusy || fileBusy || catalogBusy || serverBusy || exportBusy || exportUnresolved;
+    const busy = contextBusy || fileBusy || catalogBusy || serverBusy || exportBusy || exportUnresolved || rmArea?.blocksContext() || importArea?.blocks();
     $('workspace-context').setAttribute('aria-busy', String(contextBusy));
     $('context-project').disabled = busy || !workspace;
     $('context-open').disabled = busy || !workspace;
@@ -668,31 +854,46 @@ import { initRm } from '/rm.js';
     $('catalog-server').disabled = busy || !workspace?.servers.length;
     busyIndicator($('context-open'), contextBusy);
     $('context-folder-form').setAttribute('aria-busy', String(contextBusy));
+    rmArea?.contextActivity();
+    importArea?.update();
+    $('server-fields').disabled = serverBusy || exportBusy || exportUnresolved || !!importArea?.blocks();
+    if (importArea?.blocks()) $('rms-fields').disabled = true;
+    updateReceiptNavigation();
+    workbench?.update();
   }
   function adoptWorkspace(next) {
     const previous = workspace, projectChanged = previous && previous.project.id !== next.project.id;
+    const comparisonOpen = activeTask === 'comparison' && !$('dataset-comparison').hidden;
+    const exportOpen = activeTask === 'export';
+    const restoreExportReceipt = exportOpen && !!lastExportReceipt && (exportUnresolved || exportLocked);
     workspace = next;
-    if (previous && previous.revision !== next.revision) {
-      const open = !$('dataset-comparison').hidden;
-      invalidateCatalog();
-      if (open && !projectChanged) {
-        $('dataset-comparison').hidden = false;
-        $('compare-dataset').setAttribute('aria-expanded', 'true');
-        catalogNotice('Contexto alterado. Confira o servidor ativo e inicie uma nova comparação.');
-      }
-    }
     catalogServers = { servers: next.servers, revision: next.serversRevision };
+    rmArea?.contextChanged(previous, next);
+    if (previous && previous.revision !== next.revision) {
+      importArea?.contextChanged();
+      invalidateCatalog();
+      if (comparisonOpen && !projectChanged && comparisonPath) {
+        $('dataset-comparison').hidden = false;
+        $('dataset-export').hidden = true;
+        $('compare-dataset').setAttribute('aria-expanded', 'true');
+        setTask('comparison');
+        setComparisonState('idle',
+          workspace.server ? 'Consulta remota ainda não iniciada' : 'Escolha uma Conexão Fluig para comparar',
+          workspace.server ? 'A conexão ou o contexto mudou. Confira o destino e use “Consultar versão no Fluig”. Selecionar uma conexão não inicia a consulta.' : 'Selecione uma Conexão Fluig no cabeçalho. O trabalho local continua disponível.',
+          'info');
+      } else if (exportOpen && !restoreExportReceipt && !projectChanged) setTask('file');
+    }
     $('context-project').replaceChildren(...next.projects.map((project) => new Option(`${project.name} · ${project.path}`, project.path)));
     $('context-project').value = next.project.path;
     $('context-project').title = next.project.path;
-    $('catalog-server').replaceChildren(new Option('Sem servidor · trabalho local', ''));
+    $('catalog-server').replaceChildren(new Option('Sem conexão · trabalho local', ''));
     for (const server of next.servers) $('catalog-server').appendChild(new Option(`${server.name} · ${server.url}${server.prod ? ' · PRODUÇÃO' : ''}`, server.name));
     $('catalog-server').value = next.server || '';
     const target = next.servers.find((server) => server.name === next.server);
     $('context-environment').textContent = target ? target.prod ? 'PRODUÇÃO' : 'Não marcado como produção' : 'Local';
     $('context-environment').dataset.tone = target?.prod ? 'warning' : 'info';
-    $('context-status').textContent = next.serversError || (target ? 'Consultas usam o servidor ativo. Publicações exigem revisão e confirmação.' : 'Arquivos locais disponíveis. Selecione um servidor para consultas remotas.');
-    $('comparison-context').textContent = target ? `Servidor ativo: ${target.name} · ${target.url}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione um servidor ativo no cabeçalho para comparar.';
+    $('context-status').textContent = next.serversError || (target ? 'Consultas usam a Conexão Fluig. Publicações exigem revisão e confirmação.' : 'Arquivos locais disponíveis. Selecione uma Conexão Fluig para consultas remotas.');
+    $('comparison-context').textContent = target ? `Conexão Fluig: ${target.name} · ${target.url}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione uma Conexão Fluig no cabeçalho para comparar.';
     $('project-name').textContent = next.project.name;
     document.title = `${next.project.name} — fluigctl`;
     if (projectChanged) {
@@ -703,7 +904,12 @@ import { initRm } from '/rm.js';
       $('file-path').hidden = true; $('compare-dataset').hidden = true; $('export-dataset').hidden = true; $('reload-file').disabled = true;
       $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
       showFileState('empty', 'Explore seu projeto', 'Projeto ativo alterado. O servidor anterior foi desmarcado por segurança.');
+      setTask('file');
     }
+    updateComparisonIdentity();
+    if (restoreExportReceipt && !projectChanged) showExportReceipt();
+    updateReceiptNavigation();
+    workbench?.update();
     return projectChanged;
   }
   async function loadWorkspace() {
@@ -718,7 +924,7 @@ import { initRm } from '/rm.js';
     finally { contextBusy = false; contextActivity(); catalogActivity(catalogBusy); }
   }
   async function selectContext(kind, value) {
-    if (!workspace || contextBusy || catalogBusy || serverBusy || fileBusy || exportBusy || exportUnresolved) return;
+    if (!workspace || contextBusy || catalogBusy || serverBusy || fileBusy || exportBusy || exportUnresolved || rmArea?.blocksContext() || importArea?.blocks()) return;
     const previous = workspace;
     if (kind === 'server' && value === previous.server) return;
     const previousStatus = $('context-status').textContent;
@@ -751,61 +957,73 @@ import { initRm } from '/rm.js';
   $('context-open').addEventListener('click', () => { $('context-folder-form').hidden = false; $('context-folder').focus(); });
   $('context-folder-cancel').addEventListener('click', () => { $('context-folder-form').hidden = true; $('context-open').focus(); });
   $('context-folder-form').addEventListener('submit', (event) => { event.preventDefault(); if ($('context-folder-form').reportValidity()) void selectContext('project', $('context-folder').value); });
-  async function loadCatalogServers() {
-    const path = comparisonPath;
-    if (!(await loadWorkspace()) || comparisonPath !== path || !path) return;
+  async function openComparisonTask() {
+    const path = comparisonPath, generation = catalogGeneration;
+    if (!path) return;
     $('dataset-comparison').hidden = false;
+    $('dataset-export').hidden = true;
     $('compare-dataset').setAttribute('aria-expanded', 'true');
-    catalogNotice(workspace.server ? 'Comparação somente leitura com o servidor ativo.' : 'Selecione um servidor ativo no cabeçalho para comparar.');
+    setTask('comparison');
+    setComparisonState('idle',
+      workspace?.server ? 'Consulta remota ainda não iniciada' : 'Escolha uma Conexão Fluig para comparar',
+      workspace?.server ? 'Abrir esta tarefa ou selecionar uma conexão não consulta o Fluig. Use “Consultar versão no Fluig”.' : 'Selecione uma Conexão Fluig no cabeçalho. O trabalho local continua disponível.',
+      'info');
     exportActivity();
-    if (!workspace.server) $('catalog-server').focus();
-    else await queryCatalog();
+    $('dataset-review').scrollIntoView({ block: 'nearest' });
+    const loaded = await loadWorkspace();
+    // A query started by the user while metadata was still loading owns the
+    // result. Never reset it from this late entry continuation.
+    if (!loaded || generation !== catalogGeneration || comparisonPath !== path || activeTask !== 'comparison' || comparisonState !== 'idle') return;
+    setComparisonState('idle',
+      workspace?.server ? 'Consulta remota ainda não iniciada' : 'Escolha uma Conexão Fluig para comparar',
+      workspace?.server ? 'A consulta só começa em “Consultar versão no Fluig”. Ela é somente leitura e não autoriza escrita.' : 'Selecione uma Conexão Fluig no cabeçalho. O trabalho local continua disponível.',
+      'info');
+    exportActivity();
+    if (!workspace?.server) $('catalog-server').focus();
   }
   async function queryCatalog(event) {
     event?.preventDefault();
-    if (catalogBusy || contextBusy || exportBusy || exportUnresolved || !workspace?.server || !catalogServers || !comparisonPath || !$('catalog-source').reportValidity()) return;
-    const path = comparisonPath, id = datasetId(path);
+    if (catalogBusy || contextBusy || exportBusy || exportUnresolved || exportLocked || importArea?.blocks() || !workspace?.server || !comparisonPath || !$('catalog-source').reportValidity()) return;
+    if (!catalogServers) {
+      // After a stale-configuration refusal, the explicit query action may reload
+      // metadata only. It never starts a remote read from a selection change.
+      const path = comparisonPath;
+      if (!(await loadWorkspace()) || comparisonPath !== path || !catalogServers || !workspace?.server) return;
+    }
+    const path = comparisonPath, id = datasetId(path), context = workspace.revision;
     const target = catalogServers.servers.find((server) => server.name === workspace.server);
     if (!target || !id) return;
     const generation = ++catalogGeneration;
     clearComparison();
+    setComparisonState('loading', 'Consultando versão no Fluig…', `Lendo ${id} somente para comparação. Nenhum arquivo será gravado.`, 'busy');
     catalogActivity(true);
-    catalogNotice(`Consultando ${id} no Fluig e comparando com o arquivo selecionado…`, 'busy');
     try {
       const listing = await api('/api/catalog/datasets/list', { method: 'POST', body: { server: target.name, revision: catalogServers.revision }, timeout: 25000 });
-      if (generation !== catalogGeneration) return;
+      if (generation !== catalogGeneration || context !== workspace?.revision || selected !== path || comparisonPath !== path) return;
       if (!listing.items.some((item) => item.id === id && item.importable)) throw new Error(`O dataset ${id} não está disponível como CUSTOM neste servidor. Nenhum arquivo foi gravado.`);
       catalogNotice(`Carregando o código remoto de ${id}…`, 'busy');
       const result = await api('/api/catalog/datasets/prepare', { method: 'POST', body: { catalog: listing.catalog, id }, timeout: 25000 });
-      if (generation !== catalogGeneration || selected !== path || comparisonPath !== path) return;
+      if (generation !== catalogGeneration || context !== workspace?.revision || selected !== path || comparisonPath !== path) return;
       if (result.path !== path || result.local === null) throw new Error('O arquivo local mudou de destino ou foi removido durante a consulta. Reabra o arquivo no projeto antes de comparar.');
-      $('catalog-name').textContent = result.id;
-      $('catalog-result').textContent = result.exact ? 'Código idêntico' : 'Há diferenças no código';
-      $('catalog-result').dataset.tone = result.exact ? 'info' : 'warning';
-      $('catalog-target').textContent = `${result.server.name} · ${result.server.url} · ${result.server.username}${result.server.prod ? ' · PRODUÇÃO' : ''}`;
-      $('catalog-path').textContent = `Arquivo do projeto: ${result.path}`;
-      $('catalog-description').textContent = result.description;
-      showDiff(result.local, result.remote);
-      $('catalog-normalization').hidden = result.status !== 'equal' || result.exact;
-      $('code').hidden = true;
-      $('catalog-comparison').hidden = false;
-      catalogNotice(`Comparação de ${id} concluída. Nenhum arquivo foi gravado.`, 'success');
+      renderComparisonResult(result);
     } catch (error) {
       if (generation !== catalogGeneration) return;
       if (error.status === 409) catalogServers = null;
-      catalogNotice(error.message + (error.status === 409 ? ' Use Comparar com servidor para recarregar o cadastro, selecione o servidor e inicie uma nova comparação.' : ''), 'error');
+      setComparisonState('error', 'Não foi possível ler a versão remota', error.message + (error.status === 409 ? ' Use Comparar com servidor para recarregar o cadastro, selecione o servidor e inicie uma nova comparação.' : ''), 'error');
     } finally { catalogActivity(false); }
   }
   $('compare-dataset').addEventListener('click', () => {
-    if (catalogBusy || exportBusy || exportUnresolved || !comparisonPath) return;
+    if (catalogBusy || exportBusy || exportUnresolved || exportLocked || !comparisonPath) return;
     invalidateExport();
-    $('dataset-comparison').hidden = false;
-    $('compare-dataset').setAttribute('aria-expanded', 'true');
-    exportActivity();
-    $('dataset-review').scrollIntoView({ block: 'nearest' });
-    void loadCatalogServers();
+    void openComparisonTask();
   });
-  $('comparison-close').addEventListener('click', () => { invalidateCatalog(); (catalogBusy ? $('reload-file') : $('compare-dataset')).focus(); });
+  $('comparison-close').addEventListener('click', () => {
+    invalidateCatalog();
+    setTask('file');
+    $('comparison-actions').hidden = true;
+    $('review-export').hidden = true;
+    (catalogBusy ? $('reload-file') : $('compare-dataset')).focus();
+  });
   $('catalog-source').addEventListener('submit', (event) => void queryCatalog(event));
 
   function rememberExport(operation) {
@@ -814,25 +1032,32 @@ import { initRm } from '/rm.js';
   function exportNotice(message, tone = 'info') { $('export-status').textContent = message; $('export-status').dataset.tone = tone; }
   function reviewActivity() {
     const exporting = !$('dataset-export').hidden, comparing = !$('dataset-comparison').hidden;
-    $('dataset-review').hidden = !exporting && !comparing;
+    const differing = comparing && comparisonState === 'result' && !!comparisonResult && !comparisonResult.exact;
     $('dataset-review').setAttribute('aria-busy', String(exporting ? exportBusy : catalogBusy || contextBusy));
     $('catalog-source').hidden = !comparing || exporting;
     $('export-actions').hidden = !exporting;
     $('export-steps').hidden = !exporting;
-    $('review-title').textContent = exporting ? 'Exportar para servidor' : 'Comparar com servidor';
+    $('review-title').textContent = exporting ? 'Exportar para servidor' : comparisonPath.split('/').at(-1) || 'Comparar com servidor';
     $('review-kind').textContent = exporting ? 'Atualização existente' : 'Somente leitura';
     const target = (exporting ? reviewExportTarget?.server : null) || workspace?.servers.find((item) => item.name === workspace.server);
     const path = exporting ? reviewExportTarget?.path || comparisonPath : comparisonPath;
-    $('review-destination').textContent = target ? `${datasetId(path)} → ${target.name} · ${target.url}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione um servidor ativo no cabeçalho.';
+    // The comparison identity strip already names local and remote destinations;
+    // the repeated full-path sentence stays in the DOM for export review only.
+    $('review-destination').hidden = !exporting;
+    $('review-destination').textContent = exporting
+      ? target ? `Origem: ${reviewExportTarget?.project || workspace?.project.path || 'Workspace'} / ${path} → Destino: Fluig / ${target.name} / ${target.url} / ${datasetId(path)}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione uma Conexão Fluig no cabeçalho.'
+      : `Local: ${workspace?.project.path || 'Workspace'} / ${path || 'dataset não selecionado'} ↔ Fluig: ${target ? `${target.name} / ${target.url} / ${datasetId(path)}${target.prod ? ' · PRODUÇÃO' : ''}` : 'sem conexão'}`;
     const publishing = (exportBusy && exportPhase === 'execute') || $('dataset-export').dataset.state === 'verified' || exportUnresolved || exportLocked;
     const step = publishing ? 'publish' : exportPlan ? 'review' : 'prepare';
     for (const item of $('export-steps').children) {
       if (item.dataset.step === step) item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current');
     }
     $('export-help').hidden = !!exportPlan || exportUnresolved || exportLocked || $('dataset-export').dataset.state === 'verified';
-    $('comparison-help').hidden = !$('catalog-comparison').hidden;
-    $('review-export').hidden = !comparing || $('catalog-comparison').hidden;
-    $('review-export').disabled = catalogBusy || contextBusy || exportBusy || exportUnresolved || serverBusy || exportLocked;
+    $('comparison-actions').hidden = !differing;
+    $('comparison-import').hidden = !differing;
+    $('review-export').hidden = !differing;
+    $('comparison-import').disabled = !differing || catalogBusy || contextBusy || exportBusy || exportUnresolved || serverBusy || exportLocked || !comparisonFresh();
+    $('review-export').disabled = !differing || catalogBusy || contextBusy || exportBusy || exportUnresolved || serverBusy || exportLocked || !comparisonFresh();
     $('export-prepare').hidden = (!!exportPlan && !exportPlan.equal) || (exportBusy && exportPhase === 'execute') || exportUnresolved || exportLocked;
     $('export-prepare').textContent = exportPlan?.equal ? 'Atualizar revisão' : $('dataset-export').dataset.state === 'verified' ? 'Preparar nova exportação' : 'Preparar exportação';
     $('export-execute').hidden = (!exportPlan || exportPlan.equal) && !(exportBusy && exportPhase === 'execute');
@@ -841,14 +1066,14 @@ import { initRm } from '/rm.js';
   }
   function exportActivity() {
     reviewActivity();
-    const active = exportBusy || exportUnresolved, busy = active || contextBusy || fileBusy || catalogBusy || serverBusy;
+    const active = exportBusy || exportUnresolved || importArea?.blocks(), busy = active || contextBusy || fileBusy || catalogBusy || serverBusy;
     $('export-dataset').disabled = busy || !comparisonPath;
     $('export-dataset').setAttribute('aria-expanded', String(!$('dataset-export').hidden));
-    $('export-prepare').disabled = exportBusy || contextBusy || fileBusy || catalogBusy || serverBusy || exportLocked || !workspace?.server || !comparisonPath;
+    $('export-prepare').disabled = active || contextBusy || fileBusy || catalogBusy || serverBusy || exportLocked || !workspace?.server || !comparisonPath;
     $('export-execute').disabled = busy || exportLocked || !exportPlan || exportPlan.equal;
     $('export-close').disabled = active;
     $('compare-dataset').disabled = busy || !comparisonPath;
-    $('catalog-query').disabled = busy || !workspace?.server || !catalogServers || !comparisonPath;
+    $('catalog-query').disabled = busy || !workspace?.server || !comparisonPath || (!catalogServers && comparisonState !== 'error');
     $('reload-file').disabled = active || fileBusy || !selected;
     $('server-fields').disabled = serverBusy || active;
     $('server-new').disabled = serverBusy || active || !serverCatalog;
@@ -875,7 +1100,9 @@ import { initRm } from '/rm.js';
     $('export-target').textContent = `Destino confirmado: ${result.project} · ${result.path} → ${result.server.name} · ${result.server.url} · ${result.server.username}`;
   }
   function exportReceipt(result) {
+    lastExportReceipt = result;
     $('dataset-export').hidden = false;
+    $('dataset-comparison').hidden = true;
     if (result.server) exportTarget(result);
     exportBusy = result.state === 'executing';
     exportPhase = exportBusy ? 'execute' : '';
@@ -883,12 +1110,19 @@ import { initRm } from '/rm.js';
     exportLocked = result.state === 'uncertain';
     exportOperation = exportUnresolved ? result.operation : null;
     rememberExport(exportUnresolved || exportLocked ? result.operation : null);
-    $('dataset-comparison').hidden = true;
     $('dataset-export').dataset.state = result.state;
     $('export-backup').textContent = result.backup ? `Cópia anterior: ${result.backup}` : '';
     $('export-backup').hidden = !result.backup;
     exportNotice(result.message, result.state === 'verified' ? 'success' : result.state === 'executing' || result.state === 'prepared' ? 'busy' : 'error');
+    setTask('export');
+    updateReceiptNavigation();
     exportActivity();
+  }
+  function showExportReceipt() {
+    if (!lastExportReceipt) return false;
+    exportReceipt(lastExportReceipt);
+    $('dataset-review').scrollIntoView({ block: 'nearest' });
+    return true;
   }
   async function recoverExport() {
     if (!exportOperation) return;
@@ -903,14 +1137,25 @@ import { initRm } from '/rm.js';
       exportActivity();
     } finally { $('export-recover').disabled = false; busyIndicator($('export-recover'), false); }
   }
-  async function prepareExport() {
-    if (exportBusy || contextBusy || catalogBusy || serverBusy || exportLocked || !comparisonPath || !workspace?.server) return;
-    const path = comparisonPath, context = workspace.revision;
+  async function prepareExport(options = {}) {
+    if (exportBusy || contextBusy || catalogBusy || serverBusy || importArea?.blocks() || exportLocked || exportUnresolved || !comparisonPath || !workspace?.server) return;
+    const fromComparison = options.fromComparison === true;
+    if (fromComparison && (!comparisonResult || comparisonResult.exact || !comparisonFresh() || comparisonResult.path !== comparisonPath || selected !== comparisonPath)) {
+      setComparisonState('error', 'Comparação desatualizada', 'Consulte novamente a versão no Fluig antes de iniciar a publicação. Nenhuma preparação foi criada.', 'error');
+      return;
+    }
+    const path = fromComparison ? comparisonResult.path : comparisonPath, context = workspace.revision;
     const target = workspace.servers.find((item) => item.name === workspace.server);
     if (!target || exportUnresolved) return;
     invalidateExport();
     const generation = ++exportGeneration;
-    clearComparison(); $('dataset-comparison').hidden = true; $('dataset-export').hidden = false;
+    if (fromComparison) {
+      ++catalogGeneration;
+      comparisonState = 'idle'; comparisonResult = null; comparisonContext = '';
+      clearComparison();
+    }
+    $('dataset-comparison').hidden = true; $('dataset-export').hidden = false;
+    setTask('export');
     $('export-command').hidden = true; $('export-expiry').textContent = ''; $('export-description').textContent = '';
     exportTarget({ project: workspace.project.path, path, server: target });
     exportBusy = true; exportPhase = 'prepare'; exportActivity(); exportNotice('Consultando o dataset existente e preparando o código exato a enviar…', 'busy');
@@ -941,11 +1186,11 @@ import { initRm } from '/rm.js';
   }
   async function executeExport() {
     const plan = exportPlan;
-    if (!plan || exportBusy || exportUnresolved || exportLocked || contextBusy || serverBusy || catalogBusy || comparisonPath !== plan.path || workspace.revision !== plan.context) return;
+    if (!plan || exportBusy || exportUnresolved || importArea?.blocks() || exportLocked || contextBusy || serverBusy || catalogBusy || comparisonPath !== plan.path || workspace.revision !== plan.context) return;
     if (Date.now() >= plan.expiresAt) { expireExport(); return; }
     if (!(await askConfirmation({ title: 'Publicar dataset existente?', message: 'O código atual do servidor será substituído pelo código local revisado. A descrição será preservada e uma cópia privada do código anterior será guardada. O dataset não será executado.',
       details: [['Projeto', plan.project], ['Arquivo', plan.path], ['Dataset', plan.id], ['Servidor', plan.server.name], ['Destino', plan.server.url], ['Login', plan.server.username]], accept: 'Publicar dataset', danger: true }))) return;
-    if (exportPlan !== plan || exportBusy || exportUnresolved || exportLocked || contextBusy || serverBusy || catalogBusy || comparisonPath !== plan.path || workspace.revision !== plan.context) return;
+    if (exportPlan !== plan || exportBusy || exportUnresolved || importArea?.blocks() || exportLocked || contextBusy || serverBusy || catalogBusy || comparisonPath !== plan.path || workspace.revision !== plan.context) return;
     if (Date.now() >= plan.expiresAt) { expireExport(); return; }
     exportPlan = null; exportOperation = plan.operation; exportUnresolved = true; exportBusy = true; exportPhase = 'execute';
     rememberExport(plan.operation); exportActivity(); exportNotice('Revalidando e exportando para o destino confirmado. Não feche a página…', 'busy');
@@ -953,25 +1198,65 @@ import { initRm } from '/rm.js';
     catch { await recoverExport(); }
   }
   $('export-dataset').addEventListener('click', () => {
-    if (exportBusy || exportUnresolved || catalogBusy || contextBusy || !comparisonPath) return;
+    if (exportBusy || exportUnresolved || exportLocked || catalogBusy || contextBusy || !comparisonPath) {
+      if (exportLocked || exportUnresolved) showExportReceipt();
+      return;
+    }
     const path = comparisonPath;
     invalidateCatalog();
     void loadWorkspace().then((loaded) => {
       if (!loaded || path !== comparisonPath) return;
       $('dataset-export').hidden = false;
-      if (!exportLocked) exportNotice(workspace.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione um servidor ativo no cabeçalho. A fonte local não será alterada.');
+      $('dataset-comparison').hidden = true;
+      setTask('export');
+      if (!exportLocked) exportNotice(workspace.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione uma Conexão Fluig no cabeçalho. A fonte local não será alterada.');
       exportActivity(); $('dataset-review').scrollIntoView({ block: 'nearest' });
     });
   });
-  $('review-export').addEventListener('click', () => void prepareExport());
-  $('export-close').addEventListener('click', () => { if (exportBusy || exportUnresolved) return; invalidateExport(); clearComparison(); ($('export-dataset').hidden ? $('refresh') : $('export-dataset')).focus(); });
+  $('review-export').addEventListener('click', () => void prepareExport({ fromComparison: true }));
+  $('export-close').addEventListener('click', () => {
+    if (exportBusy || exportUnresolved) return;
+    invalidateExport();
+    clearComparison();
+    setTask('file');
+    ($('export-dataset').hidden ? $('refresh') : $('export-dataset')).focus();
+  });
   $('export-prepare').addEventListener('click', () => void prepareExport());
   $('export-execute').addEventListener('click', () => void executeExport());
   $('export-recover').addEventListener('click', () => void recoverExport());
 
-  rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace });
+  rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks() });
+  importArea = initDatasetImport({ $, api, askConfirmation, workspace: () => workspace, session: token,
+    ready: () => !!workspace && !contextBusy && !fileBusy && !catalogBusy && !serverBusy && !exportBusy && !exportUnresolved && !rmArea?.blocksContext(),
+    changed: exportActivity,
+    showTask: (task, options) => setTask(task, options),
+    leaveTask: leaveImportTask,
+    imported: async (path) => {
+      const context = workspace?.revision;
+      expandedPaths.add('datasets'); const parent = path.slice(0, path.lastIndexOf('/')); expandedPaths.add(parent); await refresh();
+      if (workspace?.revision === context && selected === path) {
+        if (comparisonResult && comparisonPath === path) invalidateCatalog();
+        showFileState('info', 'Arquivo atualizado pela importação', 'Use Reler arquivo para abrir a versão atual do disco.');
+      }
+    },
+  });
+  $('comparison-import').addEventListener('click', () => {
+    if (catalogBusy || exportBusy || exportUnresolved || exportLocked || !comparisonFresh() || !comparisonResult || comparisonResult.exact) return;
+    void importArea.open(comparisonResult.id, { returnTo: 'comparison' });
+  });
+  $('export-receipt-open').addEventListener('click', () => {
+    if (!lastExportReceipt) return;
+    showArea('project');
+    showExportReceipt();
+  });
+  $('import-receipt-open').addEventListener('click', () => {
+    if (!importArea?.showReceipt()) return;
+    showArea('project');
+  });
+  updateReceiptNavigation();
   const areas = ['project', 'rm', 'servers'];
   function showArea(area) {
+    currentArea = area;
     for (const name of areas) {
       const active = name === area;
       $(`${name}-tab`).setAttribute('aria-selected', String(active));
@@ -981,16 +1266,28 @@ import { initRm } from '/rm.js';
     // Hiding a panel never disposes its editor or discards a form draft.
     if (area === 'servers' && !serverCatalog && !serverBusy) void loadServers();
     if (area === 'rm') rmArea.showFeatures();
+    workbench?.setArea(area);
   }
   for (const area of areas) {
     $(`${area}-tab`).addEventListener('click', () => showArea(area));
     $(`${area}-tab`).addEventListener('keydown', (event) => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const next = event.key === 'Home' ? areas[0] : event.key === 'End' ? areas.at(-1) : areas[(areas.indexOf(area) + (event.key === 'ArrowRight' ? 1 : -1) + areas.length) % areas.length];
+      const forward = ['ArrowRight', 'ArrowDown'].includes(event.key);
+      const next = event.key === 'Home' ? areas[0] : event.key === 'End' ? areas.at(-1) : areas[(areas.indexOf(area) + (forward ? 1 : -1) + areas.length) % areas.length];
       showArea(next);
       $(`${next}-tab`).focus();
     });
   }
+  function contextSummary() {
+    const target = workspace?.servers.find((server) => server.name === workspace.server);
+    const rm = $('rmf-server')?.selectedOptions?.[0];
+    return {
+      project: { name: workspace?.project.name || $('project-name').textContent, path: workspace?.project.path || '' },
+      fluig: { name: workspace?.server || '', url: target?.url || '', prod: !!target?.prod },
+      rm: { active: currentArea === 'rm', name: rm?.value || '', prod: $('rmf-prod')?.dataset.tone === 'warning' },
+    };
+  }
+  workbench = initWorkbench({ summary: contextSummary, openConnections: () => showArea('servers') });
   void start();
 })();

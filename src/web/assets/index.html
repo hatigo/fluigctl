@@ -11,13 +11,13 @@
 <body>
   <a class="skip-link" href="#workspace">Ir para o conteúdo</a>
   <header class="app-header">
-    <div class="brand"><strong>fluigctl</strong><span class="header-divider" aria-hidden="true"></span><span id="project-name">Projeto local</span></div>
-    <span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span>
+    <div class="brand"><strong>fluigctl</strong><span class="header-divider" aria-hidden="true"></span><span class="brand-context"><span class="header-workspace-label">WORKSPACE</span><span id="project-name">Projeto local</span></span></div>
+    <div class="header-actions"><button id="export-receipt-open" class="header-button" type="button" hidden>Resultado da exportação</button><button id="import-receipt-open" class="header-button" type="button" hidden>Resultado da importação</button><span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span><button id="theme-toggle" class="header-button" type="button" aria-pressed="false" title="Ativar tema escuro nesta aba (somente memória)">Tema escuro</button><button id="context-toggle" class="header-button" type="button" aria-expanded="false" aria-controls="context-summary" title="Mostrar ou ocultar o resumo de contexto">Contexto</button></div>
   </header>
   <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true">
-    <label>Projeto ativo<select id="context-project" disabled aria-label="Projeto ativo"></select></label>
+    <label>Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
     <button id="context-open" type="button" class="button-small" disabled>Abrir outra pasta</button>
-    <label>Servidor ativo<select id="catalog-server" disabled aria-label="Servidor ativo"><option value="">Sem servidor · trabalho local</option></select></label>
+    <label>Conexão Fluig<select id="catalog-server" disabled aria-label="Conexão Fluig"><option value="">Sem conexão · trabalho local</option></select></label>
     <span id="context-environment" class="badge">Local</span>
     <p id="context-status" role="status" aria-live="polite">Carregando contexto local…</p>
     <form id="context-folder-form" hidden>
@@ -26,73 +26,105 @@
       <small>Somente um projeto ativo. Recentes ficam nesta sessão; nenhum arquivo de configuração é gravado.</small>
     </form>
   </section>
-  <nav class="workspace-nav" aria-label="Áreas de trabalho">
-    <div role="tablist" aria-label="Área de trabalho">
-      <button id="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel">Projeto<span id="project-tab-state" class="tab-state"></span></button>
-      <button id="rm-tab" type="button" role="tab" aria-selected="false" aria-controls="rm-panel" tabindex="-1">Consultas RM<span id="rm-tab-state" class="tab-state"></span></button>
-      <button id="servers-tab" type="button" role="tab" aria-selected="false" aria-controls="servers-panel" tabindex="-1">Servidores<span id="server-tab-state" class="tab-state"></span></button>
+  <div id="workbench-shell" class="workbench-shell">
+  <nav class="workspace-nav" aria-label="Atividades do workspace">
+    <span class="nav-group-label" aria-hidden="true">DESENVOLVIMENTO</span>
+    <div role="tablist" aria-label="Atividades do workspace" aria-orientation="vertical">
+      <button id="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel">Arquivos<span id="project-tab-state" class="tab-state"></span></button>
+      <button id="rm-tab" type="button" role="tab" aria-selected="false" aria-controls="rm-panel" tabindex="-1">Integrações<span id="rm-tab-state" class="tab-state"></span></button>
+      <button id="servers-tab" type="button" role="tab" aria-selected="false" aria-controls="servers-panel" tabindex="-1">Conexões<span id="server-tab-state" class="tab-state"></span></button>
     </div>
-    <span class="nav-hint">Projeto: Fluig · Consultas RM: RM · Servidores: os dois</span>
+    <p class="nav-note">Conectar não envia nem publica. A Conexão Fluig e a conexão RM são independentes.</p>
   </nav>
   <main id="workspace" tabindex="-1">
-    <section id="project-panel" role="tabpanel" aria-labelledby="project-tab">
+    <section id="project-panel" role="tabpanel" aria-labelledby="project-tab" data-sidebar="open">
+      <div class="project-toolbar"><button id="sidebar-toggle" class="button-small" type="button" aria-expanded="true" aria-controls="project-sidebar">Ocultar explorador</button><span class="project-toolbar-note">Arquivos locais do workspace</span></div>
       <div class="project-layout">
-        <aside class="explorer" aria-label="Arquivos do projeto">
+        <aside id="project-sidebar" class="explorer" aria-label="Arquivos do projeto">
           <div class="section-heading"><h1>Explorador</h1><button id="refresh" class="button-small" type="button" disabled>Atualizar</button></div>
           <p class="section-description">Arquivos do projeto</p>
+          <button id="import-open" class="button-small" type="button" disabled>Importar dataset…</button>
           <ul id="files" aria-label="Pastas e arquivos" aria-busy="true"></ul>
           <details class="explorer-help"><summary>O que aparece aqui?</summary><p>Pastas ocultas, dependências, saídas de build, links e nomes conhecidos de credenciais são protegidos. Arquivos de código são somente leitura.</p></details>
         </aside>
-        <section class="viewer" aria-label="Visualização do arquivo">
-          <div class="viewer-heading">
-            <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
-            <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Exportar para servidor</button><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+        <section class="viewer" aria-label="Área de trabalho">
+          <div id="work-task" class="work-task" data-task="file">
+            <section id="task-file" class="task-panel" aria-label="Arquivo ou diagrama">
+              <div class="viewer-heading">
+                <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
+                <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Exportar para servidor</button><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+              </div>
+              <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
+              <div id="file-state" class="empty-state">
+                <span id="file-state-icon" class="empty-icon" aria-hidden="true">◇</span>
+                <h3 id="file-state-title">Explore seu projeto</h3>
+                <p id="file-state-description">Consulte o código com segurança ou abra um diagrama .process para navegar e editar.</p>
+                <div id="file-state-guide" class="empty-guide"><span><strong>Código</strong>Somente leitura, sem executar scripts</span><span><strong>Diagramas</strong>Editor existente, com desfazer e refazer</span></div>
+              </div>
+              <div id="diagram-viewer" hidden>
+                <div class="diagram-controls"><span>Use <strong>Editar</strong> no painel para gravar alterações locais.</span><button id="diagram-fullscreen" class="button-small" type="button">Tela cheia</button></div>
+                <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
+              </div>
+              <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo, somente leitura" hidden><code id="content"></code></pre>
+            </section>
+            <section id="dataset-import" class="dataset-review task-panel" aria-labelledby="import-heading" hidden>
+              <header class="review-header"><div><span class="eyebrow">SERVIDOR → PROJETO</span><h3 id="import-heading">Importar dataset CUSTOM</h3><p id="import-destination" class="file-path"></p></div><span class="badge">Somente leitura até confirmar</span></header>
+              <p class="review-help">Importa somente código para o projeto local. Não publica nem executa datasets. A origem pode ser produção.</p>
+              <div class="import-search"><button id="import-list" type="button">Consultar datasets</button><label>Buscar na lista<input id="import-filter" type="search" maxlength="256" placeholder="Nome do dataset"></label><span id="import-count" role="status"></span></div>
+              <ul id="import-results" aria-label="Datasets remotos para importar"></ul>
+              <p id="import-status" class="feedback" role="status" aria-live="polite">Escolha o servidor Fluig no cabeçalho e consulte os datasets.</p>
+              <section id="import-review" hidden>
+                <h4 id="import-action"></h4><p id="import-target" class="file-path"></p><p id="import-expiry" class="section-description"></p>
+                <p id="import-diff-summary" role="status"></p><div id="import-lines" class="diff-lines" tabindex="0" aria-label="Diff local para remoto"></div>
+                <div class="diff-toolbar"><button id="import-previous" type="button">Página anterior</button><span id="import-page"></span><button id="import-next" type="button">Próxima página</button></div>
+                <details><summary>Textos completos revisados</summary><h4>Local anterior</h4><pre id="import-local" tabindex="0"></pre><h4>Remoto a importar</h4><pre id="import-remote" tabindex="0"></pre></details>
+              </section>
+              <section id="import-receipt" class="review-help" hidden><h4>Resultado da importação</h4><p id="import-receipt-target" class="file-path"></p><p id="import-receipt-message" role="status"></p><p id="import-backup" class="file-path"></p></section>
+              <footer class="review-actions"><button id="import-close" type="button">Voltar ao arquivo</button><button id="import-recover" type="button" hidden>Consultar resultado</button><button id="import-execute" class="button-primary" type="button" hidden>Importar arquivo…</button></footer>
+            </section>
+            <section id="dataset-review" class="dataset-review task-panel" aria-labelledby="review-title" hidden>
+              <header class="review-header"><div><span class="eyebrow">TAREFA CENTRAL</span><h3 id="review-title">Comparar com servidor</h3><p id="review-destination" class="file-path" hidden></p></div><span id="review-kind" class="badge">Somente leitura</span></header>
+              <ol id="export-steps" class="review-steps" aria-label="Etapas da exportação" hidden><li data-step="prepare"><span>1</span> Preparar</li><li data-step="review"><span>2</span> Revisar</li><li data-step="publish"><span>3</span> Publicar</li></ol>
+              <section id="dataset-export" aria-labelledby="export-heading" hidden>
+                <h3 id="export-heading" class="sr-only">Exportar dataset existente</h3>
+                <p id="export-help" class="review-help">Atualiza um dataset CUSTOM existente. Preparar consulta o servidor; só <strong>Publicar</strong> envia o código.</p>
+                <p id="export-status" class="feedback" data-tone="info" role="status" aria-live="polite"></p>
+                <details id="export-details" class="review-details"><summary>Descrição, validade e segurança</summary><p id="export-target" class="file-path"></p><p id="export-description" class="section-description"></p><p id="export-expiry" class="section-description"></p><p id="export-backup" class="file-path" hidden></p><p class="section-description">A descrição é preservada. Uma cópia privada do código anterior é salva antes do envio. O dataset não é executado.</p></details>
+                <pre id="export-command" tabindex="0" hidden></pre>
+              </section>
+              <section id="dataset-comparison" aria-labelledby="comparison-heading" hidden>
+                <h3 id="comparison-heading" class="sr-only">Comparar dataset com servidor</h3>
+                <div id="comparison-identity" class="compare-identity" aria-label="Local e Fluig">
+                  <div class="identity-side"><span class="eyebrow">LOCAL · WORKSPACE</span><strong id="comparison-local-name">Projeto local</strong><span id="comparison-local-path" class="file-path"></span></div>
+                  <span class="identity-vs" aria-hidden="true">↔</span>
+                  <div class="identity-side"><span class="eyebrow">FLUIG · CONEXÃO</span><strong id="comparison-remote-name">Sem conexão</strong><span id="comparison-remote-address" class="file-path"></span><span id="comparison-remote-artifact" class="file-path"></span></div>
+                </div>
+                <div id="comparison-state" class="compare-state" data-state="idle">
+                  <h3 id="comparison-state-title">Consulta remota ainda não iniciada</h3>
+                  <p id="comparison-state-message">Abrir esta tarefa e selecionar uma conexão não consultam o Fluig.</p>
+                </div>
+                <p id="catalog-status" class="feedback sr-only" data-tone="info" role="status" aria-live="polite"></p>
+                <div id="catalog-comparison" hidden>
+                  <details class="comparison-details review-details"><summary>Descrição e detalhes da comparação</summary><span id="catalog-result" class="badge"></span><h3 id="catalog-name"></h3><p id="catalog-target" class="file-path"></p><p id="catalog-path" class="file-path"></p><p id="catalog-description" class="section-description"></p><p id="comparison-context" class="file-path"></p><p id="comparison-help" class="section-description">Consulta o código remoto para comparar. Não executa datasets nem altera arquivos ou o servidor.</p><p class="section-description">Cada ação de transferência inicia uma preparação própria. A comparação somente leitura não autoriza escrita.</p></details>
+                  <p id="catalog-normalization" class="info-note" hidden>Igual pela comparação do CLI, mas os textos não são idênticos. A normalização considera fim de linha, espaços finais e caracteres fora de Latin-1. Confira as duas prévias.</p>
+                </div>
+              </section>
+              <section id="code-diff" aria-label="Diferenças entre código local e remoto" hidden>
+                <div class="diff-toolbar"><strong id="diff-title">Diff · Local → Remoto</strong><span id="diff-legend" class="diff-legend">− Local / + Remoto · somente leitura</span><span id="diff-summary" role="status"></span></div>
+                <p id="diff-warning" class="info-note" hidden></p>
+                <div id="diff-lines" class="diff-lines" role="region" tabindex="0" aria-label="Código com diferenças e números de linha"></div>
+                <div id="diff-pagination" class="diff-toolbar"><button id="diff-previous" type="button">Página anterior</button><span id="diff-page"></span><button id="diff-next" type="button">Próxima página</button><button id="diff-change" type="button">Próxima diferença</button></div>
+                <div id="diff-texts" class="comparison-code" hidden><section><h3 id="diff-left-title">Local · texto completo</h3><pre id="diff-left-text" tabindex="0" aria-label="Código local completo"><code id="catalog-local"></code></pre></section><section><h3 id="diff-right-title">Remoto · texto completo</h3><pre id="diff-right-text" tabindex="0" aria-label="Código remoto completo"><code id="catalog-remote"></code></pre></section></div>
+              </section>
+              <div id="comparison-actions" class="compare-actions" hidden>
+                <div><button id="comparison-import" type="button">Trazer versão do Fluig…</button><button id="review-export" class="button-primary" type="button" hidden>Publicar versão local…</button></div>
+              </div>
+              <footer class="review-actions">
+                <form id="catalog-source" class="catalog-source"><button id="comparison-close" class="button-quiet" type="button">Voltar ao arquivo</button><div><button id="catalog-query" type="submit" disabled>Consultar versão no Fluig</button></div></form>
+                <div id="export-actions" class="export-actions" hidden><button id="export-close" class="button-quiet" type="button">Voltar ao arquivo</button><div><button id="export-recover" type="button" hidden>Consultar resultado</button><button id="export-prepare" class="button-primary" type="button">Preparar exportação</button><button id="export-execute" class="button-primary" type="button" disabled hidden>Publicar…</button></div></div>
+              </footer>
+            </section>
           </div>
-          <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
-          <div id="file-state" class="empty-state">
-            <span id="file-state-icon" class="empty-icon" aria-hidden="true">◇</span>
-            <h3 id="file-state-title">Explore seu projeto</h3>
-            <p id="file-state-description">Consulte o código com segurança ou abra um diagrama .process para navegar e editar.</p>
-            <div id="file-state-guide" class="empty-guide"><span><strong>Código</strong>Somente leitura, sem executar scripts</span><span><strong>Diagramas</strong>Editor existente, com desfazer e refazer</span></div>
-          </div>
-          <div id="diagram-viewer" hidden>
-            <div class="diagram-controls"><span>Use <strong>Editar</strong> no painel para gravar alterações locais.</span><button id="diagram-fullscreen" class="button-small" type="button">Tela cheia</button></div>
-            <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
-          </div>
-          <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo, somente leitura" hidden><code id="content"></code></pre>
-          <section id="dataset-review" class="dataset-review" aria-labelledby="review-title" hidden>
-            <header class="review-header"><div><span class="eyebrow">REVISÃO DO DATASET</span><h3 id="review-title">Comparar com servidor</h3><p id="review-destination" class="file-path"></p></div><span id="review-kind" class="badge">Somente leitura</span></header>
-            <ol id="export-steps" class="review-steps" aria-label="Etapas da exportação" hidden><li data-step="prepare"><span>1</span> Preparar</li><li data-step="review"><span>2</span> Revisar</li><li data-step="publish"><span>3</span> Publicar</li></ol>
-          <section id="dataset-export" aria-labelledby="export-heading" hidden>
-            <h3 id="export-heading" class="sr-only">Exportar dataset existente</h3>
-            <p id="export-help" class="review-help">Atualiza um dataset CUSTOM existente. Preparar consulta o servidor; só <strong>Publicar</strong> envia o código.</p>
-            <p id="export-status" class="feedback" data-tone="info" role="status" aria-live="polite"></p>
-            <details id="export-details" class="review-details"><summary>Descrição, validade e segurança</summary><p id="export-target" class="file-path"></p><p id="export-description" class="section-description"></p><p id="export-expiry" class="section-description"></p><p id="export-backup" class="file-path" hidden></p><p class="section-description">A descrição é preservada. Uma cópia privada do código anterior é salva antes do envio. O dataset não é executado.</p></details>
-            <pre id="export-command" tabindex="0" hidden></pre>
-          </section>
-          <section id="dataset-comparison" aria-labelledby="comparison-heading" hidden>
-            <h3 id="comparison-heading" class="sr-only">Comparar dataset com servidor</h3>
-            <p id="comparison-help" class="review-help">Consulta o código remoto para comparar. Não executa datasets nem altera arquivos ou o servidor.</p>
-            <p id="catalog-status" class="feedback" data-tone="info" role="status" aria-live="polite"></p>
-            <p id="comparison-context" class="file-path" hidden>Usa o servidor ativo do cabeçalho.</p>
-            <div id="catalog-comparison" hidden>
-              <div class="comparison-heading"><span id="catalog-result" class="badge"></span></div>
-              <details class="comparison-details review-details"><summary>Descrição e detalhes da comparação</summary><h3 id="catalog-name"></h3><p id="catalog-target" class="file-path"></p><p id="catalog-path" class="file-path"></p><p id="catalog-description" class="section-description"></p></details>
-              <p id="catalog-normalization" class="info-note" hidden>Igual pela comparação do CLI, mas os textos não são idênticos. A normalização considera fim de linha, espaços finais e caracteres fora de Latin-1. Confira as duas prévias.</p>
-            </div>
-          </section>
-          <section id="code-diff" aria-label="Diferenças entre código local e remoto" hidden>
-            <div class="diff-toolbar"><strong id="diff-title">Diff · Local → Remoto</strong><span id="diff-legend" class="diff-legend">− Local / + Remoto · somente leitura</span><span id="diff-summary" role="status"></span></div>
-            <p id="diff-warning" class="info-note" hidden></p>
-            <div id="diff-lines" class="diff-lines" role="region" tabindex="0" aria-label="Código com diferenças e números de linha"></div>
-            <div id="diff-pagination" class="diff-toolbar"><button id="diff-previous" type="button">Página anterior</button><span id="diff-page"></span><button id="diff-next" type="button">Próxima página</button><button id="diff-change" type="button">Próxima diferença</button></div>
-            <div id="diff-texts" class="comparison-code" hidden><section><h3 id="diff-left-title">Local · texto completo</h3><pre id="diff-left-text" tabindex="0" aria-label="Código local completo"><code id="catalog-local"></code></pre></section><section><h3 id="diff-right-title">Remoto · texto completo</h3><pre id="diff-right-text" tabindex="0" aria-label="Código remoto completo"><code id="catalog-remote"></code></pre></section></div>
-          </section>
-            <footer class="review-actions">
-              <form id="catalog-source" class="catalog-source"><button id="comparison-close" class="button-quiet" type="button">Voltar ao arquivo</button><div><button id="catalog-query" type="submit" disabled>Comparar</button><button id="review-export" class="button-primary" type="button" hidden>Preparar exportação…</button></div></form>
-              <div id="export-actions" class="export-actions" hidden><button id="export-close" class="button-quiet" type="button">Voltar ao arquivo</button><div><button id="export-recover" type="button" hidden>Consultar resultado</button><button id="export-prepare" class="button-primary" type="button">Preparar exportação</button><button id="export-execute" class="button-primary" type="button" disabled hidden>Publicar…</button></div></div>
-            </footer>
-          </section>
         </section>
       </div>
       <p id="status" class="feedback project-status" data-tone="busy" role="status" aria-live="polite">Conectando à sessão local…</p>
@@ -116,6 +148,12 @@
           <ul id="rmf-locals" aria-label="Arquivos locais de sentenças"></ul>
         </aside>
         <section class="viewer" aria-label="Detalhe da consulta">
+          <section id="rmf-receipt" class="dataset-review" aria-labelledby="rmf-receipt-heading" hidden>
+            <header class="review-header"><div><span class="eyebrow">RESULTADO DO ENVIO</span><h3 id="rmf-receipt-heading">Publicação no RM</h3><p id="rmf-receipt-target" class="file-path"></p></div></header>
+            <p id="rmf-receipt-message" class="feedback" role="status" aria-live="polite"></p>
+            <p id="rmf-receipt-backup" class="file-path" hidden></p>
+            <footer class="review-actions"><button id="rmf-recover" type="button" hidden>Consultar resultado</button></footer>
+          </section>
           <div id="rmf-empty" class="empty-state"><span class="empty-icon" aria-hidden="true">◇</span><h3>Escolha uma consulta</h3><p>Selecione uma sentença do RM ou um arquivo local para comparar. Para criar uma nova, escolha o arquivo local dela.</p></div>
           <div id="rmf-detail" hidden>
             <div class="viewer-heading">
@@ -127,7 +165,7 @@
               <header class="review-header"><div><span class="eyebrow">REVISÃO DO ENVIO</span><h3 id="rmf-plan-title">Revisar antes de enviar</h3><p id="rmf-plan-target" class="file-path"></p></div><span id="rmf-plan-action" class="badge"></span></header>
               <p id="rmf-plan-text" class="review-help"></p>
               <pre id="rmf-command" tabindex="0" hidden></pre>
-              <footer class="review-actions"><div class="export-actions"><button id="rmf-plan-close" class="button-quiet" type="button">Fechar revisão</button><div><button id="rmf-recover" type="button" hidden>Consultar resultado</button><button id="rmf-execute" class="button-primary" type="button" hidden>Enviar ao RM…</button></div></div></footer>
+              <footer class="review-actions"><div class="export-actions"><button id="rmf-plan-close" class="button-quiet" type="button">Fechar revisão</button><div><button id="rmf-execute" class="button-primary" type="button" hidden>Enviar ao RM…</button></div></div></footer>
             </section>
             <section id="rmf-diff" aria-label="Diferenças entre o RM e o arquivo local" hidden>
               <div class="diff-toolbar"><strong id="rmf-diff-title">Diff · RM → Local</strong><span class="diff-legend">− RM / + Local · somente leitura</span><span id="rmf-diff-summary" role="status"></span></div>
@@ -142,7 +180,7 @@
       </div>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Servidores</h1><p>Gerencie suas conexões com o Fluig e com o RM. Testar não publica nem altera artefatos.</p></div><span class="badge">Credenciais no backend</span></div>
+      <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Conexões</h1><p>Gerencie as conexões Fluig e RM deste ambiente. Testar não publica nem altera artefatos.</p></div><span class="badge">Credenciais no backend</span></div>
       <div class="kind-switch" role="tablist" aria-label="Tipo de servidor">
         <button id="servers-kind-fluig" type="button" role="tab" aria-selected="true" aria-controls="servers-fluig-section">Servidores Fluig</button>
         <button id="servers-kind-rm" type="button" role="tab" aria-selected="false" aria-controls="servers-rm-section" tabindex="-1">Servidores RM</button>
@@ -230,6 +268,30 @@
       <details class="server-help"><summary>Como as credenciais e a produção são protegidas?</summary><p>A senha fica na variável de ambiente ou no arquivo env do fluigctl, nunca no projeto. A tela não consulta credenciais do VS Code. Testar não salva; salvar valida novamente. Uma conexão marcada como produção não pode perder a proteção pela web. Exportação web limitada a datasets CUSTOM existentes e a consultas RM, sempre fora de produção. Importação ainda não disponível.</p></details>
     </section>
   </main>
+  <aside id="context-summary" class="context-summary" aria-labelledby="summary-heading" hidden>
+    <span class="eyebrow">CONTEXTO</span>
+    <h2 id="summary-heading">Workspace e conexões</h2>
+    <section class="summary-card" aria-labelledby="summary-project-label">
+      <span id="summary-project-label" class="summary-label">WORKSPACE</span>
+      <strong id="summary-project-name">Projeto local</strong>
+      <span id="summary-project-path" class="file-path"></span>
+    </section>
+    <section class="summary-card" aria-labelledby="summary-fluig-label">
+      <span id="summary-fluig-label" class="summary-label">CONEXÃO FLUIG</span>
+      <strong id="summary-fluig-name">Sem conexão · trabalho local</strong>
+      <span id="summary-fluig-address" class="file-path"></span>
+      <span id="summary-fluig-badge" class="badge" hidden></span>
+    </section>
+    <section id="summary-rm" class="summary-card" aria-labelledby="summary-rm-label" hidden>
+      <span id="summary-rm-label" class="summary-label">CONEXÃO RM</span>
+      <strong id="summary-rm-name">Sem RM selecionado</strong>
+      <span id="summary-rm-badge" class="badge" hidden></span>
+      <p id="summary-rm-note" class="section-description">A conexão RM é independente da Conexão Fluig. Navegar entre Integrações e Arquivos não troca o destino Fluig nem autoriza escrita.</p>
+    </section>
+    <button id="summary-open-connections" class="button-small" type="button">Abrir Conexões</button>
+    <details class="summary-help"><summary>Como o contexto é usado</summary><p>Somente leitura aqui. A seleção de conexão e as ações de consultar, preparar e publicar continuam na tarefa central, uma por etapa. Esta área não faz login nem consulta servidores.</p></details>
+  </aside>
+  </div>
   <dialog id="confirmation-dialog" class="confirmation-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
     <form id="confirmation-form" method="dialog">
       <div class="modal-heading"><span id="confirmation-icon" class="modal-icon" aria-hidden="true">?</span><div><span class="eyebrow">CONFIRMAÇÃO</span><h2 id="confirmation-title"></h2></div></div>
