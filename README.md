@@ -882,11 +882,13 @@ O push:
 
 A tela separa o que é do Fluig do que é do RM:
 
-- **Projeto**: explorador, diagramas e comparação/exportação de datasets (Fluig).
+- **Projeto**: explorador, edição local explícita de código, diagramas e comparação/exportação de datasets (Fluig).
 - **Consultas RM**: escolha um RM cadastrado, consulte o catálogo de sentenças (prefixo, coligada, aplicação),
   abra uma sentença do RM ou um arquivo de `sentencas/` do projeto, compare os dois e publique.
 - **Servidores**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,
   criar, editar, testar e salvar. O de RM é o mesmo `rm.json` do `fluigctl rm`.
+
+Arquivos de texto abrem em leitura; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
 
 Publicar uma sentença pela tela é em duas etapas, como a exportação de datasets: **Preparar** lê o RM e valida o arquivo
 local (mostra se vai criar ou atualizar, e o diff) e só **Enviar ao RM** grava, depois de uma confirmação com
@@ -1335,18 +1337,18 @@ nela.
 visual que o fluigctl desenha (`diagram check --fix`, elementos novos, `diagram
 pull`) contra o que o Studio grava: cada `.process` da raiz perde os estilos, é
 redesenhado e comparado forma por forma, com estilo, cor e fonte resolvidos. No
-acervo de 94 diagramas, 4.691 de 4.700 formas e ligações saem iguais; as 9 que
-restam são defeitos dos próprios arquivos (seta duplicada, estilo que não
-existe ou de outro tipo de forma). O teste `fidelidade ao acervo do Studio` roda
+acervo desta máquina (197 diagramas), 9.217 de 9.243 formas e ligações saem
+iguais; as 26 que restam são defeitos dos próprios arquivos (seta duplicada,
+estilo que não existe ou de outro tipo de forma). O teste `fidelidade ao acervo do Studio` roda
 a mesma comparação quando o acervo está na máquina.
 
 `npm run medir-organizar [raiz] [--original] [--piores <n>]` mede o Organizar
 do visualizador: cada `.process` é organizado e as ligações são contadas
 (`src/diagram/layout-medida.ts`) — as que passam por cima de uma forma, os pares
 que correm um em cima do outro, os que se cruzam e os lados de forma em que uma
-seta chega pelo mesmo ponto de onde outra sai. No acervo de 94 diagramas, com a
-saída sempre pela direita e a entrada pela esquerda sempre que possível: 1, 2,
-191 e 0 (o desenho feito à mão no Studio: 204, 1, 43 e 0). `--original` mede os
+seta chega pelo mesmo ponto de onde outra sai. No acervo desta máquina (197 diagramas), com a
+saída sempre pela direita e a entrada pela esquerda sempre que possível: 4, 22,
+1.096 e 0 (o desenho feito à mão no Studio: 204, 1, 43 e 0). `--original` mede os
 diagramas como estão.
 
 Tarefas e gateways criados (visualizador, `diagram pull`) ou renomeados saem no
