@@ -149,6 +149,8 @@ test('RM reload: a retained operation with an unavailable status stays reachable
   const beforeNavigation = { writes, reads, lists, executePosts, statusRequests };
   await b.click('#project-tab');
   await b.click('#servers-tab');
+  await b.click('#operations-open');
+  await b.waitFor('!document.querySelector("#operations-panel").hidden');
   await b.click('#rm-receipt-open');
   await b.waitFor('document.querySelector(".viewer[data-rmf-task=receipt]") && document.querySelector("#rmf-receipt").dataset.state === "unknown"');
   assert.equal(await b.evaluate('document.querySelector("#rm-receipt-open").hidden'), false);

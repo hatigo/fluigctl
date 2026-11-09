@@ -19,6 +19,7 @@ const ASSETS = {
   '/rm.js': ['rm.js', 'text/javascript; charset=utf-8'],
   '/import.js': ['import.js', 'text/javascript; charset=utf-8'],
   '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
+  '/operations.js': ['operations.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
 } as const;
 

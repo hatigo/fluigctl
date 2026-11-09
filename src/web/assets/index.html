@@ -12,8 +12,18 @@
   <a class="skip-link" href="#workspace">Ir para o conteúdo</a>
   <header class="app-header">
     <div class="brand"><strong>fluigctl</strong><span class="header-divider" aria-hidden="true"></span><span class="brand-context"><span class="header-workspace-label">WORKSPACE</span><span id="project-name">Projeto local</span></span></div>
-    <div class="header-actions"><button id="rm-receipt-open" class="header-button" type="button" hidden>Resultado do RM</button><button id="export-receipt-open" class="header-button" type="button" hidden>Resultado da exportação</button><button id="import-receipt-open" class="header-button" type="button" hidden>Resultado da importação</button><span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span><button id="theme-toggle" class="header-button" type="button" aria-pressed="false" title="Ativar tema escuro nesta aba (somente memória)">Tema escuro</button><button id="context-toggle" class="header-button" type="button" aria-expanded="false" aria-controls="context-summary" title="Mostrar ou ocultar o resumo de contexto">Contexto</button></div>
+    <div class="header-actions"><button id="operations-open" class="header-button operations-toggle" type="button" aria-expanded="false" aria-controls="operations-panel" aria-label="Operações: nenhum resultado retido"><span>Operações</span><span id="operations-count" class="count">0</span><span id="operations-indicator" class="operations-indicator">Nenhum resultado retido</span></button><span class="local-indicator"><span aria-hidden="true">●</span> Sessão local</span><button id="theme-toggle" class="header-button" type="button" aria-pressed="false" title="Ativar tema escuro nesta aba (somente memória)">Tema escuro</button><button id="context-toggle" class="header-button" type="button" aria-expanded="false" aria-controls="context-summary" title="Mostrar ou ocultar o resumo de contexto">Contexto</button></div>
   </header>
+  <section id="operations-panel" class="operations-panel" aria-labelledby="operations-heading" hidden>
+    <div class="operations-heading">
+      <div><span class="eyebrow">SESSÃO LOCAL</span><h2 id="operations-heading" tabindex="-1">Operações</h2><p id="operations-summary" class="section-description">Nenhum recibo retido nesta sessão.</p></div>
+      <button id="operations-close" class="button-small" type="button">Voltar ao trabalho</button>
+    </div>
+    <p class="section-description">Somente o último recibo retido em memória por domínio. Abrir esta área não consulta servidores, não relê recibos e não reenvia operações.</p>
+    <ul id="operations-list" class="operations-list" aria-label="Recibos retidos nesta sessão"></ul>
+    <p id="operations-empty" class="empty-state operations-empty">Nenhum recibo retido nesta sessão. A ausência de recibo não prova que não há operação pendente: confira o domínio. Preparações e envios aparecem aqui somente quando o domínio mantém um recibo em memória. Abrir Operações não consulta servidores.</p>
+    <details class="operations-help"><summary>O que esta área não faz</summary><p>Não é um histórico durável nem uma fila. Não cria lock global, não mistura domínios independentes e não repete escritas. Se um resultado não estiver disponível após recarregar a página, confira o destino original no domínio antes de preparar outra operação.</p></details>
+  </section>
   <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true">
     <label>Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
     <button id="context-open" type="button" class="button-small" disabled>Abrir outra pasta</button>
@@ -79,11 +89,11 @@
                 <div class="diff-toolbar"><button id="import-previous" type="button">Página anterior</button><span id="import-page"></span><button id="import-next" type="button">Próxima página</button></div>
                 <details><summary>Textos completos revisados</summary><h4>Local anterior</h4><pre id="import-local" tabindex="0"></pre><h4>Remoto a importar</h4><pre id="import-remote" tabindex="0"></pre></details>
               </section>
-              <section id="import-receipt" class="review-help" hidden><h4>Resultado da importação</h4><p id="import-receipt-target" class="file-path"></p><p id="import-receipt-message" role="status"></p><p id="import-backup" class="file-path"></p></section>
+              <section id="import-receipt" class="review-help" hidden><h4 id="import-receipt-heading" tabindex="-1">Resultado da importação</h4><p id="import-receipt-target" class="file-path"></p><p id="import-receipt-message" role="status"></p><p id="import-backup" class="file-path"></p></section>
               <footer class="review-actions"><button id="import-close" type="button">Voltar ao arquivo</button><button id="import-recover" type="button" hidden>Consultar resultado</button><button id="import-execute" class="button-primary" type="button" hidden>Importar arquivo…</button></footer>
             </section>
             <section id="dataset-review" class="dataset-review task-panel" aria-labelledby="review-title" hidden>
-              <header class="review-header"><div><span class="eyebrow">TAREFA CENTRAL</span><h3 id="review-title">Comparar com servidor</h3><p id="review-destination" class="file-path" hidden></p></div><span id="review-kind" class="badge">Somente leitura</span></header>
+              <header class="review-header"><div><span class="eyebrow">TAREFA CENTRAL</span><h3 id="review-title" tabindex="-1">Comparar com servidor</h3><p id="review-destination" class="file-path" hidden></p></div><span id="review-kind" class="badge">Somente leitura</span></header>
               <ol id="export-steps" class="review-steps" aria-label="Etapas da exportação" hidden><li data-step="prepare"><span>1</span> Preparar</li><li data-step="review"><span>2</span> Revisar</li><li data-step="publish"><span>3</span> Publicar</li></ol>
               <section id="dataset-export" aria-labelledby="export-heading" hidden>
                 <h3 id="export-heading" class="sr-only">Exportar dataset existente</h3>
@@ -149,7 +159,7 @@
         </aside>
         <section class="viewer" aria-label="Tarefa da consulta RM" data-rmf-task="empty">
           <section id="rmf-receipt" class="dataset-review" aria-labelledby="rmf-receipt-heading" hidden>
-            <header class="review-header"><div><span class="eyebrow">RESULTADO DO ENVIO</span><h3 id="rmf-receipt-heading">Publicação no RM</h3><p id="rmf-receipt-target" class="file-path"></p></div><span id="rmf-receipt-kind" class="badge"></span></header>
+            <header class="review-header"><div><span class="eyebrow">RESULTADO DO ENVIO</span><h3 id="rmf-receipt-heading" tabindex="-1">Publicação no RM</h3><p id="rmf-receipt-target" class="file-path"></p></div><span id="rmf-receipt-kind" class="badge"></span></header>
             <p id="rmf-receipt-message" class="feedback" role="status" aria-live="polite"></p>
             <p id="rmf-receipt-backup" class="file-path" hidden></p>
             <footer class="review-actions"><div class="export-actions"><button id="rmf-receipt-back" class="button-quiet" type="button">Voltar à lista</button><div><button id="rmf-recover" type="button" hidden>Consultar resultado</button></div></div></footer>

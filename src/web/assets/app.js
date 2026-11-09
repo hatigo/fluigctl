@@ -2,6 +2,7 @@ import { lineDiff } from '/diff.js';
 import { initRm } from '/rm.js';
 import { initDatasetImport } from '/import.js';
 import { initWorkbench } from '/workbench.js';
+import { initOperations } from '/operations.js';
 
 (() => {
   'use strict';
@@ -15,14 +16,14 @@ import { initWorkbench } from '/workbench.js';
   } catch { /* Initial URL still works when session storage is disabled. */ }
   let workspace = null, contextBusy = false, fileBusy = false;
   let exportPlan = null, exportOperation = null, exportBusy = false, exportUnresolved = false, exportLocked = false, exportGeneration = 0, exportPhase = '';
-  let reviewExportTarget = null, lastExportReceipt = null;
+  let reviewExportTarget = null, lastExportReceipt = null, exportShowingReceipt = false, exportStatusUnknown = false;
   let selected = '';
   let fileRequest = 0;
   let treeGeneration = 0;
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let rmArea = null, importArea = null, workbench = null, currentArea = 'project', returnArea = 'project';
+  let rmArea = null, importArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -175,10 +176,9 @@ import { initWorkbench } from '/workbench.js';
   }
 
   function updateReceiptNavigation() {
-    const exportButton = $('export-receipt-open'), importButton = $('import-receipt-open'), rmButton = $('rm-receipt-open');
-    if (exportButton) exportButton.hidden = !lastExportReceipt;
-    if (importButton) importButton.hidden = !importArea?.hasReceipt();
-    if (rmButton) rmButton.hidden = !rmArea?.hasReceipt();
+    // Presentation only: the Operations drawer reads narrow domain snapshots.
+    // It never performs a request or mutates receipt lifecycle.
+    operations?.update();
   }
 
   async function api(path, options = {}) {
@@ -231,6 +231,9 @@ import { initWorkbench } from '/workbench.js';
     if (exportBusy || exportUnresolved || importArea?.blocks()) { notice('Aguarde ou consulte o resultado da transferência antes de trocar o arquivo.', true); return; }
     const request = ++fileRequest;
     if (!(await canLeaveEditor(request)) || request !== fileRequest) return;
+    // A confirmed explicit file navigation ends the receipt detour first, so a
+    // hidden preparation is settled by its owner instead of orphaned.
+    endReceiptDetour();
     importArea?.fileChanged();
     selected = path;
     fileBusy = true;
@@ -866,7 +869,7 @@ import { initWorkbench } from '/workbench.js';
     const previous = workspace, projectChanged = previous && previous.project.id !== next.project.id;
     const comparisonOpen = activeTask === 'comparison' && !$('dataset-comparison').hidden;
     const exportOpen = activeTask === 'export';
-    const restoreExportReceipt = exportOpen && !!lastExportReceipt && (exportUnresolved || exportLocked);
+    const restoreExportReceipt = exportOpen && (!!lastExportReceipt || !!exportOperation) && (exportUnresolved || exportLocked);
     workspace = next;
     catalogServers = { servers: next.servers, revision: next.serversRevision };
     rmArea?.contextChanged(previous, next);
@@ -1034,6 +1037,11 @@ import { initWorkbench } from '/workbench.js';
   function reviewActivity() {
     const exporting = !$('dataset-export').hidden, comparing = !$('dataset-comparison').hidden;
     const differing = comparing && comparisonState === 'result' && !!comparisonResult && !comparisonResult.exact;
+    const receiptState = $('dataset-export').dataset.state;
+    // A terminal receipt may still offer a new preparation (the domain already
+    // did this); an unresolved receipt or an old receipt beside a live plan must
+    // not expose any write action from the receipt view.
+    const receiptBlocksActions = exportShowingReceipt && (!['verified', 'failed'].includes(receiptState) || !!exportPlan);
     $('dataset-review').setAttribute('aria-busy', String(exporting ? exportBusy : catalogBusy || contextBusy));
     $('catalog-source').hidden = !comparing || exporting;
     $('export-actions').hidden = !exporting;
@@ -1048,20 +1056,20 @@ import { initWorkbench } from '/workbench.js';
     $('review-destination').textContent = exporting
       ? target ? `Origem: ${reviewExportTarget?.project || workspace?.project.path || 'Workspace'} / ${path} → Destino: Fluig / ${target.name} / ${target.url} / ${datasetId(path)}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione uma Conexão Fluig no cabeçalho.'
       : `Local: ${workspace?.project.path || 'Workspace'} / ${path || 'dataset não selecionado'} ↔ Fluig: ${target ? `${target.name} / ${target.url} / ${datasetId(path)}${target.prod ? ' · PRODUÇÃO' : ''}` : 'sem conexão'}`;
-    const publishing = (exportBusy && exportPhase === 'execute') || $('dataset-export').dataset.state === 'verified' || exportUnresolved || exportLocked;
+    const publishing = exportShowingReceipt || (exportBusy && exportPhase === 'execute') || receiptState === 'verified' || exportUnresolved || exportLocked;
     const step = publishing ? 'publish' : exportPlan ? 'review' : 'prepare';
     for (const item of $('export-steps').children) {
       if (item.dataset.step === step) item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current');
     }
-    $('export-help').hidden = !!exportPlan || exportUnresolved || exportLocked || $('dataset-export').dataset.state === 'verified';
+    $('export-help').hidden = receiptBlocksActions || !!exportPlan || exportUnresolved || exportLocked || receiptState === 'verified';
     $('comparison-actions').hidden = !differing;
     $('comparison-import').hidden = !differing;
     $('review-export').hidden = !differing;
     $('comparison-import').disabled = !differing || catalogBusy || contextBusy || exportBusy || exportUnresolved || serverBusy || exportLocked || !comparisonFresh();
     $('review-export').disabled = !differing || catalogBusy || contextBusy || exportBusy || exportUnresolved || serverBusy || exportLocked || !comparisonFresh();
-    $('export-prepare').hidden = (!!exportPlan && !exportPlan.equal) || (exportBusy && exportPhase === 'execute') || exportUnresolved || exportLocked;
-    $('export-prepare').textContent = exportPlan?.equal ? 'Atualizar revisão' : $('dataset-export').dataset.state === 'verified' ? 'Preparar nova exportação' : 'Preparar exportação';
-    $('export-execute').hidden = (!exportPlan || exportPlan.equal) && !(exportBusy && exportPhase === 'execute');
+    $('export-prepare').hidden = receiptBlocksActions || (!!exportPlan && !exportPlan.equal) || (exportBusy && exportPhase === 'execute') || exportUnresolved || exportLocked;
+    $('export-prepare').textContent = exportPlan?.equal ? 'Atualizar revisão' : receiptState === 'verified' ? 'Preparar nova exportação' : 'Preparar exportação';
+    $('export-execute').hidden = receiptBlocksActions || ((!exportPlan || exportPlan.equal) && !(exportBusy && exportPhase === 'execute'));
     $('compare-dataset').setAttribute('aria-expanded', String(comparing));
     if (comparing || exporting) $('code').hidden = true;
   }
@@ -1089,6 +1097,7 @@ import { initWorkbench } from '/workbench.js';
   function invalidateExport() {
     ++exportGeneration;
     const old = exportPlan; exportPlan = null;
+    exportShowingReceipt = false;
     if (old) void api('/api/exports/dataset/discard', { method: 'POST', body: { operation: old.operation } }).catch(() => {});
     if (!exportBusy && !exportUnresolved) {
       $('dataset-export').hidden = true;
@@ -1100,30 +1109,132 @@ import { initWorkbench } from '/workbench.js';
     reviewExportTarget = result;
     $('export-target').textContent = `Destino confirmado: ${result.project} · ${result.path} → ${result.server.name} · ${result.server.url} · ${result.server.username}`;
   }
-  function exportReceipt(result) {
-    lastExportReceipt = result;
+  function currentExportReceipt() {
+    if (!lastExportReceipt) return null;
+    // A newer operation identity must never inherit the previous target/state.
+    if (exportOperation && lastExportReceipt.operation !== exportOperation) return null;
+    return lastExportReceipt;
+  }
+  /** Presentation-only receipt; lifecycle state belongs to exportReceipt(). */
+  function renderExportReceipt(result) {
+    exportShowingReceipt = true;
     $('dataset-export').hidden = false;
     $('dataset-comparison').hidden = true;
     if (result.server) exportTarget(result);
+    else { reviewExportTarget = null; $('export-target').textContent = 'Alvo original indisponível nesta sessão.'; }
+    $('dataset-export').dataset.state = result.state;
+    $('export-backup').textContent = result.backup ? `Cópia anterior: ${result.backup}` : '';
+    $('export-backup').hidden = !result.backup;
+    $('export-description').textContent = '';
+    $('export-expiry').textContent = '';
+    $('export-command').hidden = true;
+    exportNotice(result.message, result.state === 'verified' ? 'success' : result.state === 'executing' || result.state === 'prepared' ? 'busy' : 'error');
+    exportActivity();
+  }
+  function renderExportUnknown(operation, text) {
+    // Only metadata from this exact operation may be reused. Never borrow the
+    // Fluig connection currently selected in the header as the old target.
+    const known = lastExportReceipt?.operation === operation ? lastExportReceipt : null;
+    exportShowingReceipt = true;
+    $('dataset-export').hidden = false;
+    $('dataset-comparison').hidden = true;
+    if (known?.server) exportTarget(known);
+    else { reviewExportTarget = null; $('export-target').textContent = 'Alvo original indisponível: os dados desta exportação não foram recuperados nesta sessão.'; }
+    $('dataset-export').dataset.state = 'unknown';
+    $('export-backup').textContent = known?.backup ? `Cópia anterior: ${known.backup}` : '';
+    $('export-backup').hidden = !known?.backup;
+    $('export-description').textContent = '';
+    $('export-expiry').textContent = '';
+    $('export-command').hidden = true;
+    exportNotice(text, 'error');
+    exportActivity();
+  }
+  /** Restore the reviewed plan after visiting a retained receipt. */
+  function renderExportPlan() {
+    if (!exportPlan) return false;
+    exportShowingReceipt = false;
+    $('dataset-export').hidden = false;
+    $('dataset-comparison').hidden = true;
+    $('dataset-export').dataset.state = '';
+    exportTarget(exportPlan);
+    $('export-description').textContent = `Descrição preservada: ${exportPlan.description}`;
+    $('export-expiry').textContent = `Preparação válida até ${new Date(exportPlan.expiresAt).toLocaleTimeString()}. O código remoto e a descrição serão conferidos novamente antes do envio. O Fluig não oferece bloqueio contra publicações externas simultâneas.`;
+    $('export-command').hidden = true;
+    showDiff(exportPlan.remote, exportPlan.local, true);
+    $('code').hidden = true;
+    exportNotice(exportPlan.equal ? 'O código já é exatamente igual. Nenhum envio é necessário.' : 'Revise as alterações abaixo. Publicar substituirá o código do servidor pelo código local.');
+    exportActivity();
+    return true;
+  }
+  function renderExportIdle() {
+    exportShowingReceipt = false;
+    $('dataset-export').hidden = false;
+    $('dataset-comparison').hidden = true;
+    $('dataset-export').dataset.state = '';
+    reviewExportTarget = null;
+    $('export-target').textContent = '';
+    $('export-description').textContent = '';
+    $('export-expiry').textContent = '';
+    $('export-command').hidden = true;
+    $('export-backup').hidden = true;
+    exportNotice(workspace?.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione uma Conexão Fluig no cabeçalho. A fonte local não será alterada.');
+    exportActivity();
+    return true;
+  }
+  function exportReceipt(result) {
+    exportStatusUnknown = false;
+    lastExportReceipt = result;
     exportBusy = result.state === 'executing';
     exportPhase = exportBusy ? 'execute' : '';
     exportUnresolved = !['verified', 'failed', 'uncertain'].includes(result.state);
     exportLocked = result.state === 'uncertain';
     exportOperation = exportUnresolved ? result.operation : null;
     rememberExport(exportUnresolved || exportLocked ? result.operation : null);
-    $('dataset-export').dataset.state = result.state;
-    $('export-backup').textContent = result.backup ? `Cópia anterior: ${result.backup}` : '';
-    $('export-backup').hidden = !result.backup;
-    exportNotice(result.message, result.state === 'verified' ? 'success' : result.state === 'executing' || result.state === 'prepared' ? 'busy' : 'error');
+    renderExportReceipt(result);
     setTask('export');
     updateReceiptNavigation();
-    exportActivity();
   }
-  function showExportReceipt() {
-    if (!lastExportReceipt) return false;
-    exportReceipt(lastExportReceipt);
+  /** Presentation-only receipt; never reads status or discards a plan. */
+  function presentExportReceipt() {
+    if (!exportOperation && !lastExportReceipt) return false;
+    const retained = currentExportReceipt();
+    if (exportStatusUnknown) renderExportUnknown(exportOperation, 'Resultado ainda não consultado. Use Consultar resultado; não reenvie.');
+    else if (retained) renderExportReceipt(retained);
+    else renderExportUnknown(exportOperation, 'Resultado ainda não consultado. Use Consultar resultado; não reenvie.');
+    setTask('export');
     $('dataset-review').scrollIntoView({ block: 'nearest' });
     return true;
+  }
+  /** Presentation-only navigation; returns a restore handle for prior work. */
+  function showExportReceipt() {
+    if (!exportOperation && !lastExportReceipt) return null;
+    const previous = { plan: exportPlan, idle: activeTask === 'export' && !exportPlan && !exportUnresolved && !exportLocked, showingReceipt: exportShowingReceipt };
+    if (!presentExportReceipt()) return null;
+    return () => {
+      // A plan captured by the detour is only restorable while it is still the
+      // same live preparation. Context/TTL invalidation must fall back instead
+      // of leaving an empty export task or a hidden authorization.
+      if (previous.plan) return exportPlan === previous.plan ? renderExportPlan() : false;
+      if (previous.idle) return renderExportIdle();
+      if (previous.showingReceipt) return true;
+      exportShowingReceipt = false;
+      return true;
+    };
+  }
+  function exportOperationsSnapshot() {
+    const retained = currentExportReceipt();
+    const operation = exportOperation || retained?.operation || null;
+    if (!retained && !operation) return null;
+    return {
+      domain: 'export',
+      state: exportStatusUnknown ? 'unknown' : retained?.state || 'unknown',
+      operation,
+      artifact: retained?.id || null,
+      target: retained?.server ? {
+        from: `${retained.project} / ${retained.path}`,
+        to: `Fluig / ${retained.server.name} · ${retained.server.url}`,
+      } : null,
+    };
   }
   async function recoverExport() {
     if (!exportOperation) return;
@@ -1132,10 +1243,8 @@ import { initWorkbench } from '/workbench.js';
     busyIndicator($('export-recover'), true);
     try { exportReceipt(await api(`/api/exports/dataset/status?operation=${encodeURIComponent(operation)}`)); }
     catch {
-      exportBusy = false; exportPhase = ''; exportUnresolved = true;
-      $('dataset-export').hidden = false;
-      exportNotice('Resultado não confirmado. Não reenvie: use Consultar resultado ou confira o servidor. Uma nova preparação invalida a autorização anterior, mas não cancela um envio já iniciado.', 'error');
-      exportActivity();
+      exportBusy = false; exportPhase = ''; exportUnresolved = true; exportStatusUnknown = true;
+      renderExportUnknown(operation, 'Resultado não confirmado. Não reenvie: use Consultar resultado ou confira o servidor. Uma nova preparação invalida a autorização anterior, mas não cancela um envio já iniciado.');
     } finally { $('export-recover').disabled = false; busyIndicator($('export-recover'), false); }
   }
   async function prepareExport(options = {}) {
@@ -1193,8 +1302,10 @@ import { initWorkbench } from '/workbench.js';
       details: [['Projeto', plan.project], ['Arquivo', plan.path], ['Dataset', plan.id], ['Servidor', plan.server.name], ['Destino', plan.server.url], ['Login', plan.server.username]], accept: 'Publicar dataset', danger: true }))) return;
     if (exportPlan !== plan || exportBusy || exportUnresolved || importArea?.blocks() || exportLocked || contextBusy || serverBusy || catalogBusy || comparisonPath !== plan.path || workspace.revision !== plan.context) return;
     if (Date.now() >= plan.expiresAt) { expireExport(); return; }
-    exportPlan = null; exportOperation = plan.operation; exportUnresolved = true; exportBusy = true; exportPhase = 'execute';
-    rememberExport(plan.operation); exportActivity(); exportNotice('Revalidando e exportando para o destino confirmado. Não feche a página…', 'busy');
+    exportPlan = null;
+    // The snapshot must say "executing" while the dispatch is in flight, never
+    // borrow a previous verified receipt or invent progress.
+    exportReceipt({ ...plan, operation: plan.operation, state: 'executing', message: 'Revalidando e exportando para o destino confirmado. Não feche a página…' });
     try { exportReceipt(await api('/api/exports/dataset/execute', { method: 'POST', body: { operation: plan.operation }, timeout: 40000 })); }
     catch { await recoverExport(); }
   }
@@ -1217,6 +1328,8 @@ import { initWorkbench } from '/workbench.js';
   $('review-export').addEventListener('click', () => void prepareExport({ fromComparison: true }));
   $('export-close').addEventListener('click', () => {
     if (exportBusy || exportUnresolved) return;
+    // Operações restores the exact prior area/task and any reviewed plan.
+    if (returnFromOperationReceipt()) return;
     invalidateExport();
     clearComparison();
     setTask('file');
@@ -1226,12 +1339,13 @@ import { initWorkbench } from '/workbench.js';
   $('export-execute').addEventListener('click', () => void executeExport());
   $('export-recover').addEventListener('click', () => void recoverExport());
 
-  rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks() });
+  rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });
   importArea = initDatasetImport({ $, api, askConfirmation, workspace: () => workspace, session: token,
     ready: () => !!workspace && !contextBusy && !fileBusy && !catalogBusy && !serverBusy && !exportBusy && !exportUnresolved && !rmArea?.blocksContext(),
     changed: exportActivity,
     showTask: (task, options) => setTask(task, options),
     leaveTask: leaveImportTask,
+    onReceiptClose: returnFromOperationReceipt,
     imported: async (path) => {
       const context = workspace?.revision;
       expandedPaths.add('datasets'); const parent = path.slice(0, path.lastIndexOf('/')); expandedPaths.add(parent); await refresh();
@@ -1245,22 +1359,101 @@ import { initWorkbench } from '/workbench.js';
     if (catalogBusy || exportBusy || exportUnresolved || exportLocked || !comparisonFresh() || !comparisonResult || comparisonResult.exact) return;
     void importArea.open(comparisonResult.id, { returnTo: 'comparison' });
   });
-  $('export-receipt-open').addEventListener('click', () => {
-    if (!lastExportReceipt) return;
-    showArea('project');
-    showExportReceipt();
-  });
-  $('import-receipt-open').addEventListener('click', () => {
-    if (!importArea?.showReceipt()) return;
-    showArea('project');
-  });
-  $('rm-receipt-open').addEventListener('click', () => {
-    if (!rmArea?.showReceipt()) return;
-    showArea('rm');
-  });
+  function operationsSnapshot() {
+    return [exportOperationsSnapshot(), importArea?.operationsSnapshot(), rmArea?.operationsSnapshot()].filter(Boolean);
+  }
+  function focusReceipt(domain) {
+    const id = domain === 'rm' ? 'rmf-receipt-heading' : domain === 'import' ? 'import-receipt-heading' : 'review-title';
+    $(id)?.focus({ preventScroll: true });
+  }
+  function revealReceipt(domain) {
+    if (domain === 'rm') {
+      showArea('rm', { refresh: false });
+      if (rmArea?.revealReceipt() === false) return false;
+      focusReceipt('rm');
+      return true;
+    }
+    showArea('project', { refresh: false });
+    if (domain === 'import') {
+      if (importArea?.revealReceipt() === false) return false;
+      focusReceipt('import');
+      return true;
+    }
+    if (domain === 'export') {
+      if (!presentExportReceipt()) return false;
+      focusReceipt('export');
+      return true;
+    }
+    return false;
+  }
+  /**
+   * End a receipt detour by restoring the single work state captured when it
+   * began. Explicit navigation uses this too, so a prior plan/handle is either
+   * restored by its owner or normalized by the existing invalidation rules; it
+   * is never left hidden behind a stale closure.
+   */
+  function endReceiptDetour() {
+    if (!receiptReturn) return false;
+    const saved = receiptReturn;
+    receiptReturn = null;
+    const restored = saved.restore?.() !== false;
+    showArea(saved.area, { refresh: false });
+    if (saved.task === 'comparison') {
+      if (comparisonFresh()) showComparisonTask();
+      else setTask('file');
+    } else if ((saved.task === 'import' || saved.task === 'export') && !restored) setTask('file');
+    else setTask(saved.task);
+    return true;
+  }
+  /**
+   * "Ver resultado" only reveals an existing domain receipt. The prior area and
+   * central task are captured so the domain's back action can restore them
+   * without reopening, re-preparing or reading anything.
+   */
+  function openOperationReceipt(domain) {
+    if (receiptReturn) {
+      if (receiptReturn.domain === domain) {
+        // Same retained receipt: reveal it again without recapturing work or
+        // replacing the original restore handle.
+        return revealReceipt(domain);
+      }
+      // Switching domains first restores the previous presentation. The next
+      // receipt therefore captures the one original work state, not another
+      // receipt detour.
+      endReceiptDetour();
+    }
+    const previous = { area: currentArea, task: activeTask };
+    let restore = null;
+    if (domain === 'export') {
+      restore = showExportReceipt();
+      if (!restore) return false;
+      showArea('project', { refresh: false });
+      focusReceipt('export');
+    } else if (domain === 'import') {
+      restore = importArea?.showReceipt();
+      if (!restore) return false;
+      showArea('project', { refresh: false });
+      focusReceipt('import');
+    } else if (domain === 'rm') {
+      restore = rmArea?.showReceipt();
+      if (!restore) return false;
+      showArea('rm', { refresh: false });
+      focusReceipt('rm');
+    } else return false;
+    receiptReturn = { ...previous, domain, restore };
+    return true;
+  }
+  function returnFromOperationReceipt() {
+    if (!endReceiptDetour()) return false;
+    // The drawer is closed; focus returns to its persistent entry instead of a
+    // hidden row or a panel that may have been unmounted.
+    $('operations-open')?.focus({ preventScroll: true });
+    return true;
+  }
+  operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt });
   updateReceiptNavigation();
   const areas = ['project', 'rm', 'servers'];
-  function showArea(area) {
+  function showArea(area, options = {}) {
     if (area !== 'servers') returnArea = area;
     currentArea = area;
     for (const name of areas) {
@@ -1271,7 +1464,8 @@ import { initWorkbench } from '/workbench.js';
     }
     // Hiding a panel never disposes its editor or discards a form draft.
     if (area === 'servers' && !serverCatalog && !serverBusy) void loadServers();
-    if (area === 'rm') rmArea.showFeatures();
+    // Receipt return passes refresh:false so it never re-reads RM metadata/locals.
+    if (area === 'rm' && options.refresh !== false) rmArea.showFeatures();
     workbench?.setArea(area);
   }
   /**
@@ -1287,6 +1481,10 @@ import { initWorkbench } from '/workbench.js';
     showArea(areas.includes(returnArea) ? returnArea : 'project');
   }
   function activateArea(area) {
+    // Explicit navigation ends the "return to prior work" promise of an open
+    // receipt. Restore its owner's presentation before switching so no plan or
+    // restore handle stays hidden; the receipt itself remains retained.
+    endReceiptDetour();
     if (area === 'servers') openConnections(); else showArea(area);
   }
   $('servers-return').addEventListener('click', returnToWork);

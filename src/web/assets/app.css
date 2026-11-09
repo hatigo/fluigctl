@@ -88,6 +88,28 @@ a { color: var(--accent); }
 [role="tab"][aria-selected="true"] { color: var(--accent); }
 [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 3px; background: var(--accent); border-radius: 3px 3px 0 0; }
 .tab-state { color: var(--warn); font-size: 11px; font-weight: 500; }
+.operations-toggle { flex-wrap: wrap; row-gap: 0; max-width: 100%; }
+.operations-toggle .count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--top-btn-line); color: var(--top-ink); font-size: 11px; line-height: 18px; text-align: center; }
+.operations-toggle[aria-expanded="true"] .count { background: var(--accent-ink); color: var(--accent); }
+.operations-indicator { flex-basis: 100%; color: var(--top-muted); font-size: 9px; font-weight: 500; line-height: 1.2; text-align: left; }
+.operations-toggle[aria-expanded="true"] .operations-indicator { color: var(--accent-ink); }
+.operations-panel { position: fixed; inset: 0 0 0 auto; z-index: 15; width: min(460px, 100%); padding: 18px; overflow: auto; background: var(--surface); border-left: 1px solid var(--line-strong); box-shadow: var(--shadow-strong); }
+.operations-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.operations-heading h2 { margin: 2px 0 4px; font-size: 18px; line-height: 1.3; }
+.operations-heading .section-description { margin-bottom: 0; }
+.operations-panel > .section-description { margin: 10px 0 12px; }
+.operations-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.operations-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.operations-item-body { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.operations-item h3 { margin: 0; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.operations-target { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.operations-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.operations-state .badge { flex-shrink: 0; }
+.operations-identity { margin: 0; color: var(--muted); font: 10px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.operations-action { align-self: start; white-space: nowrap; }
+.operations-empty { display: block; min-height: 0; margin: 12px 0; padding: 16px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); font-size: 12px; text-align: left; }
+.operations-help { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.operations-help p { margin: 8px 0 0; line-height: 1.6; }
 .context-summary { min-width: 0; padding: 18px 16px; background: var(--surface-2); border-left: 1px solid var(--line); overflow: auto; }
 .context-summary h2 { font-size: 15px; line-height: 1.3; margin: 2px 0 10px; }
 .summary-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
@@ -343,6 +365,11 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
   .brand strong { font-size: 18px; }
   .header-divider { margin: 0 2px; }
   .header-actions { width: 100%; justify-content: flex-end; }
+  .operations-toggle { flex: 1 1 100%; justify-content: space-between; }
+  .operations-indicator { flex-basis: auto; margin-left: auto; }
+  .operations-panel { width: 100%; padding: 16px; border-left: 0; }
+  .operations-item { grid-template-columns: minmax(0, 1fr); }
+  .operations-action { justify-self: start; }
   .local-indicator { font-size: 0; }
   .local-indicator span { font-size: 10px; padding: 0; }
   .workbench-shell, .workbench-shell.has-context { display: flex; flex-direction: column; }

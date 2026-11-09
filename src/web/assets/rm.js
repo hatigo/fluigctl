@@ -1,7 +1,7 @@
 import { lineDiff } from '/diff.js';
 
 /** Área do RM: cadastro de servidores RM e consultas SQL (sentenças). Tudo vai ao DOM por textContent. */
-export function initRm({ $, api, askConfirmation, workspace, session, onActivity, contextReady }) {
+export function initRm({ $, api, askConfirmation, workspace, session, onActivity, contextReady, onReceiptClose }) {
   const tone = (id, message, kind = 'info') => { $(id).textContent = message; $(id).dataset.tone = kind; };
   const clear = (el) => el.replaceChildren();
   const li = (child) => { const item = document.createElement('li'); item.appendChild(child); return item; };
@@ -154,7 +154,7 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
   /* ------------------------------ Consultas RM ------------------------------ */
   let featureServers = null, featureBusy = false, view = null, plan = null, operation = null, unresolved = false, locked = false, generation = 0;
   let selectedRm = '', serversRequest = 0, localsRequest = 0, recovering = false;
-  let lastReceipt = null, taskView = 'empty';
+  let lastReceipt = null, taskView = 'empty', statusUnknown = false;
   const storageKey = 'fluigctl-rm-operation';
 
   /**
@@ -413,11 +413,15 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     $('rmf-receipt-target').textContent = 'Alvo indisponível: os dados do envio não foram recuperados nesta sessão.';
   }
   function hasRetainedReceipt() { return !!lastReceipt || (!!operation && (unresolved || locked)); }
-  function receipt(result) {
+  function currentReceipt() {
+    if (!lastReceipt) return null;
+    // A newer operation identity must never inherit the previous target/state.
+    if (operation && lastReceipt.operation !== operation) return null;
+    return lastReceipt;
+  }
+  /** Presentation of a known receipt; lifecycle state stays in receipt()/recover(). */
+  function renderReceipt(result) {
     const terminal = ['verified', 'failed', 'uncertain'].includes(result.state);
-    unresolved = !terminal; locked ||= result.state === 'uncertain';
-    lastReceipt = result;
-    invalidatePlan();
     setRmTask('receipt');
     $('rmf-receipt').dataset.state = result.state;
     receiptTarget(result);
@@ -431,9 +435,42 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     $('rmf-receipt-backup').hidden = !result.backup;
     $('rmf-receipt-backup').textContent = result.backup ? `Cópia da versão anterior: ${result.backup}` : '';
     $('rmf-recover').hidden = terminal;
-    remember(unresolved || locked ? operation : null);
-    tone('rmf-status', result.message, kind);
     refreshRmState();
+  }
+  function renderUnknownReceipt(requested, text) {
+    // Only metadata from this exact operation may be reused; never infer the
+    // old destination from the RM currently selected in the UI.
+    const known = lastReceipt?.operation === requested ? lastReceipt : null;
+    setRmTask('receipt');
+    $('rmf-receipt').dataset.state = 'unknown';
+    $('rmf-receipt-kind').textContent = 'Sem confirmação';
+    $('rmf-receipt-kind').dataset.tone = 'warning';
+    receiptTarget(known);
+    $('rmf-receipt-backup').hidden = !known?.backup;
+    $('rmf-receipt-backup').textContent = known?.backup ? `Cópia da versão anterior: ${known.backup}` : '';
+    tone('rmf-receipt-message', text, 'error');
+    $('rmf-recover').hidden = false;
+    refreshRmState();
+  }
+  /** Presentation-only receipt; never reads status, discards a plan or re-enables execution. */
+  function presentReceipt() {
+    if (!hasRetainedReceipt()) return false;
+    const retained = currentReceipt();
+    if (statusUnknown) renderUnknownReceipt(operation, 'Resultado ainda não consultado. Use Consultar resultado; não reenvie.');
+    else if (retained) renderReceipt(retained);
+    else renderUnknownReceipt(operation, 'Resultado ainda não consultado. Use Consultar resultado; não reenvie.');
+    setRmTask('receipt');
+    return true;
+  }
+  function receipt(result) {
+    statusUnknown = false;
+    const terminal = ['verified', 'failed', 'uncertain'].includes(result.state);
+    unresolved = !terminal; locked ||= result.state === 'uncertain';
+    lastReceipt = result;
+    invalidatePlan();
+    renderReceipt(result);
+    remember(unresolved || locked ? operation : null);
+    tone('rmf-status', result.message, result.state === 'verified' ? 'success' : terminal ? 'error' : 'busy');
   }
   async function recover() {
     if (!operation || recovering) return;
@@ -443,19 +480,8 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
       const result = await api(`/api/rm/sentences/status?operation=${encodeURIComponent(requested)}`);
       if (operation === requested) receipt(result);
     } catch (error) {
-      unresolved = true; remember(requested);
-      setRmTask('receipt');
-      $('rmf-receipt').dataset.state = 'unknown';
-      $('rmf-receipt-kind').textContent = 'Sem confirmação';
-      $('rmf-receipt-kind').dataset.tone = 'warning';
-      // Only reuse metadata from this exact operation; never infer the old
-      // destination from the RM currently selected in the UI.
-      const known = lastReceipt?.operation === requested ? lastReceipt : null;
-      receiptTarget(known);
-      $('rmf-receipt-backup').hidden = !known?.backup;
-      $('rmf-receipt-backup').textContent = known?.backup ? `Cópia da versão anterior: ${known.backup}` : '';
-      tone('rmf-receipt-message', `${error.message} Não reenvie. Consulte o resultado ou confira o RM antes de reiniciar a sessão.`, 'error');
-      $('rmf-recover').hidden = false;
+      unresolved = true; statusUnknown = true; remember(requested);
+      renderUnknownReceipt(requested, `${error.message} Não reenvie. Consulte o resultado ou confira o RM antes de reiniciar a sessão.`);
     } finally { recovering = false; activity(false); }
   }
   async function restore() {
@@ -497,7 +523,12 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
   $('rmf-execute').addEventListener('click', () => void execute());
   $('rmf-recover').addEventListener('click', () => void recover());
   $('rmf-back').addEventListener('click', () => { if (featureBusy || unresolved) return; setRmTask('empty'); $('rmf-empty').focus?.(); });
-  $('rmf-receipt-back').addEventListener('click', () => { if (featureBusy || unresolved) return; setRmTask('empty'); $('rmf-empty').focus?.(); });
+  $('rmf-receipt-back').addEventListener('click', () => {
+    if (featureBusy || unresolved) return;
+    // Operações restores the exact prior RM task (detail/review) and area.
+    if (onReceiptClose?.()) return;
+    setRmTask('empty'); $('rmf-empty').focus?.();
+  });
   $('rmf-plan-close').addEventListener('click', () => { if (featureBusy || unresolved) return; invalidatePlan(); setRmTask(view ? 'detail' : 'empty'); $('rmf-prepare').focus(); });
 
   return {
@@ -508,24 +539,61 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
       return { active: true, name: server?.name || '', url: server?.url || '', prod: !!server?.prod };
     },
     hasReceipt: () => hasRetainedReceipt(),
-    showReceipt() {
-      if (!hasRetainedReceipt()) return false;
-      if (!lastReceipt) {
-        // The retained operation may have no returned metadata after a failed
-        // status lookup. Reveal the existing unknown receipt without calling
-        // status again or borrowing a destination from the current RM.
-        if ($('rmf-receipt').dataset.state !== 'unknown') {
-          $('rmf-receipt').dataset.state = 'unknown';
-          $('rmf-receipt-kind').textContent = 'Sem confirmação';
-          $('rmf-receipt-kind').dataset.tone = 'warning';
-          if (!$('rmf-receipt-message').textContent) tone('rmf-receipt-message', 'Resultado ainda não consultado. Use Consultar resultado; não reenvie.', 'error');
-        }
-        if (!$('rmf-receipt-target').textContent) receiptTarget(null);
-        $('rmf-receipt-backup').hidden = true;
-      }
-      setRmTask('receipt');
-      return true;
+    operationsSnapshot() {
+      if (!hasRetainedReceipt()) return null;
+      const retained = currentReceipt();
+      return {
+        domain: 'rm',
+        state: statusUnknown ? 'unknown' : retained?.state || 'unknown',
+        operation: operation || retained?.operation || null,
+        artifact: retained?.codigo || null,
+        target: retained?.server ? {
+          from: `${retained.project} / ${retained.path}`,
+          to: `RM / ${retained.server.name} · ${retained.server.url}`,
+        } : null,
+      };
     },
+    /** Presentation-only navigation; never calls status or discards a plan. */
+    showReceipt() {
+      if (!hasRetainedReceipt()) return null;
+      // Capture the exact presentation that this receipt is hiding. Restoration
+      // must prove that the same generation, scope, plan and detail still exist;
+      // an old review DOM is never enough to look authorized again.
+      const previousView = taskView, previousScope = scope();
+      const previousPlan = plan, previousDetail = view;
+      if (!presentReceipt()) return null;
+      return () => {
+        const fallback = () => {
+          // Keep an unresolved receipt visible, but never resurrect a stale
+          // review/detail. Terminal receipts are retained through Operações.
+          setRmTask(taskView === 'receipt' && hasRetainedReceipt() && (unresolved || locked) ? 'receipt' : 'empty');
+          return false;
+        };
+        if (previousView === 'review') {
+          if (!previousPlan || !previousPlan.scope || plan !== previousPlan || !current(previousScope) || !current(previousPlan.scope) || Date.now() >= previousPlan.expiresAt) {
+            // Expiration/context changed while the receipt was open: remove the
+            // hidden preparation instead of leaving a usable authorization.
+            if (previousPlan && plan === previousPlan) invalidatePlan();
+            return fallback();
+          }
+          setRmTask('review');
+          return true;
+        }
+        if (previousView === 'detail') {
+          if (!previousDetail || view !== previousDetail || !current(previousScope)) return fallback();
+          setRmTask('detail');
+          return true;
+        }
+        if (previousView === 'receipt') {
+          setRmTask(hasRetainedReceipt() ? 'receipt' : 'empty');
+          return true;
+        }
+        setRmTask('empty');
+        return true;
+      };
+    },
+    /** Re-present an already retained receipt without replacing its restore handle. */
+    revealReceipt: presentReceipt,
     contextChanged(previous, next) {
       if (!previous || previous.revision === next.revision) return;
       ++serversRequest; ++localsRequest;

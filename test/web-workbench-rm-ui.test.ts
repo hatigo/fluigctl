@@ -284,6 +284,8 @@ test('U4 workbench RM and connections: one central RM task, explicit return and 
     const afterRecovery = [writes, reads, lists];
     await b.click('#project-tab');
     await b.click('#servers-tab');
+    await b.click('#operations-open');
+    await b.waitFor('!document.querySelector("#operations-panel").hidden');
     await b.click('#rm-receipt-open');
     await b.waitFor('document.querySelector(".viewer[data-rmf-task=receipt]") && document.querySelector("#rmf-receipt").dataset.state === "verified"');
     assert.match(await b.evaluate<string>('document.querySelector("#rmf-receipt-target").textContent'), /alpha.*alpha\.invalid/);
@@ -306,6 +308,8 @@ test('U4 workbench RM and connections: one central RM task, explicit return and 
     assert.match(await b.evaluate<string>('document.querySelector("#rmf-receipt-target").textContent'), /alpha.*alpha\.invalid/);
     await b.click('#project-tab');
     await b.click('#servers-tab');
+    await b.click('#operations-open');
+    await b.waitFor('!document.querySelector("#operations-panel").hidden');
     await b.click('#rm-receipt-open');
     await b.waitFor('document.querySelector(".viewer[data-rmf-task=receipt]") && document.querySelector("#rmf-receipt").dataset.state === "uncertain"');
     assert.match(await b.evaluate<string>('document.querySelector("#rmf-receipt-target").textContent'), /alpha.*alpha\.invalid/);

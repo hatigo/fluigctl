@@ -299,6 +299,8 @@ test('U3 central Fluig tasks: explicit comparison query, exclusive import/export
     const afterExecute = [importLists, importLoads, writes];
     await b.click('#import-close');
     await b.click('#servers-tab');
+    await b.click('#operations-open');
+    await b.waitFor('!document.querySelector("#operations-panel").hidden');
     await b.click('#import-receipt-open');
     await b.waitFor('document.querySelector("#work-task").dataset.task === "import" && !document.querySelector("#import-receipt").hidden && document.querySelector("#import-receipt").dataset.state === "verified"');
     assert.match(await b.evaluate<string>('document.querySelector("#import-receipt-target").textContent'), /datasets\/dsReceipt\.js/);
@@ -306,6 +308,9 @@ test('U3 central Fluig tasks: explicit comparison query, exclusive import/export
     assert.equal(await b.evaluate('window.__u3Posts'), 1);
     await b.click('#import-close');
     await b.waitFor('document.querySelector("#work-task").dataset.task === "file"');
+    // Operações restores the area that was active before "Ver resultado".
+    await b.click('#project-tab');
+    await b.waitFor('!document.querySelector("#project-panel").hidden');
     assert.ok(before[0]! <= importLists);
   });
 
