@@ -30,7 +30,7 @@ export function diagramSessions(project: Project, parentOrigin: () => string, st
       return serial(async () => {
         if (disposed) throw new ProjectError(409, 'A sessão foi encerrada.');
         const target = project.diagramTarget(path);
-        renderProjectDiagram(project.file(path));
+        renderProjectDiagram(project.diagramFile(path));
         await closeCurrent();
         registry ??= mkdtempSync(join(tmpdir(), 'fluigctl-web-diagram-'));
         let revoked = false;
@@ -39,7 +39,7 @@ export function diagramSessions(project: Project, parentOrigin: () => string, st
           registroDir: registry,
           ...(stateDirectory === undefined ? {} : { undoDir: join(stateDirectory, 'edicoes') }),
           web: {
-            origemPai: parentOrigin(), raizProjeto: target.root, limiteBytes: PROJECT_LIMITS.fileBytes,
+            origemPai: parentOrigin(), raizProjeto: target.root, limiteBytes: PROJECT_LIMITS.diagramBytes,
             validarAcesso(caminhos) {
               if (disposed || revoked) throw new EdicaoInvalida('a sessão do diagrama foi revogada');
               try { target.validate(caminhos); }

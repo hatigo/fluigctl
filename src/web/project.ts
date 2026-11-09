@@ -2,7 +2,17 @@ import { createHash, randomBytes } from 'node:crypto';
 import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync, mkdirSync, writeFileSync, fsyncSync, renameSync, linkSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-export const PROJECT_LIMITS = Object.freeze({ fileBytes: 512 * 1024, entries: 500, scannedEntries: 2000, depth: 32 });
+export const PROJECT_LIMITS = Object.freeze({
+  fileBytes: 512 * 1024,
+  // Studio processes are XML and can be much larger than source files. The
+  // limit is still bounded so a malformed or hostile file cannot exhaust memory.
+  diagramBytes: 16 * 1024 * 1024,
+  diagramObjects: 20_000,
+  diagramSvgBytes: 16 * 1024 * 1024,
+  entries: 500,
+  scannedEntries: 2000,
+  depth: 32,
+});
 
 export class ProjectError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -68,6 +78,51 @@ export function openProject(input: string) {
     return canonical;
   }
 
+  /**
+   * Code stays at 512 KiB. Diagrams get a larger but still bounded limit so
+   * real Studio processes can be opened and edited without unbounded reads.
+   */
+  function readFile(path: string, exclusive: boolean, limitBytes: number): ProjectFile {
+    if (!path) throw new ProjectError(400, 'Selecione um arquivo.');
+    const canonical = checked(path);
+    const before = lstatSync(canonical);
+    if (!before.isFile()) throw new ProjectError(400, 'O caminho não é um arquivo regular.');
+    const fd = openSync(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
+    try {
+      const opened = fstatSync(fd);
+      if (exclusive && opened.nlink !== 1) throw new ProjectError(403, 'O dataset não é um arquivo regular exclusivo.');
+      if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || checked(path) !== canonical) {
+        throw new ProjectError(409, 'O arquivo mudou. Abra novamente.');
+      }
+      // On Linux, verify the descriptor itself, not just the requested path.
+      if (process.platform === 'linux' && !inside(root, realpathSync(`/proc/self/fd/${fd}`))) {
+        throw new ProjectError(403, 'Caminho fora do projeto.');
+      }
+      const base = { path, size: opened.size };
+      if (opened.size > limitBytes) return { ...base, kind: 'too-large' };
+      if (!textExtensions.has(extname(path).toLowerCase()) && !/^(?:Dockerfile|Makefile|LICENSE)$/i.test(basename(path))) return { ...base, kind: 'unsupported' };
+      // Allocate for the actual size, plus one byte to detect growth past the cap.
+      const bytes = Buffer.alloc(Math.min(opened.size, limitBytes) + 1);
+      let length = 0;
+      while (length < bytes.length) {
+        const read = readSync(fd, bytes, length, bytes.length - length, null);
+        if (!read) break;
+        length += read;
+      }
+      if (length > limitBytes) return { ...base, kind: 'too-large' };
+      const after = fstatSync(fd);
+      if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || checked(path) !== canonical) {
+        throw new ProjectError(409, 'O arquivo mudou durante a leitura. Abra novamente.');
+      }
+      const data = bytes.subarray(0, length);
+      let content: string;
+      try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); }
+      catch { return { ...base, kind: 'binary' }; }
+      if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) return { ...base, kind: 'binary' };
+      return { ...base, kind: 'text', content, revision: createHash('sha256').update(data).digest('hex') };
+    } finally { closeSync(fd); }
+  }
+
   return {
     root,
     name: basename(root) || root,
@@ -105,7 +160,7 @@ export function openProject(input: string) {
       };
       const validate = (extras: readonly string[] = []) => {
         if (checked(path) !== file || !lstatSync(file).isFile()) throw new ProjectError(403, 'O caminho do diagrama mudou.');
-        if (lstatSync(file).size > PROJECT_LIMITS.fileBytes) throw new ProjectError(403, 'Diagrama acima do limite de leitura.');
+        if (lstatSync(file).size > PROJECT_LIMITS.diagramBytes) throw new ProjectError(403, `Diagrama acima do limite de ${PROJECT_LIMITS.diagramBytes / (1024 * 1024)} MiB.`);
         const folder = dirname(file);
         const scripts = basename(folder) === 'diagrams' && basename(dirname(folder)) === 'workflow' ? join(dirname(folder), 'scripts') : undefined;
         if (scripts) optionalDirectory(scripts, true);
@@ -253,43 +308,11 @@ export function openProject(input: string) {
       return { path, local: file.content, revision: file.revision };
     },
     file(path: string, exclusive = false): ProjectFile {
-      if (!path) throw new ProjectError(400, 'Selecione um arquivo.');
-      const canonical = checked(path);
-      const before = lstatSync(canonical);
-      if (!before.isFile()) throw new ProjectError(400, 'O caminho não é um arquivo regular.');
-      const fd = openSync(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
-      try {
-        const opened = fstatSync(fd);
-        if (exclusive && opened.nlink !== 1) throw new ProjectError(403, 'O dataset não é um arquivo regular exclusivo.');
-        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || checked(path) !== canonical) {
-          throw new ProjectError(409, 'O arquivo mudou. Abra novamente.');
-        }
-        // On Linux, verify the descriptor itself, not just the requested path.
-        if (process.platform === 'linux' && !inside(root, realpathSync(`/proc/self/fd/${fd}`))) {
-          throw new ProjectError(403, 'Caminho fora do projeto.');
-        }
-        const base = { path, size: opened.size };
-        if (opened.size > PROJECT_LIMITS.fileBytes) return { ...base, kind: 'too-large' };
-        if (!textExtensions.has(extname(path).toLowerCase()) && !/^(?:Dockerfile|Makefile|LICENSE)$/i.test(basename(path))) return { ...base, kind: 'unsupported' };
-        const bytes = Buffer.alloc(PROJECT_LIMITS.fileBytes + 1);
-        let length = 0;
-        while (length < bytes.length) {
-          const read = readSync(fd, bytes, length, bytes.length - length, null);
-          if (!read) break;
-          length += read;
-        }
-        if (length > PROJECT_LIMITS.fileBytes) return { ...base, kind: 'too-large' };
-        const after = fstatSync(fd);
-        if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || checked(path) !== canonical) {
-          throw new ProjectError(409, 'O arquivo mudou durante a leitura. Abra novamente.');
-        }
-        const data = bytes.subarray(0, length);
-        let content: string;
-        try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); }
-        catch { return { ...base, kind: 'binary' }; }
-        if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) return { ...base, kind: 'binary' };
-        return { ...base, kind: 'text', content, revision: createHash('sha256').update(data).digest('hex') };
-      } finally { closeSync(fd); }
+      return readFile(path, exclusive, PROJECT_LIMITS.fileBytes);
+    },
+    /** Diagram reads use the larger Studio-process limit. */
+    diagramFile(path: string): ProjectFile {
+      return readFile(path, false, PROJECT_LIMITS.diagramBytes);
     },
   };
 }

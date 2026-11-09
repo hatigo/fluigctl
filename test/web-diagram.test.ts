@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { PROJECT_LIMITS } from '../src/web/project.js';
 import { startWebApp } from '../src/web/server.js';
 
 const fixturePath = fileURLToPath(new URL('./fixtures/diagrams/processoTeste.process', import.meta.url));
@@ -54,6 +55,21 @@ test('diagram endpoint preserves authentication, origin, schema and project path
   }
 });
 
+test('a diagram above the code read limit but within the diagram limit still renders', async (t) => {
+  const h = await open(t);
+  const original = readFileSync(fixturePath, 'utf8');
+  const padded = original.replace('</xmi:XMI>', `<!--${'x'.repeat(PROJECT_LIMITS.fileBytes)}-->\n</xmi:XMI>`);
+  assert.ok(Buffer.byteLength(padded) > PROJECT_LIMITS.fileBytes);
+  assert.ok(Buffer.byteLength(padded) < PROJECT_LIMITS.diagramBytes);
+  writeFileSync(join(h.root, 'large-valid.process'), padded);
+  const response = await fetch(h.origin + '/api/diagram?path=large-valid.process', { headers: h.headers });
+  assert.equal(response.status, 200);
+  const diagram = await response.json();
+  assert.equal(diagram.kind, 'diagram');
+  assert.match(diagram.svg, /<svg\b/);
+  assert.ok(diagram.size > PROJECT_LIMITS.fileBytes);
+});
+
 test('invalid, empty, oversized and non-diagram files have explicit safe errors, no raw XML fallback', async (t) => {
   const h = await open(t);
   for (const [path, source, status] of [
@@ -62,7 +78,7 @@ test('invalid, empty, oversized and non-diagram files have explicit safe errors,
     ['orphan.process', '<xmi:XMI><pi:Diagram><children><graphicsAlgorithm width="100" height="100"/><link businessObjects="missing"/></children></pi:Diagram></xmi:XMI>', 422],
     ['unsupported.process', '<xmi:XMI><bpmn2:Unknown id="unknown"/><pi:Diagram><children><graphicsAlgorithm width="100" height="100"/><link businessObjects="unknown"/></children></pi:Diagram></xmi:XMI>', 422],
     ['entity.process', '<!DOCTYPE x [<!ENTITY a SYSTEM "file:///etc/passwd">]><xmi:XMI/>', 422],
-    ['large.process', 'x'.repeat(512 * 1024 + 1), 422],
+    ['large.process', 'x'.repeat(PROJECT_LIMITS.diagramBytes + 1), 422],
     ['source.js', 'synthetic-secret', 400],
   ] as const) {
     writeFileSync(join(h.root, path), source);

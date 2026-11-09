@@ -96,6 +96,15 @@ test('file-size, format, binary bytes and invalid UTF-8 are explicitly represent
   for (const path of ['big.js', 'nul.js', 'invalid.js', 'image.png']) assert.ok(!('content' in project.file(path)));
 });
 
+test('diagram reads use a larger limit than code reads, and remain bounded', (t) => {
+  const { root, project } = fixture(t);
+  writeFileSync(join(root, 'large.process'), 'x'.repeat(PROJECT_LIMITS.fileBytes + 1));
+  writeFileSync(join(root, 'huge.process'), 'x'.repeat(PROJECT_LIMITS.diagramBytes + 1));
+  assert.equal(project.file('large.process').kind, 'too-large');
+  assert.equal(project.diagramFile('large.process').kind, 'text');
+  assert.equal(project.diagramFile('huge.process').kind, 'too-large');
+});
+
 test('listings are limited rather than recursively loading the whole project', (t) => {
   const { root, project } = fixture(t);
   for (let i = 0; i <= PROJECT_LIMITS.entries; i++) writeFileSync(join(root, `${i}.js`), '');

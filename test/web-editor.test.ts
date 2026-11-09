@@ -9,6 +9,7 @@ import test from 'node:test';
 import { aplicarEdicao, desfazerUltimaEdicao, hash, trocarNomeNoXml } from '../src/diagram/edit.js';
 import { servirDiagrama } from '../src/diagram/viewer.js';
 import { lerDiagrama } from '../src/push/diagram/modelo.js';
+import { PROJECT_LIMITS } from '../src/web/project.js';
 import { startWebApp } from '../src/web/server.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/diagrams/processoTeste.process', import.meta.url));
@@ -78,6 +79,22 @@ test('editing uses existing rename, move, undo/redo and external-change conflict
   assert.equal(conflict.status, 409);
   assert.equal(taskName(h.file), 'Nome externo');
   assert.equal((await post(url, 'move', { id: 'task5', dx: 10, dy: 0, hash: hash(beforeMove) })).status, 409);
+});
+
+test('a large Studio process opens and edits within the diagram limit', async (t) => {
+  const h = await fixture(t);
+  const source = readFileSync(FIXTURE, 'utf8').replace('</xmi:XMI>', `<!--${'x'.repeat(PROJECT_LIMITS.fileBytes)}-->\n</xmi:XMI>`);
+  assert.ok(Buffer.byteLength(source) > PROJECT_LIMITS.fileBytes);
+  const path = join(h.root, 'workflow/diagrams/large.process');
+  writeFileSync(path, source);
+  const editor = await open(h, 'workflow/diagrams/large.process');
+  assert.match(editor.session, /^[a-f0-9]{32}$/);
+  const state = await (await fetch(editor.url + 'state')).json() as { svg: string };
+  assert.match(state.svg, /<svg\b/);
+  assert.equal((await post(editor.url, 'rename', { id: 'task5', nomeOriginal: 'Preencher > revisar', nomeNovo: 'Grande renomeado' })).status, 200);
+  assert.equal(taskName(path), 'Grande renomeado');
+  assert.ok(Buffer.byteLength(readFileSync(path)) > PROJECT_LIMITS.fileBytes);
+  assert.equal((await fetch(h.origin + '/api/diagram/close?session=' + editor.session, { method: 'POST', headers: h.headers })).status, 200);
 });
 
 test('session open/close require web token, exact Origin and empty body', async (t) => {
@@ -237,7 +254,7 @@ test('failed embedded viewer startup closes the socket it already bound', async 
 test('an oversized edit is refused before file/history writes and undo remains usable', async (t) => {
   const h = await fixture(t);
   const source = readFileSync(h.file, 'utf8');
-  const limit = 512 * 1024;
+  const limit = PROJECT_LIMITS.diagramBytes;
   const padded = source + '<!--' + 'x'.repeat(limit - 1024 - Buffer.byteLength(source) - 7) + '-->';
   writeFileSync(h.file, padded);
   const editor = await open(h);

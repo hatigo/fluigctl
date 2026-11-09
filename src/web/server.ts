@@ -207,7 +207,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       }
       if (url.pathname === '/api/tree') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => project.tree(queryPath(url))));
       if (url.pathname === '/api/file') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => project.file(queryPath(url))));
-      if (url.pathname === '/api/diagram') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => renderProjectDiagram(project.file(queryPath(url)))));
+      if (url.pathname === '/api/diagram') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => renderProjectDiagram(project.diagramFile(queryPath(url)))));
       return reply(res, 404, { error: 'Recurso não disponível.' });
     } catch (error) {
       if (error instanceof ProjectError) return reply(res, error.status, { error: error.message });
