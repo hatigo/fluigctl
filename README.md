@@ -890,6 +890,8 @@ A tela separa o que é do Fluig do que é do RM:
 
 Arquivos de texto abrem em abas independentes; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Trocar de aba preserva o rascunho; abrir um diagrama esconde as abas sem descartá-las. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
 
+Arquivos `events/<id>.js`, `mechanisms/<id>.js` e arquivos dentro de `forms/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente, mantendo a versão ou criando nova quando há campo novo. Produção continua exclusiva do terminal. Processos/diagramas, widgets e layouts ainda não têm publicação pela UI.
+
 Publicar uma sentença pela tela é em duas etapas, como a exportação de datasets: **Preparar** lê o RM e valida o arquivo
 local (mostra se vai criar ou atualizar, e o diff) e só **Enviar ao RM** grava, depois de uma confirmação com
 projeto, arquivo, sentença, RM, destino e usuário. O envio revalida o arquivo local e o que está no RM, guarda a cópia

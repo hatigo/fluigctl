@@ -5,6 +5,7 @@ import { initWorkbench } from '/workbench.js';
 import { initOperations } from '/operations.js';
 import { initFolderBrowser } from '/folders.js';
 import { initSourceEditor } from '/source.js';
+import { initArtifactPublisher } from '/artifacts.js';
 
 (() => {
   'use strict';
@@ -25,7 +26,7 @@ import { initSourceEditor } from '/source.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let rmArea = null, importArea = null, sourceArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
+  let rmArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -189,7 +190,7 @@ import { initSourceEditor } from '/source.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -230,6 +231,21 @@ import { initSourceEditor } from '/source.js';
     $('code').hidden = true;
   }
 
+  function artifactKind(path) {
+    if (/^events\/[^/]+\.js$/.test(path)) return 'event';
+    if (/^mechanisms\/[^/]+\.js$/.test(path)) return 'mechanism';
+    if (/^forms\/[^/]+\//.test(path)) return 'form';
+    return '';
+  }
+
+  function updateArtifactAction() {
+    const kind = artifactKind(selected);
+    const button = $('artifact-publish');
+    button.hidden = !kind;
+    button.disabled = !kind || !workspace?.server || contextBusy || fileBusy || !!sourceArea?.hasDirty();
+    button.title = !kind ? '' : !workspace?.server ? 'Selecione uma Conexão Fluig para publicar' : kind === 'form' ? 'Preparar e revisar a publicação deste formulário' : 'Preparar e revisar a publicação deste artefato';
+  }
+
   function activateDocument(doc) {
     selected = doc.path;
     comparisonPath = datasetId(doc.path) ? doc.path : '';
@@ -242,6 +258,9 @@ import { initSourceEditor } from '/source.js';
     $('file-state').hidden = true;
     $('diagram-viewer').hidden = true;
     $('reload-file').disabled = false;
+    $('artifact-status').hidden = true;
+    $('artifact-status').textContent = '';
+    updateArtifactAction();
     catalogActivity(catalogBusy);
     for (const button of $('files').querySelectorAll('[data-file]')) {
       button.setAttribute('aria-current', String(button.dataset.file === doc.path));
@@ -256,6 +275,9 @@ import { initSourceEditor } from '/source.js';
     $('compare-dataset').hidden = true;
     $('export-dataset').hidden = true;
     $('reload-file').disabled = true;
+    $('artifact-status').hidden = true;
+    $('artifact-status').textContent = '';
+    updateArtifactAction();
     $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
     showFileState('empty', 'Nenhum arquivo aberto', 'Selecione um arquivo no explorador para começar.');
     catalogActivity(catalogBusy);
@@ -303,9 +325,13 @@ import { initSourceEditor } from '/source.js';
     setTask('file');
     $('compare-dataset').hidden = true;
     $('export-dataset').hidden = true;
+    selected = path;
     $('file-name').textContent = path.split('/').at(-1);
     $('file-path').textContent = path;
     $('file-path').hidden = false;
+    $('artifact-status').hidden = true;
+    $('artifact-status').textContent = '';
+    updateArtifactAction();
     $('file-info').textContent = 'Buscando a versão atual no disco.';
     showFileState('loading', 'Abrindo arquivo…', 'O conteúdo é lido diretamente do projeto local.');
     document.querySelector('.viewer').setAttribute('aria-busy', 'true');
@@ -917,6 +943,7 @@ import { initSourceEditor } from '/source.js';
     $('server-fields').disabled = serverBusy || exportBusy || exportUnresolved || !!importArea?.blocks();
     if (importArea?.blocks()) $('rms-fields').disabled = true;
     updateReceiptNavigation();
+    updateArtifactAction();
     workbench?.update();
   }
   function adoptWorkspace(next) {
@@ -1576,6 +1603,17 @@ import { initSourceEditor } from '/source.js';
     onActivate: activateDocument,
     onEmpty: emptyDocument,
   });
+  artifactArea = initArtifactPublisher({
+    api, askConfirmation, notice, session: token,
+    hasDirty: () => !!sourceArea?.hasDirty(),
+    status: (message, tone) => {
+      const element = $('artifact-status');
+      element.hidden = false;
+      element.textContent = message;
+      element.dataset.tone = tone;
+    },
+  });
+  void artifactArea.restore();
   $('import-open').addEventListener('click', (event) => {
     if (!sourceArea?.hasDirty()) return;
     event.preventDefault();
