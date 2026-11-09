@@ -21,7 +21,7 @@ export function initFolderBrowser({ api, currentPath, recent } = {}) {
   const homeButton = $('folder-home');
   const currentButton = $('folder-current');
   const upButton = $('folder-up');
-  let listing = null, request = 0, busy = false, previousFocus = null;
+  let listing = null, request = 0, busy = false, previousFocus = null, inputRevision = 0;
 
   function setStatus(message, tone = 'info') {
     status.textContent = message || '';
@@ -142,7 +142,7 @@ export function initFolderBrowser({ api, currentPath, recent } = {}) {
   }
 
   async function load(path) {
-    const id = ++request;
+    const id = ++request, inputAtStart = inputRevision;
     busy = true;
     setStatus('Carregando pastas…', 'busy');
     render();
@@ -150,7 +150,8 @@ export function initFolderBrowser({ api, currentPath, recent } = {}) {
       const result = await api('/api/folders?path=' + encodeURIComponent(path || ''), { timeout: 10000 });
       if (id !== request || !dialog.open) return;
       listing = result;
-      pathInput.value = result.path;
+      // Do not overwrite a path the user is typing while the listing loads.
+      if (inputRevision === inputAtStart) pathInput.value = result.path;
       folderFilter.value = '';
       busy = false;
       setStatus(result.truncated ? 'A lista de subpastas foi limitada. Refine o filtro ou digite o caminho.' : '');
@@ -193,6 +194,7 @@ export function initFolderBrowser({ api, currentPath, recent } = {}) {
   currentButton?.addEventListener('click', () => { if (currentPath?.()) void load(currentPath()); });
   upButton?.addEventListener('click', () => { if (listing?.parent) void load(listing.parent); });
   search?.addEventListener('input', renderRecents);
+  pathInput?.addEventListener('input', () => { inputRevision++; });
   folderFilter?.addEventListener('input', renderFolders);
   dialog?.addEventListener('close', () => {
     ++request;
