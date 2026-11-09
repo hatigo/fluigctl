@@ -10,15 +10,17 @@ import type { rmSentences } from './rm-sentences.js';
 import { artifactExports, type ArtifactOptions } from './artifact-export.js';
 import { formExports, type FormOptions } from './form-export.js';
 import { diagramExports, type DiagramOptions } from './diagram-export.js';
+import { wcmExports, type WcmOptions } from './wcm-export.js';
 import { pastaBackups } from '../commands/push-dataset.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
-export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; wcm?: WcmOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
   const exports = datasetExports(settings, options.exports);
   const imports = datasetImports(settings, options.imports ?? options.catalog);
   const artifacts = artifactExports(settings, options.artifacts);
   const forms = formExports(settings, options.forms);
   const diagrams = diagramExports(settings, options.diagrams);
+  const wcm = wcmExports(settings, options.wcm);
   function create(path: string) {
     const project = openProject(path, { sourceBackupDirectory: options.sourceBackupDirectory ?? join(pastaBackups(), 'web-source') });
     return { id: randomBytes(16).toString('hex'), project, editors: diagramSessions(project, origin, options.diagramStateDirectory), catalog: datasetCatalog(project, settings, options.catalog) };
@@ -131,6 +133,22 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
     },
     diagramStatus: diagrams.status,
     discardDiagram: diagrams.discard,
+    wcmPrepare(value: unknown, body: unknown) {
+      check(value);
+      if (operations) return fail(409, 'Aguarde a operação em andamento antes de preparar a publicação.');
+      if (!server || !serverRevision) return fail(409, 'Selecione uma Conexão Fluig antes de publicar.');
+      const selection = { context: revision, server, revision: serverRevision };
+      return run(value, ({ project }) => wcm.prepare(project, selection, body));
+    },
+    wcmExecute(value: unknown, body: unknown) {
+      check(value);
+      if (operations) return fail(409, 'Aguarde a operação em andamento antes de publicar.');
+      if (!server || !serverRevision) return fail(409, 'Selecione uma Conexão Fluig antes de publicar.');
+      const selection = { context: revision, server, revision: serverRevision };
+      return run(value, ({ project }) => wcm.execute(project, selection, body));
+    },
+    wcmStatus: wcm.status,
+    discardWcm: wcm.discard,
     sourceSave(value: unknown, body: unknown) {
       check(value);
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 3) return fail(400, 'Campos de gravação inválidos.');
@@ -178,6 +196,6 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       check(value);
       if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
     },
-    async close() { closed = true; artifacts.close(); forms.close(); diagrams.close(); exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
+    async close() { closed = true; artifacts.close(); forms.close(); diagrams.close(); wcm.close(); exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

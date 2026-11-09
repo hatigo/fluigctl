@@ -174,7 +174,7 @@ Este é o primeiro recorte de E5, priorizado pelo usuário antes de E4. **Soment
 
 ## Publicar evento global, mecanismo e formulário
 
-Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process` e arquivos dentro de `forms/<nome>/` oferecem **Publicar no Fluig…**. O fluxo é preparação somente leitura, revisão em modal, envio único e recibo.
+Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget/<nome>/` ou `wcm/layout/<nome>/` oferecem **Publicar no Fluig…**. O fluxo é preparação somente leitura, revisão em modal, envio único e recibo.
 
 - **Evento global:** pode criar ou atualizar. O backend relê a lista inteira, preserva os demais eventos e regrava a lista com o evento revisado. O servidor compila o JavaScript na gravação; a UI não executa código.
 - **Mecanismo:** somente atualização de um mecanismo existente. Criar mecanismo continua exigindo `--create` no terminal, porque o id e os campos do servidor não são adivinhados pela web.
@@ -183,7 +183,8 @@ Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.proce
 - **Resultado:** depois do despacho, erro/timeout/divergência é **incerto**; novas publicações de artefatos ficam bloqueadas até conferir o destino, sem replay. Perder a resposta consulta somente `GET /api/artifacts/status`, sem repetir a escrita. SessionStorage guarda apenas `{session, operation}` para recuperar o recibo após reload.
 - **Formulário:** atualiza um formulário existente a partir da pasta `forms/<nome>/`. A preparação usa o `pushForm` em dry-run, resolve o `documentId` e lê anexos/eventos; campos novos forçam **nova versão**, sem campo novo a versão ativa é mantida. Criação de formulário continua no terminal com `--create`. Não há backup privado local desta publicação; o histórico/versão anterior fica no Fluig. A pasta é revalidada por fingerprint antes do envio.
 - **Processo/diagrama:** atualiza um processo existente. A preparação usa o `pushDiagram` em dry-run e confere o id do processo no destino; a execução importa uma nova versão e a libera. Criação de processo continua no terminal com `--create`. Diagrama, scripts do processo e imagem do Studio são revalidados por fingerprint; não há backup privado local, a versão anterior fica no histórico do Fluig. Erro após o import/liberação é incerto e bloqueia novas publicações de diagramas.
-- **Fora deste recorte:** widgets e layouts. Eles exigem empacotamento WAR próprio e continuam pelo CLI/Studio até a próxima entrega.
+- **Widget/layout WCM:** valida `application.type` e `application.code`, monta o WAR em dry-run, revalida a pasta por fingerprint e envia após confirmação. Widget com Java é recusado pelo mesmo contrato do CLI; o limite web é de 2.000 entradas/20 MiB. O servidor aceita o WAR e instala/atualiza em segundo plano: o recibo confirma o aceite, não a disponibilidade imediata. Não há backup privado local nem rollback automático.
+- **Fora deste recorte:** novos tipos de artefato e criação de processos/formulários pela UI; criação continua no terminal.
 
 ## Ciclo de vida e confinamento do editor
 
@@ -228,7 +229,7 @@ As próximas etapas deverão reutilizar `config.ts`, os serviços em `commands/`
 - Vincular confirmação de push ao alvo/configuração e conteúdo revisados; impedir confirmação repetida, obsoleta ou em destino promovido a produção.
 - Preservar o guard de terminal em produção. Nenhuma integração de produção foi criada ou enfraquecida.
 
-A matriz de capacidades e a sequência E3–E6 continuam no plano. Os incrementos de datasets não declaram aceite completo de E3/E4/E5; E4 cobre somente código de datasets CUSTOM. O recorte de E5 cobre exportação individual de datasets CUSTOM existentes e publicação individual de eventos globais, mecanismos, atualização de formulários existentes e atualização/liberação de processos existentes fora de produção; widgets e layouts continuam pendentes.
+A matriz de capacidades e a sequência E3–E6 continuam no plano. Os incrementos de datasets não declaram aceite completo de E3/E4/E5; E4 cobre somente código de datasets CUSTOM. O recorte de E5 cobre exportação individual de datasets CUSTOM existentes e publicação individual de eventos globais, mecanismos, atualização de formulários existentes, atualização/liberação de processos existentes e envio de widgets/layouts WCM fora de produção; criação de artefatos novos pela UI continua pendente.
 
 ## Build, testes e pacote
 

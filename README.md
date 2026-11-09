@@ -890,7 +890,7 @@ A tela separa o que é do Fluig do que é do RM:
 
 Arquivos de texto abrem em abas independentes; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Trocar de aba preserva o rascunho; abrir um diagrama esconde as abas sem descartá-las. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
 
-Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process` e arquivos dentro de `forms/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente; processo existente recebe nova versão importada e liberada. Produção continua exclusiva do terminal. Widgets e layouts ainda não têm publicação pela UI.
+Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget|layout/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente; processo existente recebe nova versão importada e liberada; widget/layout envia o WAR e a instalação fica assíncrona. Produção continua exclusiva do terminal.
 
 Publicar uma sentença pela tela é em duas etapas, como a exportação de datasets: **Preparar** lê o RM e valida o arquivo
 local (mostra se vai criar ou atualizar, e o diff) e só **Enviar ao RM** grava, depois de uma confirmação com
