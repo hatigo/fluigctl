@@ -3,6 +3,7 @@ import { initRm } from '/rm.js';
 import { initDatasetImport } from '/import.js';
 import { initWorkbench } from '/workbench.js';
 import { initOperations } from '/operations.js';
+import { initFolderBrowser } from '/folders.js';
 
 (() => {
   'use strict';
@@ -942,7 +943,6 @@ import { initOperations } from '/operations.js';
       }
       const next = await api('/api/context', { method: 'POST', body: { revision: previous.revision, kind, value, ...(kind === 'server' ? { serversRevision: previous.serversRevision } : {}) }, timeout: 25000 });
       const changed = adoptWorkspace(next);
-      $('context-folder-form').hidden = true;
       if (changed) await refresh();
     } catch (error) {
       // Recover metadata only. A lost acknowledgement never retries selection or a transfer.
@@ -958,9 +958,15 @@ import { initOperations } from '/operations.js';
   }
   $('context-project').addEventListener('change', () => void selectContext('project', $('context-project').value));
   $('catalog-server').addEventListener('change', () => void selectContext('server', $('catalog-server').value || null));
-  $('context-open').addEventListener('click', () => { $('context-folder-form').hidden = false; $('context-folder').focus(); });
-  $('context-folder-cancel').addEventListener('click', () => { $('context-folder-form').hidden = true; $('context-open').focus(); });
-  $('context-folder-form').addEventListener('submit', (event) => { event.preventDefault(); if ($('context-folder-form').reportValidity()) void selectContext('project', $('context-folder').value); });
+  $('context-folder-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!$('context-folder-form').reportValidity()) return;
+    // Close the switcher before asking for the project-change confirmation so
+    // two modal dialogs are never stacked.
+    $('workspace-dialog').close();
+    $('context-open').focus();
+    void selectContext('project', $('context-folder').value);
+  });
   async function openComparisonTask() {
     const path = comparisonPath, generation = catalogGeneration;
     if (!path) return;
@@ -1508,5 +1514,10 @@ import { initOperations } from '/operations.js';
     };
   }
   workbench = initWorkbench({ summary: contextSummary, openConnections });
+  initFolderBrowser({
+    api,
+    currentPath: () => workspace?.project.path || '',
+    recent: () => workspace?.projects || [],
+  });
   void start();
 })();

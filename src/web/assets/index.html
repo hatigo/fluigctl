@@ -26,15 +26,10 @@
   </section>
   <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true">
     <label>Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
-    <button id="context-open" type="button" class="button-small" disabled>Abrir outra pasta</button>
+    <button id="context-open" type="button" class="button-small" disabled>Trocar workspace…</button>
     <label>Conexão Fluig<select id="catalog-server" disabled aria-label="Conexão Fluig"><option value="">Sem conexão · trabalho local</option></select></label>
     <span id="context-environment" class="badge">Local</span>
     <p id="context-status" role="status" aria-live="polite">Carregando contexto local…</p>
-    <form id="context-folder-form" hidden>
-      <label>Pasta do projeto neste computador<input id="context-folder" required maxlength="4096" placeholder="Caminho absoluto da pasta" autocomplete="off" spellcheck="false"></label>
-      <button id="context-folder-cancel" type="button">Cancelar</button><button id="context-folder-submit" type="submit">Abrir projeto</button>
-      <small>Somente um projeto ativo. Recentes ficam nesta sessão; nenhum arquivo de configuração é gravado.</small>
-    </form>
   </section>
   <div id="workbench-shell" class="workbench-shell">
   <nav class="workspace-nav" aria-label="Atividades do workspace">
@@ -304,6 +299,31 @@
     <details class="summary-help"><summary>Como o contexto é usado</summary><p>Somente leitura aqui. A seleção de conexão e as ações de consultar, preparar e publicar continuam na tarefa central, uma por etapa. Esta área não faz login nem consulta servidores.</p></details>
   </aside>
   </div>
+  <dialog id="workspace-dialog" class="confirmation-dialog workspace-dialog" aria-labelledby="workspace-title" aria-describedby="workspace-description">
+    <div class="modal-heading"><span class="modal-icon" aria-hidden="true">▤</span><div><span class="eyebrow">WORKSPACE</span><h2 id="workspace-title" tabindex="-1">Trocar workspace</h2></div></div>
+    <p id="workspace-description" class="section-description">Escolha um workspace recente ou navegue pelas pastas. Somente diretórios visíveis são listados; arquivos não são lidos.</p>
+    <div class="workspace-grid">
+      <section class="workspace-recents" aria-labelledby="workspace-recents-title">
+        <div class="section-heading"><h3 id="workspace-recents-title">Recentes</h3><span class="badge">sessão</span></div>
+        <label class="workspace-search-label">Buscar workspace<input id="workspace-search" type="search" autocomplete="off" spellcheck="false" placeholder="Nome ou caminho"></label>
+        <ul id="workspace-recent-list" class="workspace-recent-list" aria-label="Workspaces recentes"></ul>
+        <p id="workspace-recent-empty" class="empty-state workspace-empty" hidden>Nenhum workspace recente nesta sessão. Navegue pelas pastas ao lado.</p>
+      </section>
+      <section class="workspace-browser" aria-labelledby="workspace-browser-title">
+        <div class="section-heading"><h3 id="workspace-browser-title">Navegar</h3><div class="folder-toolbar"><button id="folder-home" class="button-small" type="button">Início</button><button id="folder-current" class="button-small" type="button">Atual</button><button id="folder-up" class="button-small" type="button">Acima</button></div></div>
+        <nav id="workspace-breadcrumb" class="workspace-breadcrumb" aria-label="Caminho da pasta"></nav>
+        <label class="workspace-search-label">Filtrar subpastas<input id="folder-filter" type="search" autocomplete="off" spellcheck="false" placeholder="Nome da subpasta"></label>
+        <p id="folder-status" class="section-description" role="status" aria-live="polite"></p>
+        <ul id="folder-list" class="folder-list" aria-label="Subpastas"></ul>
+        <p id="folder-empty" class="empty-state folder-empty" hidden>Nenhuma pasta carregada.</p>
+      </section>
+    </div>
+    <form id="context-folder-form" class="workspace-open-form" hidden>
+      <label>Pasta selecionada<input id="context-folder" required maxlength="4096" placeholder="Caminho absoluto da pasta" autocomplete="off" spellcheck="false"></label>
+      <div class="modal-actions"><button id="context-folder-cancel" type="button">Cancelar</button><button id="context-folder-submit" class="button-primary" type="submit">Abrir workspace</button></div>
+      <small>Somente um projeto ativo. Recentes ficam nesta sessão; nenhum arquivo de configuração é gravado.</small>
+    </form>
+  </dialog>
   <dialog id="confirmation-dialog" class="confirmation-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
     <form id="confirmation-form" method="dialog">
       <div class="modal-heading"><span id="confirmation-icon" class="modal-icon" aria-hidden="true">?</span><div><span class="eyebrow">CONFIRMAÇÃO</span><h2 id="confirmation-title"></h2></div></div>

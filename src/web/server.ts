@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { PROJECT_LIMITS, ProjectError } from './project.js';
+import { listFolders } from './folders.js';
 import { renderProjectDiagram } from './diagram.js';
 import { serverSettings, type ServerOptions } from './servers.js';
 import { type CatalogOptions } from './catalog.js';
@@ -20,6 +21,7 @@ const ASSETS = {
   '/import.js': ['import.js', 'text/javascript; charset=utf-8'],
   '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
   '/operations.js': ['operations.js', 'text/javascript; charset=utf-8'],
+  '/folders.js': ['folders.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
 } as const;
 
@@ -189,6 +191,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, context.list());
       }
+      if (url.pathname === '/api/folders') return reply(res, 200, listFolders(queryPath(url)));
       if (url.pathname === '/api/project') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => ({ name: project.name, readOnly: false, codeReadOnly: true, diagramEditing: true, limits: PROJECT_LIMITS })));

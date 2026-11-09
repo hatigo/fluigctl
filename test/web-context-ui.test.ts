@@ -31,7 +31,7 @@ test('global project/server context in Firefox: reuse, safe folder changes, draf
     await b.click('#catalog-query');
     await b.waitFor('!document.querySelector("#catalog-query").disabled && !document.querySelector("#catalog-comparison").hidden');
   };
-  const folderForm = async (path: string) => { await b.click('#context-open'); await b.fill('context-folder', path); };
+  const folderForm = async (path: string) => { await b.click('#context-open'); await b.waitFor('document.querySelector("#workspace-dialog").open'); await b.fill('context-folder', path); };
   const currentProject = (path: string) => `document.querySelector('#context-project').value === ${JSON.stringify(path)} && !document.querySelector('#context-project').disabled && document.querySelector('#files button') && document.querySelector('#files').getAttribute('aria-busy') === 'false'`;
   await b.waitFor(currentProject(a));
 
@@ -62,10 +62,11 @@ test('global project/server context in Firefox: reuse, safe folder changes, draf
     await b.waitFor('document.querySelector("#context-status").textContent.includes("Confira o contexto") && !document.querySelector("#context-project").disabled');
     assert.equal(await b.evaluate('document.querySelector("#context-project").value'), a);
     assert.equal(await b.evaluate('document.querySelector("#content").textContent'), 'another dataset');
-    await b.fill('context-folder', bRoot); await b.confirmAction(() => b.click('#context-folder-submit'), false);
+    await folderForm(bRoot); await b.confirmAction(() => b.click('#context-folder-submit'), false);
     await b.waitFor('!document.querySelector("#context-project").disabled');
     assert.equal(await b.evaluate('document.querySelector("#context-project").value'), a);
-    await b.click('#context-folder-cancel');
+    await b.click('#context-open'); await b.waitFor('document.querySelector("#workspace-dialog").open');
+    await b.click('#context-folder-cancel'); await b.waitFor('!document.querySelector("#workspace-dialog").open');
   });
   await t.test('new folder clears old source/server, retains global connection draft and remembers both folders', async () => {
     await folderForm(bRoot); const prompt = await b.confirmAction(() => b.click('#context-folder-submit')); assert.ok(prompt.message.includes(bRoot));
@@ -101,7 +102,7 @@ test('global project/server context in Firefox: reuse, safe folder changes, draf
     const discard = await b.confirmAction(async () => undefined, false); assert.match(discard.message, /Descart/); assert.match(discard.message, /trocar o projeto/);
     await b.waitFor('!document.querySelector("#context-project").disabled'); assert.equal(await b.evaluate('document.querySelector("#context-project").value'), a);
     assert.equal(await b.evaluate('document.querySelector("#name-input").value', false, child), 'unsaved context draft');
-    await b.confirmAction(() => b.click('#context-folder-submit')); await b.confirmAction(async () => undefined);
+    await folderForm(bRoot); await b.confirmAction(() => b.click('#context-folder-submit')); await b.confirmAction(async () => undefined);
     await b.waitFor(currentProject(bRoot)); assert.deepEqual(readFileSync(diagram), originalDiagram);
   });
   await t.test('explicitly reopening the same folder starts a fresh project context rather than leaving stale source/editor state', async () => {
