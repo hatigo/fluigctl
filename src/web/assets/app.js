@@ -190,7 +190,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|diagrams|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -235,6 +235,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     if (/^events\/[^/]+\.js$/.test(path)) return 'event';
     if (/^mechanisms\/[^/]+\.js$/.test(path)) return 'mechanism';
     if (/^forms\/[^/]+\//.test(path)) return 'form';
+    if (/^workflow\/diagrams\/[^/]+\.process$/.test(path)) return 'diagram';
     return '';
   }
 
@@ -243,7 +244,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     const button = $('artifact-publish');
     button.hidden = !kind;
     button.disabled = !kind || !workspace?.server || contextBusy || fileBusy || !!sourceArea?.hasDirty();
-    button.title = !kind ? '' : !workspace?.server ? 'Selecione uma Conexão Fluig para publicar' : kind === 'form' ? 'Preparar e revisar a publicação deste formulário' : 'Preparar e revisar a publicação deste artefato';
+    button.title = !kind ? '' : !workspace?.server ? 'Selecione uma Conexão Fluig para publicar' : kind === 'form' ? 'Preparar e revisar a publicação deste formulário' : kind === 'diagram' ? 'Preparar e revisar a publicação deste processo' : 'Preparar e revisar a publicação deste artefato';
   }
 
   function activateDocument(doc) {

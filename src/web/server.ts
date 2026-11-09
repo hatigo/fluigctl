@@ -11,6 +11,7 @@ import type { ImportOptions } from './dataset-import.js';
 import type { ExportOptions } from './dataset-export.js';
 import type { ArtifactOptions } from './artifact-export.js';
 import type { FormOptions } from './form-export.js';
+import type { DiagramOptions } from './diagram-export.js';
 import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
 import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
@@ -83,7 +84,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -120,6 +121,14 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname.endsWith('/discard')) return reply(res, 200, context.discardImport(await jsonBody(req)));
         const action = url.pathname.endsWith('/list') ? 'list' : url.pathname.endsWith('/prepare') ? 'prepare' : 'execute';
         return reply(res, 200, await context.importDataset(req.headers['x-fluigctl-context'], action, () => jsonBody(req)));
+      }
+      if (req.method === 'POST' && ['/api/diagrams/prepare', '/api/diagrams/execute', '/api/diagrams/discard'].includes(url.pathname)) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        if (url.pathname.endsWith('/discard')) return reply(res, 200, context.discardDiagram(await jsonBody(req)));
+        const body = await jsonBody(req);
+        return reply(res, 200, await (url.pathname.endsWith('/prepare') ? context.diagramPrepare(req.headers['x-fluigctl-context'], body) : context.diagramExecute(req.headers['x-fluigctl-context'], body)));
       }
       if (req.method === 'POST' && ['/api/forms/prepare', '/api/forms/execute', '/api/forms/discard'].includes(url.pathname)) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -208,6 +217,10 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       if (url.pathname === '/api/imports/dataset/status') {
         if ([...url.searchParams.keys()].some((key) => key !== 'operation') || url.searchParams.getAll('operation').length !== 1) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, context.importStatus(url.searchParams.get('operation')!));
+      }
+      if (url.pathname === '/api/diagrams/status') {
+        if ([...url.searchParams.keys()].some((key) => key !== 'operation') || url.searchParams.getAll('operation').length !== 1) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, context.diagramStatus(url.searchParams.get('operation')!));
       }
       if (url.pathname === '/api/forms/status') {
         if ([...url.searchParams.keys()].some((key) => key !== 'operation') || url.searchParams.getAll('operation').length !== 1) throw new ProjectError(400, 'Parâmetros inválidos.');

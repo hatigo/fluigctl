@@ -20,11 +20,12 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
   }
   function details(result) {
     return [
-      ['Artefato', result.type === 'event' ? `Evento global ${result.id}` : result.type === 'mechanism' ? `Mecanismo ${result.id}` : `Formulário ${result.id}`],
+      ['Artefato', result.type === 'event' ? `Evento global ${result.id}` : result.type === 'mechanism' ? `Mecanismo ${result.id}` : result.type === 'diagram' ? `Processo ${result.id}` : `Formulário ${result.id}`],
       ['Origem', `${result.project} / ${result.path}`],
       ['Destino', `${result.server.name} · ${result.server.url}`],
       ['Ação', result.action === 'create' ? 'Criar' : 'Atualizar'],
-      ['Tamanho', result.type === 'form' ? `${result.attachments} anexo(s), ${result.events} evento(s)` : `${result.bytes} bytes`],
+      ['Tamanho', result.type === 'form' ? `${result.attachments} anexo(s), ${result.events} evento(s)` : result.type === 'diagram' ? 'nova versão do processo' : `${result.bytes} bytes`],
+      ...(result.type === 'diagram' ? [['Efeito', 'Importar e liberar a versão no destino']] : []),
       ...(result.type === 'form' ? [['Versão', result.version === '2' ? 'Nova versão' : 'Manter versão'], ['Campos novos', (result.camposNovos ?? []).join(', ') || 'nenhum']] : []),
       ...(result.avisos?.length ? [['Avisos', result.avisos.join(' ')] ] : []),
     ];
@@ -47,8 +48,9 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
     if (!path) return;
     if (hasDirty?.()) { show('Salve ou descarte as alterações do arquivo antes de publicar.', 'error'); return; }
     const form = /^forms\/([^/]+)\//.exec(path);
+    const diagram = /^workflow\/diagrams\/[^/]+\.process$/.test(path);
     const target = form ? `forms/${form[1]}` : path;
-    const base = form ? '/api/forms' : '/api/artifacts';
+    const base = diagram ? '/api/diagrams' : form ? '/api/forms' : '/api/artifacts';
     show('Preparando publicação…', 'busy');
     let plan;
     try {
@@ -73,14 +75,16 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
       return;
     }
     const allow = await askConfirmation({
-      title: plan.type === 'event' ? 'Publicar evento global?' : plan.type === 'mechanism' ? 'Publicar mecanismo?' : 'Publicar formulário?',
+      title: plan.type === 'event' ? 'Publicar evento global?' : plan.type === 'mechanism' ? 'Publicar mecanismo?' : plan.type === 'diagram' ? 'Publicar processo?' : 'Publicar formulário?',
       message: plan.type === 'event'
         ? 'A lista de eventos do servidor será regravada com este evento; os demais eventos serão preservados. Nenhum código será executado.'
         : plan.type === 'mechanism'
           ? 'O código do mecanismo será substituído no destino. Nenhum código será executado.'
-          : plan.version === '2'
-            ? 'Há campo novo: o Fluig exige uma nova versão do formulário. A versão atual permanece no histórico; nada será executado.'
-            : 'A versão ativa do formulário será atualizada; nada será executado.',
+          : plan.type === 'diagram'
+            ? 'O processo existente receberá uma nova versão importada e liberada. A versão anterior permanece no histórico do Fluig; nenhum código será executado pela UI.'
+            : plan.version === '2'
+              ? 'Há campo novo: o Fluig exige uma nova versão do formulário. A versão atual permanece no histórico; nada será executado.'
+              : 'A versão ativa do formulário será atualizada; nada será executado.',
       details: details(plan),
       accept: 'Publicar',
       danger: true,
@@ -105,7 +109,7 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
   async function restore() {
     try {
       const value = JSON.parse(sessionStorage.getItem(key) || 'null');
-      if (value?.session === session && /^[a-f0-9]{32}$/.test(value.operation)) { operation = value.operation; endpoint = value.endpoint === '/api/forms' ? '/api/forms' : '/api/artifacts'; }
+      if (value?.session === session && /^[a-f0-9]{32}$/.test(value.operation)) { operation = value.operation; endpoint = value.endpoint === '/api/forms' || value.endpoint === '/api/diagrams' ? value.endpoint : '/api/artifacts'; }
       else if (value) sessionStorage.removeItem(key);
     } catch { /* No replay. */ }
     if (operation) await recover(operation, endpoint);
