@@ -888,7 +888,7 @@ A tela separa o que é do Fluig do que é do RM:
 - **Servidores**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,
   criar, editar, testar e salvar. O de RM é o mesmo `rm.json` do `fluigctl rm`.
 
-Arquivos de texto abrem em leitura; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
+Arquivos de texto abrem em abas independentes; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Trocar de aba preserva o rascunho; abrir um diagrama esconde as abas sem descartá-las. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
 
 Publicar uma sentença pela tela é em duas etapas, como a exportação de datasets: **Preparar** lê o RM e valida o arquivo
 local (mostra se vai criar ou atualizar, e o diff) e só **Enviar ao RM** grava, depois de uma confirmação com

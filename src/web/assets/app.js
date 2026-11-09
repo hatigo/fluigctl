@@ -99,10 +99,6 @@ import { initSourceEditor } from '/source.js';
 
   async function canLeaveEditor(request, action = 'trocar/reler o arquivo') {
     if (sourceArea?.isBusy()) { notice('Aguarde a gravação do arquivo antes de trocar ou reler o arquivo.', true); return false; }
-    if (sourceArea?.hasDirty()) {
-      const allow = await sourceArea.canLeave(action);
-      if (!allow || request !== fileRequest) return false;
-    }
     const current = editor;
     if (!current) return true;
     let state;
@@ -127,7 +123,6 @@ import { initSourceEditor } from '/source.js';
   function clearEditor(keepalive = false) {
     const old = editor;
     editor = null;
-    sourceArea?.close();
     $('diagram-frame').removeAttribute('src');
     $('diagram-viewer').hidden = true;
     $('code').hidden = true;
@@ -235,15 +230,72 @@ import { initSourceEditor } from '/source.js';
     $('code').hidden = true;
   }
 
-  async function openFile(path) {
+  function activateDocument(doc) {
+    selected = doc.path;
+    comparisonPath = datasetId(doc.path) ? doc.path : '';
+    $('file-name').textContent = doc.path.split('/').at(-1);
+    $('file-path').textContent = doc.path;
+    $('file-path').hidden = false;
+    $('file-info').textContent = `${doc.size} bytes · UTF-8 · edição local explícita`;
+    $('compare-dataset').hidden = !comparisonPath;
+    $('export-dataset').hidden = !comparisonPath;
+    $('file-state').hidden = true;
+    $('diagram-viewer').hidden = true;
+    $('reload-file').disabled = false;
+    catalogActivity(catalogBusy);
+    for (const button of $('files').querySelectorAll('[data-file]')) {
+      button.setAttribute('aria-current', String(button.dataset.file === doc.path));
+    }
+  }
+
+  function emptyDocument() {
+    selected = '';
+    comparisonPath = '';
+    $('file-name').textContent = 'Nenhum arquivo aberto';
+    $('file-path').hidden = true;
+    $('compare-dataset').hidden = true;
+    $('export-dataset').hidden = true;
+    $('reload-file').disabled = true;
+    $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
+    showFileState('empty', 'Nenhum arquivo aberto', 'Selecione um arquivo no explorador para começar.');
+    catalogActivity(catalogBusy);
+  }
+
+  async function openFile(path, options = {}) {
     if (exportBusy || exportUnresolved || importArea?.blocks()) { notice('Aguarde ou consulte o resultado da transferência antes de trocar o arquivo.', true); return; }
     const request = ++fileRequest;
-    if (!(await canLeaveEditor(request)) || request !== fileRequest) return;
+    const isDiagram = path.toLowerCase().endsWith('.process');
+    const reload = options.reload === true;
+    if (isDiagram) {
+      if (!(await canLeaveEditor(request)) || request !== fileRequest) return;
+      sourceArea?.hide();
+    } else if (!reload && sourceArea?.has(path)) {
+      if (editor) {
+        if (!(await canLeaveEditor(request)) || request !== fileRequest) return;
+        clearEditor();
+      }
+      endReceiptDetour();
+      importArea?.fileChanged();
+      setTask('file');
+      invalidateCatalog();
+      comparisonPath = '';
+      sourceArea.activate(path);
+      return;
+    } else {
+      if (reload && sourceArea?.has(path)) {
+        if (sourceArea.isBusy()) { notice('Aguarde a gravação do arquivo antes de reler.', true); return; }
+        if (!(await sourceArea.canLeave('reler o arquivo')) || request !== fileRequest) return;
+        sourceArea.remove(path);
+      }
+      if (editor) {
+        if (!(await canLeaveEditor(request)) || request !== fileRequest) return;
+        clearEditor();
+      }
+    }
     // A confirmed explicit file navigation ends the receipt detour first, so a
     // hidden preparation is settled by its owner instead of orphaned.
     endReceiptDetour();
     importArea?.fileChanged();
-    selected = path;
     fileBusy = true;
     contextActivity();
     invalidateCatalog();
@@ -251,8 +303,6 @@ import { initSourceEditor } from '/source.js';
     setTask('file');
     $('compare-dataset').hidden = true;
     $('export-dataset').hidden = true;
-    clearEditor();
-    $('content').textContent = '';
     $('file-name').textContent = path.split('/').at(-1);
     $('file-path').textContent = path;
     $('file-path').hidden = false;
@@ -267,7 +317,6 @@ import { initSourceEditor } from '/source.js';
     }
     notice('Lendo arquivo…');
     try {
-      const isDiagram = path.toLowerCase().endsWith('.process');
       const file = await api(`/api/${isDiagram ? 'diagram/open' : 'file'}?path=${encodeURIComponent(path)}`, isDiagram ? { method: 'POST' } : {});
       if (request !== fileRequest) {
         if (isDiagram) void closeSession(file.session).catch(() => {});
@@ -288,16 +337,12 @@ import { initSourceEditor } from '/source.js';
       $('file-info').textContent = `${file.size} bytes · ${file.kind === 'text' ? 'UTF-8 · edição local explícita' : messages[file.kind]}`;
       // Even authored HTML/SVG/JavaScript is text, never inserted as markup.
       if (file.kind === 'text') {
-        $('content').textContent = file.content;
-        sourceArea?.open({ path, content: file.content, revision: file.revision });
-        comparisonPath = datasetId(path) ? path : '';
-        $('compare-dataset').hidden = !comparisonPath;
-        $('export-dataset').hidden = !comparisonPath;
-        catalogActivity(catalogBusy);
-        $('code').hidden = false;
-        $('file-state').hidden = true;
-      } else showFileState('unsupported', 'Prévia indisponível', messages[file.kind] || 'Este formato não tem visualização de texto.');
-      notice('Arquivo consultado. Use “Editar” para alterar o texto e “Salvar” para gravar; nada é executado.');
+        sourceArea?.open({ path, content: file.content, revision: file.revision, size: file.size });
+        notice('Arquivo consultado. Use “Editar” para alterar o texto e “Salvar” para gravar; nada é executado.');
+      } else {
+        sourceArea?.hide();
+        showFileState('unsupported', 'Prévia indisponível', messages[file.kind] || 'Este formato não tem visualização de texto.');
+      }
     } catch (error) {
       if (request !== fileRequest) return;
       $('file-info').textContent = 'O arquivo não foi carregado.';
@@ -404,7 +449,7 @@ import { initSourceEditor } from '/source.js';
   });
   addEventListener('pagehide', () => clearEditor(true));
   $('refresh').addEventListener('click', () => void refresh());
-  $('reload-file').addEventListener('click', () => { if (selected) void openFile(selected); });
+  $('reload-file').addEventListener('click', () => { if (selected) void openFile(selected, { reload: true }); });
 
   async function start() {
     if (!/^[a-f0-9]{64}$/.test(token)) {
@@ -912,7 +957,7 @@ import { initSourceEditor } from '/source.js';
     if (projectChanged) {
       ++fileRequest; ++treeGeneration;
       fileBusy = false; selected = ''; comparisonPath = '';
-      expandedPaths.clear(); clearEditor();
+      expandedPaths.clear(); clearEditor(); sourceArea?.closeAll();
       $('content').textContent = ''; $('file-name').textContent = 'Nenhum arquivo aberto';
       $('file-path').hidden = true; $('compare-dataset').hidden = true; $('export-dataset').hidden = true; $('reload-file').disabled = true;
       $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
@@ -948,6 +993,7 @@ import { initSourceEditor } from '/source.js';
       if (kind === 'project') {
         if (!(await askConfirmation({ title: 'Trocar o projeto ativo?', message: 'O editor atual será encerrado e o servidor será desmarcado. Nenhum arquivo será transferido.', details: [['Pasta', value]], accept: 'Abrir projeto' })) || workspace !== previous) return;
         if (!(await canLeaveEditor(++fileRequest, 'trocar o projeto'))) return;
+        if (!(await (sourceArea?.canLeaveAll('trocar o projeto') ?? true))) return;
       }
       const next = await api('/api/context', { method: 'POST', body: { revision: previous.revision, kind, value, ...(kind === 'server' ? { serversRevision: previous.serversRevision } : {}) }, timeout: 25000 });
       const changed = adoptWorkspace(next);
@@ -1524,7 +1570,12 @@ import { initSourceEditor } from '/source.js';
       rm: currentArea === 'rm' ? (rmArea?.summary() || { active: true }) : { active: false },
     };
   }
-  sourceArea = initSourceEditor({ $, api, askConfirmation, notice, onSaved: (result) => { $('file-info').textContent = `${result.size} bytes · UTF-8 · edição local explícita`; } });
+  sourceArea = initSourceEditor({
+    $, api, askConfirmation, notice,
+    onSaved: (result) => { $('file-info').textContent = `${result.size} bytes · UTF-8 · edição local explícita`; },
+    onActivate: activateDocument,
+    onEmpty: emptyDocument,
+  });
   $('import-open').addEventListener('click', (event) => {
     if (!sourceArea?.hasDirty()) return;
     event.preventDefault();

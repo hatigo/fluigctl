@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,6 +11,8 @@ test('local source editing uses explicit save, revision conflict and discard con
   const home = mkdtempSync(join(tmpdir(), 'web-source-ui-'));
   const root = join(home, 'project');
   mkdirSync(join(root, 'datasets'), { recursive: true });
+  mkdirSync(join(root, 'workflow/diagrams'), { recursive: true });
+  copyFileSync(new URL('./fixtures/diagrams/processoTeste.process', import.meta.url), join(root, 'workflow/diagrams/flow.process'));
   const file = join(root, 'datasets/ds.js');
   writeFileSync(file, 'const old = true;\n');
   writeFileSync(join(root, 'datasets/other.js'), 'const other = true;\n');
@@ -67,14 +69,35 @@ test('local source editing uses explicit save, revision conflict and discard con
   await b.click('#source-edit');
   await b.waitFor('!document.querySelector("#source-editor").hidden');
   await setEditor('const unsaved = true;\n');
-  await b.confirmAction(() => b.click('[data-file="datasets/other.js"]'), false);
-  assert.equal(await b.evaluate('document.querySelector("#file-path").textContent'), 'datasets/ds.js');
-  await b.confirmAction(() => b.click('[data-file="datasets/other.js"]'));
+  await b.click('[data-file="datasets/other.js"]');
   await b.waitFor('document.querySelector("#file-path").textContent === "datasets/other.js" && !document.querySelector("#code").hidden');
   assert.equal(await b.evaluate('document.querySelector("#content").textContent'), 'const other = true;\n');
+  assert.equal(await b.evaluate('document.querySelector("#document-tabs").textContent.includes("ds.js •")'), true);
+  await b.screenshot('source-tabs');
+
+  await b.evaluate('[...document.querySelectorAll("#document-tabs .doc-tab")].find((button) => button.textContent.includes("ds.js")).click()');
+  await b.waitFor('document.querySelector("#file-path").textContent === "datasets/ds.js" && !document.querySelector("#source-editor").hidden');
+  assert.equal(await b.evaluate('document.querySelector("#source-editor").value'), 'const unsaved = true;\n');
+
+  await b.confirmAction(() => b.evaluate('[...document.querySelectorAll("#document-tabs .doc-close")].find((button) => button.getAttribute("aria-label") === "Fechar ds.js").click()'), false);
+  assert.equal(await b.evaluate('document.querySelector("#document-tabs").textContent.includes("ds.js")'), true);
+  await b.confirmAction(() => b.evaluate('[...document.querySelectorAll("#document-tabs .doc-close")].find((button) => button.getAttribute("aria-label") === "Fechar ds.js").click()'));
+  await b.waitFor('!document.querySelector("#document-tabs").textContent.includes("ds.js") && document.querySelector("#file-path").textContent === "datasets/other.js"');
+
+  await b.click('#source-edit');
+  await setEditor('const otherDraft = true;\n');
+  await b.evaluate('[...document.querySelectorAll("#files button")].find((button) => button.textContent.includes("workflow")).click()');
+  await b.waitFor('[...document.querySelectorAll("#files button")].some((button) => button.textContent.includes("diagrams"))');
+  await b.evaluate('[...document.querySelectorAll("#files button")].find((button) => button.textContent.includes("diagrams")).click()');
+  await b.waitFor('document.querySelector(\'[data-file="workflow/diagrams/flow.process"]\')');
+  await b.click('[data-file="workflow/diagrams/flow.process"]');
+  await b.waitFor('!document.querySelector("#diagram-viewer").hidden && document.querySelector("#document-tabs").hidden');
+  await b.click('[data-file="datasets/other.js"]');
+  await b.waitFor('!document.querySelector("#source-editor").hidden && !document.querySelector("#document-tabs").hidden');
+  assert.equal(await b.evaluate('document.querySelector("#source-editor").value'), 'const otherDraft = true;\n');
 
   await b.viewport(390, 844);
-  await b.click('#source-edit');
+  if (await b.evaluate('document.querySelector("#source-editor").hidden')) await b.click('#source-edit');
   await b.waitFor('!document.querySelector("#source-editor").hidden');
   assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await b.screenshot('source-editing-mobile');

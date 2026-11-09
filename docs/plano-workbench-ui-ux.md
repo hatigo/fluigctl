@@ -90,7 +90,7 @@ Uma tarefa principal visível de cada vez:
 
 **Voltar ao arquivo** deve ser uma ação explícita. Trocar atividade não deve destruir o editor nem perder rascunhos. Fechar uma revisão descarta autorização não usada; não cancela envio já despachado.
 
-A estrutura prevê documentos com identidade e ciclo de vida, mas a primeira migração mantém **um arquivo/diagrama ativo**. Abas de múltiplos arquivos e edição são features separadas; não apresentar abas fictícias que prometam preservação inexistente.
+Documentos de texto agora têm abas com rascunho e modo de edição independentes; trocar de aba não descarta trabalho. O editor de diagramas continua sendo **um único editor ativo por sessão** e as abas de texto ficam ocultas, sem descarte, enquanto ele está aberto. Não apresentar abas de diagramas independentes.
 
 ## 5. Contexto e vocabulário
 
@@ -157,7 +157,7 @@ O shell atual usa as atividades **Arquivos**, **Integrações** e **Conexões**,
 
 A edição de código é local e explícita: **Editar** abre o texto, **Salvar** (ou Ctrl+S) grava com conferência de revisão, limite de 512 KiB e cópia privada anterior; não há autosave, execução, publicação ou terminal. A comparação abre uma tarefa sem consultar o Fluig; **Consultar versão no Fluig** é a ação explícita que inicia a leitura remota. A tela distingue identidade exata de igualdade normalizada do CLI e não transforma a prévia somente leitura em autorização de escrita. Importação e exportação mantêm preparações, modais e recibos próprios. **Operações** abre uma gaveta somente de apresentação com o último recibo retido em memória por domínio; preparação sem confirmação de despacho não é chamada de envio, e recuperação após perda de resposta usa apenas status local, sem replay nem nova leitura remota. Quando só a identidade da operação sobreviveu, o alvo aparece como indisponível, nunca como a conexão atualmente selecionada.
 
-Limites atuais: um único recibo retido por domínio, sem histórico durável, fila, cancelamento pós-despacho ou lock global; não há edição livre de código, execução de SQL, publicação de produção pela web, novos comandos ou executor genérico. Servidores reais não foram usados na validação.
+Limites atuais: um único recibo retido por domínio, sem histórico durável, fila, cancelamento pós-despacho ou lock global; há edição local explícita de arquivos de texto em abas, mas não execução de código, execução de SQL, publicação de produção pela web, novos comandos ou executor genérico. O editor de diagramas continua sendo um único editor ativo por sessão. Servidores reais não foram usados na validação.
 
 ## 7. Operações e estados difíceis
 
