@@ -1,6 +1,6 @@
 # fluigctl — reestruturação da experiência de desenvolvimento
 
-Status: direção visual aprovada pelo usuário (protótipo D, combinação A+C, com comparação revisada). Migração incremental em andamento: primeiro recorte U2 implementado e recorte U3 Arquivos/Fluig implementado e validado com fixtures. U4 (RM/conexões), U5 (operações comuns) e U6 (validação final/pacote/documentação) permanecem pendentes. Não considerar a migração inteira concluída.
+Status: direção visual aprovada pelo usuário (protótipo D, combinação A+C, com comparação revisada). A migração incremental U2–U5 foi implementada e validada com fixtures sintéticas: U2 (estrutura), U3 (Arquivos/Fluig), U4 (RM/conexões) e U5 (Operações comuns). Os commits `332169c` (importação de datasets e tarefas Fluig centradas no workspace, recortes U2/U3) e `582cde9` (tarefas RM e retorno de conexões, U4) foram feitos com autorização do usuário; U5, U6 e o ajuste de ajuda do CLI seguem sem commit, e não houve push. U6 executou a validação final disponível: typecheck/build em snapshot isolado, pacote tarball limpo instalado offline, testes focados e novos cenários de navegador em Firefox e, nas suítes com adaptador, em Brave, além da atualização desta documentação. A migração local foi entregue validada, com limites residuais explícitos. Isso **não** é certificação WCAG, auditoria independente de segurança nem validação contra servidores Fluig/RM reais. As capacidades de produto continuam parciais: o aceite integral de E3/E4/E5 e o restante de E5/E6 seguem pendentes.
 
 ## 1. Direção confirmada
 
@@ -12,7 +12,7 @@ Objetivo: transformar a aplicação num ambiente de trabalho coerente, não numa
 
 ## 2. Diagnóstico da estrutura atual
 
-Observado em `src/web/assets/index.html`, `app.js`, `rm.js`, `import.js` e `src/web/context.ts`:
+Registro do estado **anterior à migração U2–U5** (mantido como justificativa; a estrutura atual está descrita em [webapp-local.md](webapp-local.md)). Observado em `src/web/assets/index.html`, `app.js`, `rm.js`, `import.js` e `src/web/context.ts`:
 
 - Projeto, Consultas RM e Servidores ocupam o mesmo nível, embora representem arquivo local, ferramenta de integração e configuração global.
 - O cabeçalho chama o destino Fluig de “Servidor ativo”, mas RM tem seleção própria. Há texto explicando a navegação porque a estrutura não se explica suficientemente.
@@ -151,6 +151,14 @@ Produção é textual e visual. “Não marcado como produção” não vira “
 
 Abrir Conexões sem fechar arquivo/diagrama. Cadastrar/testar/salvar conserva confirmação e segurança atuais. Voltar restaura o trabalho anterior. Editar cadastro não seleciona destino automaticamente.
 
+## 6.1 O que está implementado hoje
+
+O shell atual usa as atividades **Arquivos**, **Integrações** e **Conexões**, com um workspace e uma **Conexão Fluig** opcional no cabeçalho, resumo de contexto e tema somente em memória. **Arquivos** concentra explorador, código somente leitura, editor nativo de diagramas e as tarefas centrais de comparação, importação e exportação. **Integrações** contém RM → Consultas SQL, com uma tarefa central por vez. **Conexões** contém os cadastros globais Fluig/RM e oferece retorno explícito ao trabalho anterior.
+
+A comparação abre uma tarefa sem consultar o Fluig; **Consultar versão no Fluig** é a ação explícita que inicia a leitura remota. A tela distingue identidade exata de igualdade normalizada do CLI e não transforma a prévia somente leitura em autorização de escrita. Importação e exportação mantêm preparações, modais e recibos próprios. **Operações** abre uma gaveta somente de apresentação com o último recibo retido em memória por domínio; preparação sem confirmação de despacho não é chamada de envio, e recuperação após perda de resposta usa apenas status local, sem replay nem nova leitura remota. Quando só a identidade da operação sobreviveu, o alvo aparece como indisponível, nunca como a conexão atualmente selecionada.
+
+Limites atuais: um único recibo retido por domínio, sem histórico durável, fila, cancelamento pós-despacho ou lock global; não há edição livre de código, execução de SQL, publicação de produção pela web, novos comandos ou executor genérico. Servidores reais não foram usados na validação.
+
 ## 7. Operações e estados difíceis
 
 Área compacta, expansível, com domínio, ação, alvo e estado. Erros aparecem também na tarefa que os originou, não apenas em notificações temporárias.
@@ -206,31 +214,31 @@ Mostrar desktop e tela estreita, estados vazios/carregamento/erro/produção. Ed
 
 **Checkpoint humano:** validar organização e termos antes de substituir a interface. O protótipo testa a hipótese de navegação, não segurança de backend.
 
-### U2 — Extrações e estrutura da aplicação
+### U2 — Extrações e estrutura da aplicação (implementado em recorte local)
 
 Extrair coordenação da navegação e interfaces mínimas das capacidades, preservando comportamento. Depois introduzir estrutura visual, seletor de workspace e navegação, sem remover funcionalidades existentes.
 
 Aceite: testes atuais de domínio continuam passando; rascunhos/editor não se perdem ao navegar; nenhum acesso remoto implícito.
 
-### U3 — Arquivos e transferências Fluig
+### U3 — Arquivos e transferências Fluig (implementado em recorte local)
 
 Migrar visualização/diagrama, comparação, importação e exportação para tarefas centrais. Compartilhar apresentação onde couber; preservar preparações independentes, bytes revisados e recibos.
 
 Aceite: nenhuma pilha de revisões sob o arquivo; alvo/direção visíveis; cancelamento, conflito, expiração, produção e recuperação sem replay testados.
 
-### U4 — RM e conexões
+### U4 — RM e conexões (implementado em recorte local)
 
 Migrar consultas RM e cadastros globais. Remover a aparência de produto separado sem misturar identidades Fluig/RM. Preservar rascunhos, senhas apagadas, validação antes de salvar e proteção de produção.
 
 Aceite: alternar arquivo → RM → conexões → arquivo mantém trabalho; publicação não muda de alvo por navegação ou resposta tardia.
 
-### U5 — Operações e consistência
+### U5 — Operações e consistência (implementado em recorte local)
 
 Apresentar recibos existentes em superfície comum, sem mudar suas garantias de retenção/recuperação. Padronizar verbos, estados, erros, foco, densidade e detalhes técnicos progressivos.
 
 Aceite: resultado perdido/incerto tem entrada visível e não exige reenviar; destino original permanece identificável.
 
-### U6 — Validação e documentação
+### U6 — Validação e documentação (recorte local executado)
 
 - Typecheck/build, testes focados e regressões de domínio.
 - Firefox e Brave instalados, somente fixtures sintéticas; teclado e telas estreitas.
@@ -238,6 +246,10 @@ Aceite: resultado perdido/incerto tem entrada visível e não exige reenviar; de
 - Suíte completa comparada ao baseline, documentando as duas falhas conhecidas de diagramas se persistirem.
 - Revisão Standards e Spec separadas; revisão independente somente se realmente realizada.
 - Atualizar operação/documentação. Sem alegar certificação WCAG ou validação em servidores reais.
+
+Execução em 2026-11-04, sem alterar fontes de produto, assets, domínio, testes ou dependências: snapshot isolado copiado do workspace (sem `dist` do checkout), typecheck/build aprovados, tarball `fluigctl-0.1.0.tgz` instalado offline em prefixo limpo e testes focados executados a partir do pacote instalado. A suíte completa no snapshot isolado teve **933 testes, 918 aprovados, 2 falhas conhecidas de diagramas e 13 ignorados**; os novos cenários de navegador passaram em Firefox 158 e, nas suítes com adaptador Brave, também em Brave (a suíte `web-workbench-ui` tem apenas adaptador Firefox). As duas falhas (`diagram-layout` do acervo e `diagram-visual` de fidelidade) são as mesmas já registradas e não foram corrigidas nem mascaradas. Evidências, comandos, hashes e limitações da validação final em [`final-clean/report.md`](../.tmp/workbench-migration/u6/final-clean/report.md); o artefato/relatório anteriores ficam em [`historical`](../.tmp/workbench-migration/u6/historical/).
+
+Esse recorte valida o que foi executado com fixtures; não declara aceite integral das capacidades de produto, WCAG, revisão independente ou operação contra servidor real.
 
 ## 10. Critérios de sucesso
 
@@ -260,4 +272,4 @@ Preparar a estrutura para essas possibilidades não significa implementá-las ne
 
 ## Próximo checkpoint
 
-Validar esta proposta e construir o protótipo U1. A migração funcional U2–U6 só começa depois da avaliação do protótipo. O plano não autoriza operações em servidores reais, commit ou push.
+O recorte U2–U5 e a validação de U6 estão documentados, com a migração local entregue validada e os limites residuais registrados em [webapp-local.md](webapp-local.md). Os commits autorizados `332169c` e `582cde9` cobrem U2–U4; U5, U6 e o ajuste de ajuda do CLI seguem sem commit. Não houve push nem autorização para publicar, testar contra servidores reais ou alterar configurações reais.

@@ -15,11 +15,15 @@ function invoke(args: string[]) {
   });
 }
 
-test('CLI advertises the local project UI', async () => {
+test('CLI help truthfully describes the local UI', async () => {
   const result = await invoke(['--help']);
   assert.equal(result.code, 0);
   assert.match(result.out, /fluigctl ui \[pasta\] \[--no-open\]/);
+  assert.match(result.out, /webapp local do workspace/);
   assert.match(result.out, /cadastro\/teste de servidores disponível/);
+  assert.match(result.out, /transferências controladas de datasets e sentenças RM/);
+  assert.match(result.out, /Código é somente leitura; produção fica no terminal/);
+  assert.doesNotMatch(result.out, /sem transferências/);
 });
 
 test('CLI refuses extra positional arguments and nonexistent project roots', async () => {

@@ -66,8 +66,9 @@ import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
 
   fluigctl ui [pasta] [--no-open]
-      abre um webapp local em primeiro plano para navegar pelo projeto e editar diagramas;
-      cadastro/teste de servidores disponível; código somente leitura e sem transferências. Ctrl+C encerra a sessão
+      abre um webapp local do workspace com cadastro/teste de servidores disponível,
+      editor de diagramas e transferências controladas de datasets e sentenças RM.
+      Código é somente leitura; produção fica no terminal. Ctrl+C encerra a sessão
 
   fluigctl server ls
   fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]
