@@ -241,7 +241,7 @@ function redesenharForma(ctx: Contexto, forma: Elemento, caminho: string, r: str
     case 'BpmnTask/82':
     case 'BpmnTask/84':
     case 'BpmnTask/87': {
-      const imagem = { 'BpmnTask/82': 'task.service', 'BpmnTask/84': 'task.mail' }[tipo as string];
+      const imagem = { 'BpmnTask/81': 'task.user', 'BpmnTask/82': 'task.service', 'BpmnTask/84': 'task.mail' }[tipo as string];
       const icone = imagem
         ? [
             `${r}  <children visible="true">`,

@@ -71,6 +71,13 @@ test('o evento de erro fica com 30x30, no mesmo centro', () => {
   assert.deepEqual([caixa.x, caixa.y, caixa.largura, caixa.altura], [576, 279, 30, 30]);
 });
 
+test('tarefa de usuário (type 81) recebe o ícone task.user como no Studio', () => {
+  const cru = fixture('processoTeste.process').replace('id="task5" name="Preencher &gt; revisar" incoming="flow8" outgoing="flow10" type="80"', 'id="task5" name="Preencher &gt; revisar" incoming="flow8" outgoing="flow10" type="81"');
+  assert.notEqual(cru, fixture('processoTeste.process'));
+  const pronto = garantirVisual(cru);
+  assert.match(pronto, /<link businessObjects="task5"\/>[\s\S]*?com\.totvs\.tds\.ecm\.designer\.task\.user/);
+});
+
 test('elemento novo sai com estilo próprio, mesmo quando é cópia de um que já existe', () => {
   const { xml } = adicionarNoXml(CONTRATACAO, { tipo: 'humana', x: 400, y: 500, nome: 'Conferir' });
   assert.deepEqual(semEstilo(xml), []);

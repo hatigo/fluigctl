@@ -14,9 +14,10 @@ import { contarFormas, cruza, cruzaCards, pontasDoFluxo } from './route.js';
  * formas de rota ortogonal (degrau: o trecho do meio vertical; corredor: o
  * trecho do meio horizontal; e as de três dobras que saem pela direita e dão a
  * volta), a que tem o menor custo. A saída é sempre pela direita (regra do
- * humano, 2026-10-07): outra saída custa mais que tudo o resto junto. A entrada
- * é pela esquerda sempre que possível: por cima ou por baixo custa 5, pela
- * direita 8. Depois, lado em que uma chega e outra sai (4), correr em cima de
+ * humano, 2026-10-07): outra saída custa mais que tudo o resto junto. Retornos
+ * entram por cima, exceto os vindos do tratamento de erro. Nas demais ligações,
+ * a entrada é pela esquerda sempre que possível: por cima ou por baixo custa 5,
+ * pela direita 8. Depois, lado em que uma chega e outra sai (4), correr em cima de
  * outra (3) e cruzar outra (1). Não passa por forma, não entra na figura das pontas e não sai da
  * pool; se nenhuma rota pela direita escapa de passar por forma, fica a que
  * passa por menos. No empate, fica como estava. O desenho do padrão de
@@ -84,6 +85,15 @@ export function refinarRotas(d: Diagrama, dobrasPorFluxo: Map<string, Ponto[]>, 
   const FORA_DA_DIREITA = 1000;
   const PELA_SAIDA: Record<Lado, number> = { direita: 0, cima: FORA_DA_DIREITA, baixo: FORA_DA_DIREITA, esquerda: FORA_DA_DIREITA };
   const PELA_ENTRADA: Record<Lado, number> = { esquerda: 0, cima: 5, baixo: 5, direita: 8 };
+  const fluxos = d.objetos.filter((o) => o.tipo === 'SequenceFlow');
+  const doTratamentoDeErro = (r: Rota) =>
+    fluxos.some((f) => f.attrs['targetRef'] === r.origem &&
+      porId.get(f.attrs['sourceRef'] ?? '')?.attrs['type'] === '43' &&
+      porId.get(f.attrs['sourceRef'] ?? '')?.attrs['parentTask']);
+  const retornoPorCima = (r: Rota) => {
+    const fa = figura(r.origem), fb = figura(r.destino);
+    return !!fa && !!fb && fb.absX + fb.largura < fa.absX && !doTratamentoDeErro(r);
+  };
   /**
    * A rota volta por dentro da própria origem ou do destino? O teste de forma
    * (cruzaCards) não olha as pontas; aqui, fora o trecho que sai da origem e o
@@ -99,7 +109,8 @@ export function refinarRotas(d: Diagrama, dobrasPorFluxo: Map<string, Ponto[]>, 
   const custo = (r: Rota, dobras: Ponto[], limite = Infinity) => {
     const eu = tracar(r, dobras);
     const { sai, entra } = lados(r, dobras);
-    let n = mistos(r, dobras) * 4 + (sai ? PELA_SAIDA[sai] : 0) + (entra ? PELA_ENTRADA[entra] : 0) + (dobras.length && pelasPontas(r, dobras) ? 500 : 0);
+    const entrada = retornoPorCima(r) ? (entra === 'cima' ? 0 : FORA_DA_DIREITA) : (entra ? PELA_ENTRADA[entra] : 0);
+    let n = mistos(r, dobras) * 4 + (sai ? PELA_SAIDA[sai] : 0) + entrada + (dobras.length && pelasPontas(r, dobras) ? 500 : 0);
     for (const outra of rotas) {
       if (outra === r) continue;
       const ela = tracadoDe(outra);
@@ -121,7 +132,6 @@ export function refinarRotas(d: Diagrama, dobrasPorFluxo: Map<string, Ponto[]>, 
   // A volta do tratamento para a service task logo acima é a vertical do padrão
   // de recuperação (fluig-patterns), como a diagonal curta do evento de erro:
   // não segue a regra da saída pela direita.
-  const fluxos = d.objetos.filter((o) => o.tipo === 'SequenceFlow');
   const retentativa = (r: Rota) =>
     r.dobras.length === 0 &&
     Math.abs(r.a.x - r.b.x) <= 1 &&

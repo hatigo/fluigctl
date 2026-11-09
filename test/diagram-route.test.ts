@@ -10,12 +10,14 @@ import {
   conexoesNoTexto,
   desfazerUltimaEdicao,
   endireitar,
+  endireitarNoXml,
   hash,
   moverNoXml,
   trocarDobras,
   trocarDobrasNoXml,
 } from '../src/diagram/edit.js';
-import { rotaOrtogonal } from '../src/diagram/route.js';
+import { pontasDoFluxo, rotaOrtogonal } from '../src/diagram/route.js';
+import { ladoDoSegmento } from '../src/diagram/layout-medida.js';
 import { servirDiagrama } from '../src/diagram/viewer.js';
 import { lerDiagrama } from '../src/push/diagram/modelo.js';
 
@@ -147,6 +149,32 @@ test('endireitar tudo traça as ligações tortas e as que não saem pela direit
   } finally {
     p.limpar();
   }
+});
+
+test('endireitar um retorno entra por cima e preserva as voltas do tratamento de erro', () => {
+  for (const id of ['flow24', undefined]) {
+    const p = projeto();
+    try {
+      endireitar({ arquivo: p.arquivo, ...(id ? { id } : {}), hashBase: hash(ORIGINAL), undoDir: p.undo });
+      const d = lerDiagrama(readFileSync(p.arquivo, 'utf8'));
+      const [a, b] = pontasDoFluxo(d, 'flow24')!;
+      const pts = d.dobras.get('flow24')!;
+      assert.equal(ladoDoSegmento(a, pts[0]!), 'direita');
+      assert.equal(ladoDoSegmento(b, pts.at(-1)!), 'cima');
+      for (const f of ['flow28', 'flow30', 'flow35', 'flow36']) {
+        assert.deepEqual(d.dobras.get(f) ?? [], [], `${f}: a volta do tratamento continua vertical`);
+      }
+    } finally {
+      p.limpar();
+    }
+  }
+});
+
+test('o retorno do tratamento de erro deslocado não é forçado a entrar por cima', () => {
+  // O tratamento está à direita da service task, não mais alinhado abaixo dela.
+  const xml = moverNoXml(ORIGINAL, 'task15', 900, 100).xml;
+  const r = endireitarNoXml(xml, ['flow30']);
+  assert.deepEqual(dobras(r.xml, 'flow30'), [{ x: 1720, y: 460 }, { x: 1720, y: 260 }]);
 });
 
 test('trocar dobras sobre uma tela velha é conflito', () => {
