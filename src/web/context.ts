@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { openProject, ProjectError } from './project.js';
 import { diagramSessions } from './diagram-session.js';
 import { datasetCatalog, type CatalogOptions } from './catalog.js';
@@ -7,13 +7,14 @@ import { datasetImports, type ImportOptions } from './dataset-import.js';
 import { datasetExports, type ExportOptions } from './dataset-export.js';
 import type { serverSettings } from './servers.js';
 import type { rmSentences } from './rm-sentences.js';
+import { pastaBackups } from '../commands/push-dataset.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
-export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
   const exports = datasetExports(settings, options.exports);
   const imports = datasetImports(settings, options.imports ?? options.catalog);
   function create(path: string) {
-    const project = openProject(path);
+    const project = openProject(path, { sourceBackupDirectory: options.sourceBackupDirectory ?? join(pastaBackups(), 'web-source') });
     return { id: randomBytes(16).toString('hex'), project, editors: diagramSessions(project, origin, options.diagramStateDirectory), catalog: datasetCatalog(project, settings, options.catalog) };
   }
   let active = create(root), revision = randomBytes(16).toString('hex');
@@ -76,6 +77,13 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
     },
     exportStatus: exports.status,
     discardExport: exports.discard,
+    sourceSave(value: unknown, body: unknown) {
+      check(value);
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 3) return fail(400, 'Campos de gravação inválidos.');
+      const input = body as Record<string, unknown>;
+      if (typeof input.path !== 'string' || typeof input.content !== 'string' || typeof input.revision !== 'string') return fail(400, 'Campos de gravação inválidos.');
+      return run(value, ({ project }) => project.writeText(input.path as string, input.content as string, input.revision as string));
+    },
     async select(body: unknown) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Contexto inválido.');
       const input = body as Record<string, unknown>;

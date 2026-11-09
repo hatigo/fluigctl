@@ -22,6 +22,7 @@ const ASSETS = {
   '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
   '/operations.js': ['operations.js', 'text/javascript; charset=utf-8'],
   '/folders.js': ['folders.js', 'text/javascript; charset=utf-8'],
+  '/source.js': ['source.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
 } as const;
 
@@ -43,7 +44,7 @@ function queryPath(url: URL): string {
   return url.searchParams.get('path') ?? '';
 }
 
-async function jsonBody(req: IncomingMessage): Promise<unknown> {
+async function jsonBody(req: IncomingMessage, maxBytes = 16 * 1024): Promise<unknown> {
   if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) throw new ProjectError(415, 'Use application/json.');
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -59,7 +60,7 @@ async function jsonBody(req: IncomingMessage): Promise<unknown> {
     const broken = () => finish(new ProjectError(400, 'Corpo interrompido.'));
     const data = (chunk: Buffer) => {
       size += chunk.length;
-      if (size > 16 * 1024) finish(new ProjectError(413, 'Corpo acima de 16 KiB.'));
+      if (size > maxBytes) finish(new ProjectError(413, `Corpo acima de ${Math.floor(maxBytes / 1024)} KiB.`));
       else chunks.push(chunk);
     };
     const end = () => {
@@ -79,7 +80,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -116,6 +117,12 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname.endsWith('/discard')) return reply(res, 200, context.discardImport(await jsonBody(req)));
         const action = url.pathname.endsWith('/list') ? 'list' : url.pathname.endsWith('/prepare') ? 'prepare' : 'execute';
         return reply(res, 200, await context.importDataset(req.headers['x-fluigctl-context'], action, () => jsonBody(req)));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/source/save') {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, await context.sourceSave(req.headers['x-fluigctl-context'], await jsonBody(req, 2 * 1024 * 1024)));
       }
       if (req.method === 'POST' && url.pathname === '/api/context') {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });

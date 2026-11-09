@@ -50,27 +50,28 @@
           <p class="section-description">Arquivos do projeto</p>
           <button id="import-open" class="button-small" type="button" disabled>Importar dataset…</button>
           <ul id="files" aria-label="Pastas e arquivos" aria-busy="true"></ul>
-          <details class="explorer-help"><summary>O que aparece aqui?</summary><p>Pastas ocultas, dependências, saídas de build, links e nomes conhecidos de credenciais são protegidos. Arquivos de código são somente leitura.</p></details>
+          <details class="explorer-help"><summary>O que aparece aqui?</summary><p>Pastas ocultas, dependências, saídas de build, links e nomes conhecidos de credenciais são protegidos. Arquivos de código abrem em modo somente leitura; use Editar para alterações locais explícitas.</p></details>
         </aside>
         <section class="viewer" aria-label="Área de trabalho">
           <div id="work-task" class="work-task" data-task="file">
             <section id="task-file" class="task-panel" aria-label="Arquivo ou diagrama">
               <div class="viewer-heading">
                 <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
-                <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Exportar para servidor</button><span id="mode" class="badge">Código somente leitura</span><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+                <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Exportar para servidor</button><span id="mode" class="badge">Código somente leitura</span><button id="source-edit" class="button-small" type="button" hidden>Editar</button><button id="source-save" class="button-small" type="button" hidden>Salvar</button><button id="source-done" class="button-small" type="button" title="Concluir edição" hidden>Concluir</button><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
               </div>
               <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
               <div id="file-state" class="empty-state">
                 <span id="file-state-icon" class="empty-icon" aria-hidden="true">◇</span>
                 <h3 id="file-state-title">Explore seu projeto</h3>
-                <p id="file-state-description">Consulte o código com segurança ou abra um diagrama .process para navegar e editar.</p>
-                <div id="file-state-guide" class="empty-guide"><span><strong>Código</strong>Somente leitura, sem executar scripts</span><span><strong>Diagramas</strong>Editor existente, com desfazer e refazer</span></div>
+                <p id="file-state-description">Edite código localmente ou abra um diagrama .process para navegar e editar.</p>
+                <div id="file-state-guide" class="empty-guide"><span><strong>Código</strong>Edição local explícita, sem executar scripts</span><span><strong>Diagramas</strong>Editor existente, com desfazer e refazer</span></div>
               </div>
               <div id="diagram-viewer" hidden>
                 <div class="diagram-controls"><span>Use <strong>Editar</strong> no painel para gravar alterações locais.</span><button id="diagram-fullscreen" class="button-small" type="button">Tela cheia</button></div>
                 <iframe id="diagram-frame" title="Visualizador e editor de diagrama do fluigctl" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" allow="clipboard-write" allowfullscreen></iframe>
               </div>
               <pre id="code" tabindex="0" aria-label="Conteúdo do arquivo, somente leitura" hidden><code id="content"></code></pre>
+              <textarea id="source-editor" class="source-editor" hidden spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" aria-label="Editor de código local"></textarea>
             </section>
             <section id="dataset-import" class="dataset-review task-panel" aria-labelledby="import-heading" hidden>
               <header class="review-header"><div><span class="eyebrow">SERVIDOR → PROJETO</span><h3 id="import-heading">Importar dataset CUSTOM</h3><p id="import-destination" class="file-path"></p></div><span class="badge">Somente leitura até confirmar</span></header>
@@ -331,6 +332,6 @@
       <div class="modal-actions"><button id="confirmation-cancel" type="submit" value="cancel" autofocus>Cancelar</button><button id="confirmation-accept" class="button-primary" type="submit" value="accept">Confirmar</button></div>
     </form>
   </dialog>
-  <footer><span>Local por padrão. Código somente leitura, diagramas editáveis.</span><span>Exportação individual de datasets existentes · produção só pelo terminal.</span></footer>
+  <footer><span>Local por padrão. Código editável localmente, diagramas editáveis.</span><span>Exportação individual de datasets existentes · produção só pelo terminal.</span></footer>
 </body>
 </html>

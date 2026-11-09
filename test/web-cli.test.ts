@@ -22,7 +22,7 @@ test('CLI help truthfully describes the local UI', async () => {
   assert.match(result.out, /webapp local do workspace/);
   assert.match(result.out, /cadastro\/teste de servidores disponível/);
   assert.match(result.out, /transferências controladas de datasets e sentenças RM/);
-  assert.match(result.out, /Código é somente leitura; produção fica no terminal/);
+  assert.match(result.out, /Edição local de código; produção fica no terminal/);
   assert.doesNotMatch(result.out, /sem transferências/);
 });
 

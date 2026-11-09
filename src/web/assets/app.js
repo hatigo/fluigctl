@@ -4,6 +4,7 @@ import { initDatasetImport } from '/import.js';
 import { initWorkbench } from '/workbench.js';
 import { initOperations } from '/operations.js';
 import { initFolderBrowser } from '/folders.js';
+import { initSourceEditor } from '/source.js';
 
 (() => {
   'use strict';
@@ -24,7 +25,7 @@ import { initFolderBrowser } from '/folders.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let rmArea = null, importArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
+  let rmArea = null, importArea = null, sourceArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -97,6 +98,11 @@ import { initFolderBrowser } from '/folders.js';
   }
 
   async function canLeaveEditor(request, action = 'trocar/reler o arquivo') {
+    if (sourceArea?.isBusy()) { notice('Aguarde a gravação do arquivo antes de trocar ou reler o arquivo.', true); return false; }
+    if (sourceArea?.hasDirty()) {
+      const allow = await sourceArea.canLeave(action);
+      if (!allow || request !== fileRequest) return false;
+    }
     const current = editor;
     if (!current) return true;
     let state;
@@ -111,7 +117,7 @@ import { initFolderBrowser } from '/folders.js';
   }
 
   addEventListener('beforeunload', (event) => {
-    if (editor?.pending || serverDirty || serverOperation === 'saving' || exportBusy || exportUnresolved || rmArea?.hasPending() || importArea?.blocks()) { event.preventDefault(); event.returnValue = ''; }
+    if (editor?.pending || sourceArea?.hasDirty() || sourceArea?.isBusy() || serverDirty || serverOperation === 'saving' || exportBusy || exportUnresolved || rmArea?.hasPending() || importArea?.blocks()) { event.preventDefault(); event.returnValue = ''; }
   });
 
   function closeSession(session, keepalive = false) {
@@ -121,6 +127,7 @@ import { initFolderBrowser } from '/folders.js';
   function clearEditor(keepalive = false) {
     const old = editor;
     editor = null;
+    sourceArea?.close();
     $('diagram-frame').removeAttribute('src');
     $('diagram-viewer').hidden = true;
     $('code').hidden = true;
@@ -187,7 +194,7 @@ import { initFolderBrowser } from '/folders.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -278,10 +285,11 @@ import { initFolderBrowser } from '/folders.js';
         'too-large': 'Arquivo acima do limite de 512 KiB: não exibido.',
         unsupported: 'Formato sem visualização de texto nesta etapa.',
       };
-      $('file-info').textContent = `${file.size} bytes · ${file.kind === 'text' ? 'UTF-8 · somente leitura' : messages[file.kind]}`;
+      $('file-info').textContent = `${file.size} bytes · ${file.kind === 'text' ? 'UTF-8 · edição local explícita' : messages[file.kind]}`;
       // Even authored HTML/SVG/JavaScript is text, never inserted as markup.
       if (file.kind === 'text') {
         $('content').textContent = file.content;
+        sourceArea?.open({ path, content: file.content, revision: file.revision });
         comparisonPath = datasetId(path) ? path : '';
         $('compare-dataset').hidden = !comparisonPath;
         $('export-dataset').hidden = !comparisonPath;
@@ -289,7 +297,7 @@ import { initFolderBrowser } from '/folders.js';
         $('code').hidden = false;
         $('file-state').hidden = true;
       } else showFileState('unsupported', 'Prévia indisponível', messages[file.kind] || 'Este formato não tem visualização de texto.');
-      notice('Arquivo consultado. Use “Reler arquivo” para buscar alterações no disco.');
+      notice('Arquivo consultado. Use “Editar” para alterar o texto e “Salvar” para gravar; nada é executado.');
     } catch (error) {
       if (request !== fileRequest) return;
       $('file-info').textContent = 'O arquivo não foi carregado.';
@@ -380,7 +388,7 @@ import { initFolderBrowser } from '/folders.js';
     notice('Atualizando arquivos…');
     try {
       await loadDirectory('', $('files'), generation);
-      if (generation === treeGeneration) notice('Projeto local · código somente leitura e editor de diagramas disponível.');
+      if (generation === treeGeneration) notice('Projeto local · código editável localmente e editor de diagramas disponível.');
     } catch (error) {
       if (generation !== treeGeneration) return;
       $('files').replaceChildren();
@@ -968,6 +976,7 @@ import { initFolderBrowser } from '/folders.js';
     void selectContext('project', $('context-folder').value);
   });
   async function openComparisonTask() {
+    if (sourceArea?.hasDirty()) { notice('Salve ou descarte as alterações do arquivo antes de comparar.', true); return; }
     const path = comparisonPath, generation = catalogGeneration;
     if (!path) return;
     $('dataset-comparison').hidden = false;
@@ -1316,6 +1325,7 @@ import { initFolderBrowser } from '/folders.js';
     catch { await recoverExport(); }
   }
   $('export-dataset').addEventListener('click', () => {
+    if (sourceArea?.hasDirty()) { notice('Salve ou descarte as alterações do arquivo antes de exportar.', true); return; }
     if (exportBusy || exportUnresolved || exportLocked || catalogBusy || contextBusy || !comparisonPath) {
       if (exportLocked || exportUnresolved) showExportReceipt();
       return;
@@ -1362,6 +1372,7 @@ import { initFolderBrowser } from '/folders.js';
     },
   });
   $('comparison-import').addEventListener('click', () => {
+    if (sourceArea?.hasDirty()) { notice('Salve ou descarte as alterações do arquivo antes de importar.', true); return; }
     if (catalogBusy || exportBusy || exportUnresolved || exportLocked || !comparisonFresh() || !comparisonResult || comparisonResult.exact) return;
     void importArea.open(comparisonResult.id, { returnTo: 'comparison' });
   });
@@ -1513,6 +1524,13 @@ import { initFolderBrowser } from '/folders.js';
       rm: currentArea === 'rm' ? (rmArea?.summary() || { active: true }) : { active: false },
     };
   }
+  sourceArea = initSourceEditor({ $, api, askConfirmation, notice, onSaved: (result) => { $('file-info').textContent = `${result.size} bytes · UTF-8 · edição local explícita`; } });
+  $('import-open').addEventListener('click', (event) => {
+    if (!sourceArea?.hasDirty()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    notice('Salve ou descarte as alterações do arquivo antes de importar.', true);
+  }, true);
   workbench = initWorkbench({ summary: contextSummary, openConnections });
   initFolderBrowser({
     api,

@@ -68,7 +68,7 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
   fluigctl ui [pasta] [--no-open]
       abre um webapp local do workspace com cadastro/teste de servidores disponível,
       editor de diagramas e transferências controladas de datasets e sentenças RM.
-      Código é somente leitura; produção fica no terminal. Ctrl+C encerra a sessão
+      Edição local de código; produção fica no terminal. Ctrl+C encerra a sessão
 
   fluigctl server ls
   fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]

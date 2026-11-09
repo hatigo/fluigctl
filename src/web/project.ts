@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync, mkdirSync, writeFileSync, fsyncSync, renameSync, linkSync, unlinkSync } from 'node:fs';
+import { constants, closeSync, fchmodSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync, mkdirSync, writeFileSync, fsyncSync, renameSync, linkSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const PROJECT_LIMITS = Object.freeze({
@@ -48,6 +48,7 @@ function inside(root: string, path: string): boolean {
   return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`));
 }
 
+export interface ProjectOptions { sourceBackupDirectory?: string }
 export interface ProjectEntry { name: string; path: string; kind: 'directory' | 'file' }
 export type ProjectFile = { path: string; size: number } & (
   | { kind: 'text'; content: string; revision: string }
@@ -55,7 +56,7 @@ export type ProjectFile = { path: string; size: number } & (
 );
 
 /** A single immutable root. No project code is imported, rendered or executed. */
-export function openProject(input: string) {
+export function openProject(input: string, options: ProjectOptions = {}) {
   let root: string;
   try {
     root = realpathSync(resolve(input));
@@ -121,6 +122,37 @@ export function openProject(input: string) {
       if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) return { ...base, kind: 'binary' };
       return { ...base, kind: 'text', content, revision: createHash('sha256').update(data).digest('hex') };
     } finally { closeSync(fd); }
+  }
+
+  /** Private backup of the previous source before a replace; never inside the project by default. */
+  function sourceBackup(data: { path: string; revision: string; content: string }): string {
+    const directory = options.sourceBackupDirectory;
+    if (!directory) throw new ProjectError(500, 'Pasta de backup de código não configurada.');
+    const directories = (path: string): void => {
+      const parent = dirname(path);
+      if (parent !== path) directories(parent);
+      try {
+        const info = lstatSync(path);
+        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error();
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        mkdirSync(path, { mode: 0o700 });
+      }
+    };
+    try {
+      directories(directory);
+      const identity = lstatSync(directory);
+      if (process.getuid && (identity.uid !== process.getuid() || (identity.mode & 0o077) !== 0)) throw new Error();
+      const file = join(directory, `${randomBytes(16).toString('hex')}.json`);
+      const fd = openSync(file, 'wx', 0o600);
+      try {
+        writeFileSync(fd, JSON.stringify({ project: root, path: data.path, revision: data.revision, content: data.content, createdAt: new Date().toISOString() }) + '\n');
+        fsyncSync(fd);
+      } finally { closeSync(fd); }
+      return file;
+    } catch {
+      throw new ProjectError(500, 'Falha ao guardar a cópia privada do arquivo. Nada foi gravado.');
+    }
   }
 
   return {
@@ -313,6 +345,60 @@ export function openProject(input: string) {
     /** Diagram reads use the larger Studio-process limit. */
     diagramFile(path: string): ProjectFile {
       return readFile(path, false, PROJECT_LIMITS.diagramBytes);
+    },
+    /** Replace one existing UTF-8 text file after checking its exact revision. */
+    writeText(path: string, content: string, baseRevision: string): { path: string; size: number; revision: string } {
+      if (path.toLowerCase().endsWith('.process')) throw new ProjectError(400, 'Use o editor de diagramas para alterar arquivos .process.');
+      if (typeof baseRevision !== 'string' || !/^[a-f0-9]{64}$/.test(baseRevision)) throw new ProjectError(400, 'Revisão do arquivo inválida.');
+      if (typeof content !== 'string' || Buffer.byteLength(content) > PROJECT_LIMITS.fileBytes || Buffer.from(content).toString('utf8') !== content || /[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) {
+        throw new ProjectError(422, 'Conteúdo inválido ou acima de 512 KiB. Nada foi gravado.');
+      }
+      const current = readFile(path, true, PROJECT_LIMITS.fileBytes);
+      if (current.kind !== 'text') throw new ProjectError(409, 'Somente arquivos de texto UTF-8 podem ser editados.');
+      if (current.revision !== baseRevision) throw new ProjectError(409, 'O arquivo mudou desde a abertura. Nada foi gravado.');
+      const canonical = checked(path);
+      const parentPath = dirname(path), directory = checked(parentPath);
+      const dir = openSync(directory, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
+      const identity = fstatSync(dir);
+      const pinned = process.platform === 'linux' ? `/proc/self/fd/${dir}` : directory;
+      const stage = join(pinned, `.fluigctl-source-${randomBytes(16).toString('hex')}`);
+      const destination = join(pinned, basename(path));
+      const mode = lstatSync(canonical).mode & 0o777;
+      let committed = false, staged = false;
+      const parent = () => {
+        const now = lstatSync(checked(parentPath));
+        if (!identity.isDirectory() || now.dev !== identity.dev || now.ino !== identity.ino || (process.platform === 'linux' && !inside(root, realpathSync(pinned)))) {
+          throw new ProjectError(409, 'A pasta do arquivo mudou. Nada foi gravado.');
+        }
+      };
+      try {
+        parent();
+        sourceBackup({ path, revision: current.revision, content: current.content });
+        const fd = openSync(stage, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), mode);
+        staged = true;
+        try {
+          writeFileSync(fd, content, 'utf8');
+          fsyncSync(fd);
+          fchmodSync(fd, mode);
+        } finally { closeSync(fd); }
+        parent();
+        const after = readFile(path, true, PROJECT_LIMITS.fileBytes);
+        if (after.kind !== 'text' || after.revision !== baseRevision) throw new ProjectError(409, 'O arquivo mudou durante a gravação. Nada foi sobrescrito.');
+        parent();
+        renameSync(stage, destination);
+        committed = true; staged = false;
+        fsyncSync(dir);
+        parent();
+        const bytes = Buffer.from(content, 'utf8');
+        return { path, size: bytes.length, revision: createHash('sha256').update(bytes).digest('hex') };
+      } catch (error) {
+        if (committed) throw new ProjectError(500, 'A gravação foi aplicada, mas a confirmação no disco falhou. Confira o arquivo antes de tentar novamente.');
+        if (error instanceof ProjectError) throw error;
+        throw new ProjectError(409, 'Não foi possível gravar o arquivo. Confira permissões e conflitos locais.');
+      } finally {
+        try { if (staged) unlinkSync(stage); } catch { /* A private hidden staging file may remain; never remove the destination. */ }
+        try { closeSync(dir); } catch { /* Commit outcome was already determined above. */ }
+      }
     },
   };
 }
