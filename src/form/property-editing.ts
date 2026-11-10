@@ -262,7 +262,9 @@ function sameShapes(a: readonly Shape[], b: readonly Shape[]): boolean {
 
 function insertAttr(text: string, el: Element, name: string, value: string, offset: number): Patch {
   const at = insertionPoint(text, el, offset);
-  return { start: at, end: at, replacement: value === '' ? ` ${name}` : ` ${name}="${escapeAttr(value)}"` };
+  const attribute = value === '' ? name : `${name}="${escapeAttr(value)}"`;
+  // Before an existing " />" the space already there separates; the new one goes after, keeping "a="1" b="2" />".
+  return { start: at, end: at, replacement: text[at] === '/' && /\s/.test(text[at - 1] ?? '') ? `${attribute} ` : ` ${attribute}` };
 }
 function setAttr(text: string, el: Element, name: string, value: string, offset: number): Patch {
   const r = attrRange(el, name, offset);

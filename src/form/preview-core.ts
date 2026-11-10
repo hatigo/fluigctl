@@ -18,6 +18,8 @@ export interface PreviewOptions {
   watch?: boolean;
   contexto?: ContextoPreview;
   dataset?: (consulta: ConsultaDatasetPreview) => Promise<ResultadoDatasetPreview | undefined>;
+  /** Origem que pode embutir o preview (o `fluigctl ui`); sem ela, só a própria origem. */
+  embedder?: string;
 }
 export interface PreviewCore { url: string; token: string; port: number; recarregar(): void; close(): Promise<void> }
 type Message = { v: 1; type: 'ready' | 'diagnostic' | 'unsupported'; id: string; detail?: string };
@@ -206,6 +208,9 @@ async function responderEdicao(req: IncomingMessage, res: ServerResponse, acao: 
 }
 
 export async function startPreviewCore(input: string, opcoes: PreviewOptions = {}): Promise<PreviewCore> {
+  if(opcoes.embedder!==undefined&&!/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(opcoes.embedder))throw new ErroFluigctl('origem de incorporação do preview inválida',2);
+  // frame-ancestors vale para toda a cadeia: com o preview dentro do `ui`, a origem do `ui` também precisa estar listada.
+  const ancestors=opcoes.embedder?`'self' ${opcoes.embedder}`:"'self'";
   const source=resolveFormSource(input), token=randomBytes(32).toString('hex'), nonce=randomBytes(24).toString('hex'), generation=randomBytes(16).toString('hex'), served=new Map<string,string>(), sockets=new Set<Socket>();
   const clientes = new Set<ServerResponse>();
   let editor: SafeFormEditor | undefined;
@@ -225,7 +230,7 @@ export async function startPreviewCore(input: string, opcoes: PreviewOptions = {
     if(edicao&&edicao[2]===token){void responderEdicao(req,res,edicao[1]!,obterEditor,`127.0.0.1:${a&&typeof a!=='string'?a.port:0}`,origin,()=>{gravadoEm=Date.now()});return;}
     if(path===`/events/${token}`){res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store',connection:'keep-alive'});res.write(': conectado\n\n');clientes.add(res);res.once('close',()=>clientes.delete(res));return;}
     if(path===`/dataset/${token}`){if(req.method!=='POST'){res.writeHead(405);return res.end('method not allowed')}void responderDataset(req,res,opcoes.dataset);return;}
-    if(path==='/frame'&&url.searchParams.get('n')===nonce&&(!url.searchParams.get('g')||/^[a-f0-9]{32}$/.test(url.searchParams.get('g')!))){const generationParam=url.searchParams.get('g')??'';const body=readFileSync(source.html,'utf8');if(generationParam)served.set(generationParam,createHash('sha256').update(body).digest('hex'));res.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; frame-ancestors 'self'; base-uri 'self'"});return res.end(frameHtml(source,nonce,opcoes.contexto,generationParam));}
+    if(path==='/frame'&&url.searchParams.get('n')===nonce&&(!url.searchParams.get('g')||/^[a-f0-9]{32}$/.test(url.searchParams.get('g')!))){const generationParam=url.searchParams.get('g')??'';const body=readFileSync(source.html,'utf8');if(generationParam)served.set(generationParam,createHash('sha256').update(body).digest('hex'));res.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':`default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; frame-ancestors ${ancestors}; base-uri 'self'`});return res.end(frameHtml(source,nonce,opcoes.contexto,generationParam));}
     if(path.startsWith('/style-guide/')||path.startsWith('/portal/resources/')){if(!opcoes.cacheDir)return deny();const file=resolverAssetDoCache(path,opcoes.cacheDir);if(!file)return deny();const type=contentTypes[extname(file).toLowerCase()];if(!type)return deny();res.writeHead(200,{'content-type':type,'x-content-type-options':'nosniff'});return res.end(readFileSync(file));}
     if(path.startsWith('/asset/'))try{const file=resolveLocalAsset(source,path.slice(7)),type=contentTypes[extname(file).toLowerCase()];if(!type)return deny();res.writeHead(200,{'content-type':type,'x-content-type-options':'nosniff'});return res.end(readFileSync(file));}catch{return deny()} return deny(); });
   server.on('connection',s=>{sockets.add(s);s.once('close',()=>sockets.delete(s))}); await new Promise<void>((ok,bad)=>{server.once('error',bad);server.listen(0,'127.0.0.1',()=>ok())}); const a=server.address(); if(!a||typeof a==='string')throw new ErroFluigctl('não consegui iniciar preview local',1);

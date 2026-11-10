@@ -14,6 +14,7 @@ import type { FormOptions } from './form-export.js';
 import type { DiagramOptions } from './diagram-export.js';
 import type { WcmOptions } from './wcm-export.js';
 import type { OperationHistoryOptions } from './operation-history.js';
+import type { FormPreviewOptions } from './form-preview.js';
 import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
 import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
@@ -86,7 +87,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -139,6 +140,13 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname.endsWith('/discard')) return reply(res, 200, context.discardDiagram(await jsonBody(req)));
         const body = await jsonBody(req);
         return reply(res, 200, await (url.pathname.endsWith('/prepare') ? context.diagramPrepare(req.headers['x-fluigctl-context'], body) : context.diagramExecute(req.headers['x-fluigctl-context'], body)));
+      }
+      if (req.method === 'POST' && ['/api/forms/preview', '/api/forms/preview/close'].includes(url.pathname)) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        if (url.pathname.endsWith('/close')) { await context.closeFormPreview(); return reply(res, 200, { closed: true }); }
+        return reply(res, 200, await context.formPreview(req.headers['x-fluigctl-context'], await jsonBody(req)));
       }
       if (req.method === 'POST' && ['/api/forms/prepare', '/api/forms/execute', '/api/forms/discard'].includes(url.pathname)) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });

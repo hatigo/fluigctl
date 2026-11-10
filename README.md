@@ -938,6 +938,15 @@ A gaveta **Operações** também carrega, sob demanda, um histórico local somen
 
 Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget|layout/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente ou cria um ausente com pasta-mãe/dataset/persistência revisáveis; processo existente recebe nova versão importada e liberada ou um processo ausente é criado com opção de liberar ou manter em edição; widget/layout envia o WAR e a instalação fica assíncrona. Produção continua exclusiva do terminal.
 
+Antes da confirmação, formulário e processo passam por **Revisar publicação**:
+
+- **Formulário:** o diff do HTML principal contra a versão publicada. Os eventos e os outros anexos aparecem listados, mas não são comparados.
+- **Processo:** atividades novas, removidas e renomeadas, mudanças nas ligações e um diff por script, contra a versão exportada do servidor.
+
+**Cancelar** descarta a preparação, e nada é enviado.
+
+O HTML de um formulário (`forms/<nome>/<arquivo>.html`) também oferece **Visualizar**. É o mesmo preview do `fluigctl form open`, dentro da tela, com **Inspecionar** e **Editar propriedades** (veja acima). Ele exige o cache do Style Guide (`fluigctl form bootstrap`). Os datasets consultam a Conexão Fluig selecionada, só leitura; sem conexão, a chamada devolve erro explícito. Trocar de arquivo, de conexão ou de projeto fecha o preview.
+
 Publicar uma sentença pela tela é em duas etapas, como a exportação de datasets: **Preparar** lê o RM e valida o arquivo
 local (mostra se vai criar ou atualizar, e o diff) e só **Enviar ao RM** grava, depois de uma confirmação com
 projeto, arquivo, sentença, RM, destino e usuário. O envio revalida o arquivo local e o que está no RM, guarda a cópia

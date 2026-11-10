@@ -139,6 +139,7 @@ test('atributo sem aspas terminado em barra não perde a barra ao ganhar atribut
   const html = '<input name=a/><input name="b"/>';
   assert.equal(change(html, (e) => e.name === 'a/', 'required', true), '<input name=a/ required><input name="b"/>');
   assert.equal(change(html, (e) => e.name === 'b', 'required', true), '<input name=a/><input name="b" required/>');
+  assert.equal(change('<input name="c" />', (e) => e.name === 'c', 'placeholder', 'p'), '<input name="c" placeholder="p" />', 'mantém o espaço antes de />');
 });
 
 test('a cópia marcada para o frame aponta cada elemento para a própria tag na fonte', () => {

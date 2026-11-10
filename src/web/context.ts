@@ -9,17 +9,19 @@ import type { serverSettings } from './servers.js';
 import type { rmSentences } from './rm-sentences.js';
 import { artifactExports, type ArtifactOptions } from './artifact-export.js';
 import { formExports, type FormOptions } from './form-export.js';
+import { formPreviews, type FormPreviewOptions } from './form-preview.js';
 import { diagramExports, type DiagramOptions } from './diagram-export.js';
 import { wcmExports, type WcmOptions } from './wcm-export.js';
 import { operationHistory, type OperationHistoryOptions } from './operation-history.js';
 import { pastaBackups } from '../commands/push-dataset.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
-export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
   const exports = datasetExports(settings, options.exports);
   const imports = datasetImports(settings, options.imports ?? options.catalog);
   const artifacts = artifactExports(settings, options.artifacts);
   const forms = formExports(settings, options.forms);
+  const previews = formPreviews(settings, options.formPreview);
   const diagrams = diagramExports(settings, options.diagrams);
   const wcm = wcmExports(settings, options.wcm);
   const history = operationHistory(options.history);
@@ -41,7 +43,8 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
     history.record({ domain, action: typeof value.action === 'string' ? value.action : 'publish', state: String(value.state), message: typeof value.message === 'string' ? value.message : '', ...(id ? { id } : {}), ...(typeof value.path === 'string' ? { path: value.path } : {}), ...(typeof value.project === 'string' ? { project: value.project } : {}), ...(typeof server.name === 'string' ? { target: `${server.name}${typeof server.url === 'string' ? ` · ${server.url}` : ''}` } : {}) });
   }
   function available() { if (closed) fail(503, 'A sessão está encerrando.'); if (switching) fail(409, 'Aguarde a troca de contexto.'); }
-  function renew() { revision = randomBytes(16).toString('hex'); changed = true; rm?.invalidate(); imports.invalidate(); }
+  // A context change also closes the form preview: its datasets were bound to the previous connection and project.
+  function renew() { revision = randomBytes(16).toString('hex'); changed = true; rm?.invalidate(); imports.invalidate(); void previews.close(); }
   function check(value: unknown, optional = false) {
     available();
     if (!(optional && value === undefined && !changed) && value !== revision) fail(409, 'O contexto mudou. Atualize o contexto antes de continuar.');
@@ -126,6 +129,12 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       return run(value, ({ project }) => forms.execute(project, selection, body)).then((result) => { recordHistory('Fluig · formulário', result); return result; });
     },
     formStatus: forms.status,
+    formPreview(value: unknown, body: unknown) {
+      check(value);
+      const selection = server && serverRevision ? { server, revision: serverRevision } : null;
+      return run(value, ({ project }) => previews.open(project, selection, body, origin()));
+    },
+    closeFormPreview: () => previews.close(),
     discardForm: forms.discard,
     diagramPrepare(value: unknown, body: unknown) {
       check(value);
@@ -207,6 +216,6 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
     },
     historyList() { return { entries: history.list() }; },
-    async close() { closed = true; artifacts.close(); forms.close(); diagrams.close(); wcm.close(); exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
+    async close() { closed = true; await previews.close(); artifacts.close(); forms.close(); diagrams.close(); wcm.close(); exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

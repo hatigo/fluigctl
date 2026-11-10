@@ -317,7 +317,44 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('publish-hint').hidden = !selected || !!kind || !!comparisonPath;
   }
 
+  // Form preview: the same preview as `fluigctl form open`, in an iframe on the
+  // file view. One at a time; switching files or context closes it.
+  const isFormHtml = (path) => /^forms\/[^/]+\/[^/]+\.html?$/i.test(path || '');
+  let formPreview = null;
+  function closeFormPreview() {
+    if (!formPreview) return;
+    const restore = formPreview;
+    formPreview = null;
+    $('form-preview').hidden = true;
+    $('form-preview-frame').src = 'about:blank';
+    $('code').hidden = restore.code;
+    $('source-editor').hidden = restore.editor;
+    $('form-preview-open').hidden = !isFormHtml(selected);
+    void api('/api/forms/preview/close', { method: 'POST', body: {} }).catch(() => {});
+  }
+  async function openFormPreview() {
+    if (!isFormHtml(selected) || formPreview) return;
+    if (sourceArea?.hasDirty()) { notice('Salve ou descarte as alterações do arquivo antes de visualizar.', true); return; }
+    const path = selected, button = $('form-preview-open');
+    button.disabled = true;
+    busyIndicator(button, true);
+    try {
+      const result = await api('/api/forms/preview', { method: 'POST', body: { path }, timeout: 30000 });
+      if (selected !== path) { void api('/api/forms/preview/close', { method: 'POST', body: {} }).catch(() => {}); return; }
+      formPreview = { code: $('code').hidden, editor: $('source-editor').hidden };
+      $('code').hidden = true;
+      $('source-editor').hidden = true;
+      button.hidden = true;
+      $('form-preview-frame').src = result.url;
+      $('form-preview').hidden = false;
+      $('form-preview').scrollIntoView({ block: 'start' });
+      notice(result.datasets ? 'Preview aberto. Datasets consultam a Conexão Fluig selecionada, só leitura.' : 'Preview aberto sem Conexão Fluig: chamadas de dataset devolvem erro explícito.');
+    } catch (error) { notice(error.message, true); }
+    finally { button.disabled = false; busyIndicator(button, false); }
+  }
+
   function activateDocument(doc) {
+    closeFormPreview();
     selected = doc.path;
     comparisonPath = datasetId(doc.path) ? doc.path : '';
     $('file-name').textContent = doc.path.split('/').at(-1);
@@ -333,6 +370,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('artifact-status').textContent = '';
     artifactArea?.dismissReview();
     updateArtifactAction();
+    $('form-preview-open').hidden = !isFormHtml(doc.path);
     catalogActivity(catalogBusy);
     for (const button of $('files').querySelectorAll('[data-file]')) {
       button.setAttribute('aria-current', String(button.dataset.file === doc.path));
@@ -340,6 +378,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   }
 
   function emptyDocument() {
+    closeFormPreview();
     selected = '';
     comparisonPath = '';
     $('file-name').textContent = 'Nenhum arquivo aberto';
@@ -1029,6 +1068,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     workspace = next;
     catalogServers = { servers: next.servers, revision: next.serversRevision };
     rmArea?.contextChanged(previous, next);
+    if (previous && previous.revision !== next.revision) closeFormPreview();
     if (previous && previous.revision !== next.revision) {
       importArea?.contextChanged();
       invalidateCatalog();
@@ -1718,6 +1758,8 @@ import { initArtifactPublisher } from '/artifacts.js';
     },
   });
   void artifactArea.restore();
+  $('form-preview-open').addEventListener('click', () => { void openFormPreview(); });
+  $('form-preview-close').addEventListener('click', closeFormPreview);
   $('import-open').addEventListener('click', (event) => {
     if (!sourceArea?.hasDirty()) return;
     event.preventDefault();
