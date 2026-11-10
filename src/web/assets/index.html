@@ -22,7 +22,15 @@
     <p class="section-description">Somente o último recibo retido em memória por domínio. Abrir esta área não consulta servidores, não relê recibos e não reenvia operações.</p>
     <ul id="operations-list" class="operations-list" aria-label="Recibos retidos nesta sessão"></ul>
     <p id="operations-empty" class="empty-state operations-empty">Nenhum recibo retido nesta sessão. A ausência de recibo não prova que não há operação pendente: confira o domínio. Preparações e envios aparecem aqui somente quando o domínio mantém um recibo em memória. Abrir Operações não consulta servidores.</p>
-    <details class="operations-help"><summary>O que esta área não faz</summary><p>Não é um histórico durável nem uma fila. Não cria lock global, não mistura domínios independentes e não repete escritas. Se um resultado não estiver disponível após recarregar a página, confira o destino original no domínio antes de preparar outra operação.</p></details>
+    <section class="operations-history" aria-labelledby="operations-history-title">
+      <h3 id="operations-history-title">Histórico durável</h3>
+      <p class="section-description">Últimos resultados terminais gravados localmente. É somente leitura: não reabre recibos, não consulta servidores e não permite repetir escritas.</p>
+      <button id="operations-history-load" class="button-small" type="button">Carregar histórico local</button>
+      <p id="operations-history-status" class="feedback" role="status" aria-live="polite"></p>
+      <ul id="operations-history-list" class="operations-history-list" aria-label="Histórico durável de operações"></ul>
+      <p id="operations-history-empty" class="empty-state operations-empty" hidden>Nenhum resultado durável registrado.</p>
+    </section>
+    <details class="operations-help"><summary>O que esta área não faz</summary><p>Não é uma fila nem permite repetir escritas. O histórico local é somente leitura e não reabre recibos. Não cria lock global nem mistura domínios independentes. Se um resultado não estiver disponível após recarregar a página, confira o destino original no domínio antes de preparar outra operação.</p></details>
   </section>
   <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true">
     <label>Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>

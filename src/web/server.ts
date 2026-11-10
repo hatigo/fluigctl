@@ -13,6 +13,7 @@ import type { ArtifactOptions } from './artifact-export.js';
 import type { FormOptions } from './form-export.js';
 import type { DiagramOptions } from './diagram-export.js';
 import type { WcmOptions } from './wcm-export.js';
+import type { OperationHistoryOptions } from './operation-history.js';
 import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
 import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
@@ -85,7 +86,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -250,6 +251,10 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       if (url.pathname === '/api/context') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, context.list());
+      }
+      if (url.pathname === '/api/operations/history') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, context.historyList());
       }
       if (url.pathname === '/api/folders') return reply(res, 200, listFolders(queryPath(url)));
       if (url.pathname === '/api/project') {

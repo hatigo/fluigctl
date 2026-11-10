@@ -11,16 +11,18 @@ import { artifactExports, type ArtifactOptions } from './artifact-export.js';
 import { formExports, type FormOptions } from './form-export.js';
 import { diagramExports, type DiagramOptions } from './diagram-export.js';
 import { wcmExports, type WcmOptions } from './wcm-export.js';
+import { operationHistory, type OperationHistoryOptions } from './operation-history.js';
 import { pastaBackups } from '../commands/push-dataset.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
-export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; wcm?: WcmOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
+export function workspaceContext(root: string, settings: ReturnType<typeof serverSettings>, origin: () => string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions } = {}, rm?: ReturnType<typeof rmSentences>) {
   const exports = datasetExports(settings, options.exports);
   const imports = datasetImports(settings, options.imports ?? options.catalog);
   const artifacts = artifactExports(settings, options.artifacts);
   const forms = formExports(settings, options.forms);
   const diagrams = diagramExports(settings, options.diagrams);
   const wcm = wcmExports(settings, options.wcm);
+  const history = operationHistory(options.history);
   function create(path: string) {
     const project = openProject(path, { sourceBackupDirectory: options.sourceBackupDirectory ?? join(pastaBackups(), 'web-source') });
     return { id: randomBytes(16).toString('hex'), project, editors: diagramSessions(project, origin, options.diagramStateDirectory), catalog: datasetCatalog(project, settings, options.catalog) };
@@ -30,6 +32,14 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
   let switching = false, closed = false, operations = 0, changed = false;
   let recent = [{ name: active.project.name, path: active.project.root }];
   const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
+  function recordHistory(domain: string, result: unknown) {
+    if (!result || typeof result !== 'object' || Array.isArray(result)) return;
+    const value = result as Record<string, unknown>;
+    if (!['verified', 'failed', 'uncertain'].includes(String(value.state))) return;
+    const server = value.server && typeof value.server === 'object' ? value.server as Record<string, unknown> : {};
+    const id = typeof value.id === 'string' ? value.id : typeof value.codigo === 'string' ? value.codigo : typeof value.documentId === 'number' ? String(value.documentId) : typeof value.processId === 'string' ? value.processId : undefined;
+    history.record({ domain, action: typeof value.action === 'string' ? value.action : 'publish', state: String(value.state), message: typeof value.message === 'string' ? value.message : '', ...(id ? { id } : {}), ...(typeof value.path === 'string' ? { path: value.path } : {}), ...(typeof value.project === 'string' ? { project: value.project } : {}), ...(typeof server.name === 'string' ? { target: `${server.name}${typeof server.url === 'string' ? ` · ${server.url}` : ''}` } : {}) });
+  }
   function available() { if (closed) fail(503, 'A sessão está encerrando.'); if (switching) fail(409, 'Aguarde a troca de contexto.'); }
   function renew() { revision = randomBytes(16).toString('hex'); changed = true; rm?.invalidate(); imports.invalidate(); }
   function check(value: unknown, optional = false) {
@@ -66,13 +76,13 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de preparar ou exportar.');
       if (!server || !serverRevision) return fail(409, 'Selecione um servidor ativo antes de exportar.');
       const selection = { context: revision, server, revision: serverRevision };
-      return run(value, async ({ project }) => exports[action](project, selection, await body()));
+      return run(value, async ({ project }) => exports[action](project, selection, await body())).then((result) => { if (action === 'execute') recordHistory('Fluig · dataset', result); return result; });
     },
     rmPublication(value: unknown, action: 'prepare' | 'execute', body: () => Promise<unknown>) {
       check(value);
       if (!rm) return fail(503, 'Consultas RM indisponíveis.');
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de preparar ou enviar.');
-      return run(value, async ({ project }) => rm[action](project, await body()));
+      return run(value, async ({ project }) => rm[action](project, await body())).then((result) => { if (action === 'execute') recordHistory('RM · sentença', result); return result; });
     },
     importStatus: imports.status,
     discardImport: imports.discard,
@@ -81,7 +91,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de importar.');
       if (!server || !serverRevision) return fail(409, 'Selecione o servidor Fluig antes de importar.');
       const selection = { context: revision, server, revision: serverRevision };
-      return run(value, async ({ project }) => imports[action](project, selection, await body()));
+      return run(value, async ({ project }) => imports[action](project, selection, await body())).then((result) => { if (action === 'execute') recordHistory('Workspace · importação', result); return result; });
     },
     exportStatus: exports.status,
     discardExport: exports.discard,
@@ -97,7 +107,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de publicar.');
       if (!server || !serverRevision) return fail(409, 'Selecione uma Conexão Fluig antes de publicar.');
       const selection = { context: revision, server, revision: serverRevision };
-      return run(value, ({ project }) => artifacts.execute(project, selection, body));
+      return run(value, ({ project }) => artifacts.execute(project, selection, body)).then((result) => { recordHistory('Fluig · artefato', result); return result; });
     },
     artifactStatus: artifacts.status,
     discardArtifact: artifacts.discard,
@@ -113,7 +123,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de publicar.');
       if (!server || !serverRevision) return fail(409, 'Selecione uma Conexão Fluig antes de publicar.');
       const selection = { context: revision, server, revision: serverRevision };
-      return run(value, ({ project }) => forms.execute(project, selection, body));
+      return run(value, ({ project }) => forms.execute(project, selection, body)).then((result) => { recordHistory('Fluig · formulário', result); return result; });
     },
     formStatus: forms.status,
     discardForm: forms.discard,
@@ -129,7 +139,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de publicar.');
       if (!server || !serverRevision) return fail(409, 'Selecione uma Conexão Fluig antes de publicar.');
       const selection = { context: revision, server, revision: serverRevision };
-      return run(value, ({ project }) => diagrams.execute(project, selection, body));
+      return run(value, ({ project }) => diagrams.execute(project, selection, body)).then((result) => { recordHistory('Fluig · processo', result); return result; });
     },
     diagramStatus: diagrams.status,
     discardDiagram: diagrams.discard,
@@ -145,7 +155,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de publicar.');
       if (!server || !serverRevision) return fail(409, 'Selecione uma Conexão Fluig antes de publicar.');
       const selection = { context: revision, server, revision: serverRevision };
-      return run(value, ({ project }) => wcm.execute(project, selection, body));
+      return run(value, ({ project }) => wcm.execute(project, selection, body)).then((result) => { recordHistory('Fluig · WCM', result); return result; });
     },
     wcmStatus: wcm.status,
     discardWcm: wcm.discard,
@@ -196,6 +206,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       check(value);
       if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
     },
+    historyList() { return { entries: history.list() }; },
     async close() { closed = true; artifacts.close(); forms.close(); diagrams.close(); wcm.close(); exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

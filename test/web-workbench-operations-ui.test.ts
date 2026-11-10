@@ -42,6 +42,7 @@ test('U5 common Operations surface: retained receipts, truthful states, presenta
   const stored = new Map<string, { sentenca: Sentenca; xml: string }>();
   const app = await startWebApp(root, {
     servers: { configFile: join(config, 'servers.json') },
+    history: { directory: join(home, 'history') },
     imports: { backupDirectory: join(home, 'import-backups'), datasets: {
       list: async () => { importLists++; return ['dsImport']; },
       load: async () => { importLoads++; return { tipo: 'CUSTOM', impl: importRemote, description: 'synthetic' }; },

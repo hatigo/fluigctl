@@ -1624,7 +1624,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('operations-open')?.focus({ preventScroll: true });
     return true;
   }
-  operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt });
+  operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt, history: async () => (await api('/api/operations/history')).entries });
   updateReceiptNavigation();
   const areas = ['project', 'rm', 'servers'];
   function showArea(area, options = {}) {

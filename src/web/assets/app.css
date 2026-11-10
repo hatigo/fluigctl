@@ -108,6 +108,14 @@ a { color: var(--accent); }
 .operations-identity { margin: 0; color: var(--muted); font: 10px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
 .operations-action { align-self: start; white-space: nowrap; }
 .operations-empty { display: block; min-height: 0; margin: 12px 0; padding: 16px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); font-size: 12px; text-align: left; }
+.operations-history { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.operations-history h3 { margin: 0 0 6px; font-size: 15px; }
+.operations-history-list { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); max-height: 38vh; overflow: auto; }
+.operations-history-item { padding: 10px 12px; }
+.operations-history-item + .operations-history-item { border-top: 1px solid var(--line); }
+.operations-history-item h4 { margin: 2px 0 4px; font-size: 13px; }
+.operations-history-item p { margin: 3px 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.operations-history-item .badge { margin-right: 6px; }
 .operations-help { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .operations-help p { margin: 8px 0 0; line-height: 1.6; }
 .context-summary { min-width: 0; padding: 18px 16px; background: var(--surface-2); border-left: 1px solid var(--line); overflow: auto; }

@@ -19,7 +19,7 @@ test('event publication uses explicit prepare, confirmation and verified receipt
   let events = [{ eventId: 'afterProcessCreate', codigo: 'old event\n' }];
   const eventClient = { async listar() { lists++; return events.map((item) => ({ ...item })); }, async gravar(value: { eventId: string; codigo: string }[]) { writes++; events = value.map((item) => ({ ...item })); }, async remover() {} };
   const backupDirectory = join(home, 'backups');
-  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, artifacts: { backupDirectory, eventClient: async () => eventClient } });
+  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, artifacts: { backupDirectory, eventClient: async () => eventClient }, history: { directory: join(home, 'history') } });
   let browser: Awaited<ReturnType<typeof webBrowser>> | Awaited<ReturnType<typeof braveBrowser>> | undefined;
   t.after(async () => { await browser?.close(); await app.close(); rmSync(home, { recursive: true, force: true }); });
   browser = await (process.env['FLUIGCTL_WEB_ARTIFACT_BRAVE'] === '1' ? braveBrowser : webBrowser)(t, home, app.url);
@@ -42,4 +42,9 @@ test('event publication uses explicit prepare, confirmation and verified receipt
   assert.equal(writes, 1);
   assert.equal(events[0]?.codigo, 'global code v1\n');
   assert.equal(readdirSync(backupDirectory).length, 1);
+  await b.click('#operations-open');
+  await b.click('#operations-history-load');
+  await b.waitFor('document.querySelector("#operations-history-list").textContent.includes("Fluig · artefato")');
+  assert.match(await b.evaluate<string>('document.querySelector("#operations-history-list").textContent'), /afterProcessCreate/);
+  await b.click('#operations-close');
 });

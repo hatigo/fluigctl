@@ -1,7 +1,7 @@
 /**
- * Common Operations surface: a presentation-only drawer over the last receipt
- * retained in memory by each domain. It owns no domain state, never fetches,
- * polls or writes storage, and delegates "Ver resultado" to the caller. The
+ * Common Operations surface: presentation of the last receipt retained in
+ * memory by each domain plus an on-demand, read-only durable history. It owns
+ * no domain state, never polls, and delegates "Ver resultado" to the caller. The
  * caller remains responsible for receipt lifecycle and for restoring the work
  * that was visible before navigation.
  */
@@ -35,7 +35,7 @@ function targetText(target) {
   return parts.length ? parts.join(' ') : 'Alvo original indisponível nesta sessão.';
 }
 
-export function initOperations({ snapshot, openReceipt } = {}) {
+export function initOperations({ snapshot, openReceipt, history } = {}) {
   const $ = (id) => document.getElementById(id);
   const panel = $('operations-panel');
   const opener = $('operations-open');
@@ -46,7 +46,11 @@ export function initOperations({ snapshot, openReceipt } = {}) {
   const summary = $('operations-summary');
   const heading = $('operations-heading');
   const closeButton = $('operations-close');
-  let open = false;
+  const historyList = $('operations-history-list');
+  const historyEmpty = $('operations-history-empty');
+  const historyStatus = $('operations-history-status');
+  const historyLoad = $('operations-history-load');
+  let open = false, historyRequest = 0, historyLoaded = false;
 
   function rowsSnapshot() {
     let rows = [];
@@ -56,6 +60,54 @@ export function initOperations({ snapshot, openReceipt } = {}) {
     return rows.filter((row) => row && DOMAIN_LABELS[row.domain]);
   }
 
+  function historyState(state) {
+    return state === 'verified' ? ['Conferido', 'info'] : state === 'failed' ? ['Não enviado', 'info'] : state === 'uncertain' ? ['Resultado incerto', 'warning'] : [state || 'Estado indisponível', 'info'];
+  }
+  function renderHistory(entries) {
+    historyList.replaceChildren();
+    for (const entry of entries) {
+      if (!entry || typeof entry.domain !== 'string') continue;
+      const item = document.createElement('li');
+      item.className = 'operations-history-item';
+      const title = document.createElement('h4');
+      title.textContent = `${entry.domain}${entry.id ? ` · ${entry.id}` : ''}`;
+      const state = document.createElement('p');
+      const [label, tone] = historyState(entry.state);
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.dataset.tone = tone;
+      badge.textContent = label;
+      state.append(badge, document.createTextNode(entry.action || 'publicar'));
+      const message = document.createElement('p');
+      message.textContent = entry.message || 'Sem mensagem registrada.';
+      const target = document.createElement('p');
+      target.textContent = [entry.project, entry.path, entry.target].filter(Boolean).join(' · ') || 'Alvo não registrado.';
+      const at = document.createElement('p');
+      const date = new Date(entry.at);
+      at.textContent = Number.isNaN(date.getTime()) ? String(entry.at || '') : date.toLocaleString();
+      item.append(title, state, message, target, at);
+      historyList.append(item);
+    }
+    historyEmpty.hidden = historyList.children.length > 0;
+  }
+  async function loadHistory() {
+    if (!history) return;
+    const request = ++historyRequest;
+    historyStatus.textContent = 'Carregando histórico local…';
+    historyStatus.dataset.tone = 'busy';
+    try {
+      const entries = await history();
+      if (request !== historyRequest || !open) return;
+      renderHistory(Array.isArray(entries) ? entries : []);
+      historyLoaded = true;
+      if (historyLoad) historyLoad.hidden = true;
+      historyStatus.textContent = '';
+    } catch (error) {
+      if (request !== historyRequest || !open) return;
+      historyStatus.textContent = error?.message || 'Não foi possível ler o histórico local.';
+      historyStatus.dataset.tone = 'error';
+    }
+  }
   function render() {
     const rows = rowsSnapshot();
     const active = panel.contains(document.activeElement) ? document.activeElement.id : '';
@@ -129,12 +181,14 @@ export function initOperations({ snapshot, openReceipt } = {}) {
     if (open) {
       render();
       heading.focus({ preventScroll: true });
-    } else if (options.restoreFocus !== false && panel.contains(document.activeElement)) {
+    } else { ++historyRequest; }
+    if (!open && options.restoreFocus !== false && panel.contains(document.activeElement)) {
       opener.focus({ preventScroll: true });
     }
   }
 
   opener?.addEventListener('click', () => setOpen(!open));
+  historyLoad?.addEventListener('click', () => { if (!historyLoaded) void loadHistory(); });
   closeButton?.addEventListener('click', () => setOpen(false));
   panel?.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !open) return;
