@@ -246,6 +246,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     button.hidden = !kind;
     button.disabled = !kind || !workspace?.server || contextBusy || fileBusy || !!sourceArea?.hasDirty();
     button.title = !kind ? '' : !workspace?.server ? 'Selecione uma Conexão Fluig para publicar' : kind === 'form' ? 'Preparar e revisar a publicação deste formulário' : kind === 'diagram' ? 'Preparar e revisar a publicação deste processo' : kind === 'wcm' ? 'Preparar e revisar a publicação desta aplicação WCM' : 'Preparar e revisar a publicação deste artefato';
+    $('publish-hint').hidden = !selected || !!kind || !!comparisonPath;
   }
 
   function activateDocument(doc) {

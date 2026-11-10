@@ -50,7 +50,7 @@
           <p class="section-description">Arquivos do projeto</p>
           <button id="import-open" class="button-small" type="button" disabled>Importar dataset…</button>
           <ul id="files" aria-label="Pastas e arquivos" aria-busy="true"></ul>
-          <details class="explorer-help"><summary>O que aparece aqui?</summary><p>Pastas ocultas, dependências, saídas de build, links e nomes conhecidos de credenciais são protegidos. Arquivos de código abrem em modo somente leitura; use Editar para alterações locais explícitas.</p></details>
+          <details class="explorer-help"><summary>O que aparece aqui?</summary><p>Pastas ocultas, dependências, saídas de build, links e nomes conhecidos de credenciais são protegidos. Arquivos de código abrem em modo somente leitura; use Editar para alterações locais explícitas. Ações de publicação aparecem ao abrir artefatos compatíveis.</p></details>
         </aside>
         <section class="viewer" aria-label="Área de trabalho">
           <div id="work-task" class="work-task" data-task="file">
@@ -58,10 +58,11 @@
               <div id="document-tabs" class="document-tabs" role="tablist" aria-label="Arquivos abertos" hidden></div>
               <div class="viewer-heading">
                 <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
-                <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Exportar para servidor</button><button id="artifact-publish" class="button-small" type="button" hidden>Publicar no Fluig…</button><span id="mode" class="badge">Código somente leitura</span><button id="source-edit" class="button-small" type="button" hidden>Editar</button><button id="source-save" class="button-small" type="button" hidden>Salvar</button><button id="source-done" class="button-small" type="button" title="Concluir edição" hidden>Concluir</button><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+                <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" title="Preparar revisão de publicação do dataset" hidden>Publicar no Fluig…</button><button id="artifact-publish" class="button-small" type="button" hidden>Publicar no Fluig…</button><span id="mode" class="badge">Código somente leitura</span><button id="source-edit" class="button-small" type="button" hidden>Editar</button><button id="source-save" class="button-small" type="button" hidden>Salvar</button><button id="source-done" class="button-small" type="button" title="Concluir edição" hidden>Concluir</button><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
               </div>
               <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
               <p id="artifact-status" class="feedback" role="status" aria-live="polite" hidden></p>
+              <p id="publish-hint" class="file-meta" hidden>Publicação web disponível para datasets, eventos, mecanismos, formulários, processos, widgets e layouts.</p>
               <div id="file-state" class="empty-state">
                 <span id="file-state-icon" class="empty-icon" aria-hidden="true">◇</span>
                 <h3 id="file-state-title">Explore seu projeto</h3>
