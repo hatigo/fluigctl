@@ -273,10 +273,11 @@ footer { display: flex; align-items: center; justify-content: space-between; fle
 .compare-actions button { scroll-margin-block: 12px; }
 .diff-side-by-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; column-gap: 0; }
 .diff-side-header { position: sticky; top: 0; z-index: 1; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); font: 600 11px/1.5 system-ui, sans-serif; letter-spacing: .04em; }
-.diff-side-cell { display: grid; grid-template-columns: 5ch 2ch max-content max-content; align-items: start; min-height: 22px; padding-right: 8px; border-left: 3px solid transparent; font: 13px/1.8 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.diff-side-cell { display: grid; grid-template-columns: 5ch 2ch minmax(0, 1fr); align-items: start; min-width: 0; min-height: 22px; padding-right: 8px; border-left: 3px solid transparent; font: 13px/1.8 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .diff-side-cell[data-side="local"] { border-right: 1px solid var(--line); }
 .diff-side-cell.diff-empty { background: var(--surface-2); }
-.diff-side-cell .diff-text { white-space: pre; }
+/* Each side is half the width: long lines wrap inside their own column instead of painting over the other side. */
+.diff-side-cell .diff-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .dataset-review { flex: 0 0 auto; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: clip; background: var(--surface); box-shadow: 0 4px 18px rgb(23 40 62 / 4%); }
 .review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
 .review-header > div { min-width: 0; }

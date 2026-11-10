@@ -178,6 +178,17 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
       assert.equal(await b.evaluate('document.querySelector("#catalog-local").textContent.length'), 20001);
     } finally { writeFileSync(join(root, 'datasets/dsEqual.js'), safeCode + '\r\n'); remoteCode = safeCode; }
   });
+  await t.test('side-by-side diff wraps long lines inside each column instead of painting over the other side', async () => {
+    const longLine = `var x = "${'abcdefghij'.repeat(40)}";\n`;
+    writeFileSync(join(root, 'datasets/dsEqual.js'), longLine + 'a\n');
+    remoteCode = longLine + 'b\n';
+    try {
+      await file('datasets/dsEqual.js'); await openComparison(); await compare(); await compared();
+      const geometry = JSON.parse(await b.evaluate<string>(`JSON.stringify((()=>{const l=document.querySelector('#diff-lines .diff-side-cell[data-side="local"] .diff-text'),r=document.querySelector('#diff-lines .diff-side-cell[data-side="fluig"]');const cell=l.closest('.diff-side-cell').getBoundingClientRect();return {localRight:cell.right,remoteLeft:r.getBoundingClientRect().left,textRight:l.getBoundingClientRect().right,overflow:l.scrollWidth>l.clientWidth+1}})())`)) as { localRight: number; remoteLeft: number; textRight: number; overflow: boolean };
+      assert.ok(geometry.textRight <= geometry.remoteLeft + 1, `texto local invade a coluna remota: ${JSON.stringify(geometry)}`);
+      assert.equal(geometry.overflow, false, 'linha longa não pode ficar cortada');
+    } finally { writeFileSync(join(root, 'datasets/dsEqual.js'), safeCode + '\r\n'); remoteCode = safeCode; }
+  });
   await t.test('file and explorer loading indicators persist until their delayed reads complete', async () => {
     // U3 requires an explicit back from the comparison task before file controls
     // are visible again; this is navigation, not a change to loading semantics.
