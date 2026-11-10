@@ -258,7 +258,7 @@ export function montarXmlSentenca(s: Sentenca, edicao: boolean): string {
   const params = paramsNaOrdemDoSql(s.params, s.sql);
   if (edicao && params.length === 0) partes.push('  <GConsSqlParams />');
   for (const p of params) partes.push(linha('GConsSqlParams', [...id, ['NOME', p.nome], ['DESCRICAO', p.nome], ['TIPO', p.tipo]]));
-  if (edicao && s.campos.length === 0) partes.push('  <GConsSqlCampos />');
+  // Sem campos no arquivo, a lista não vai: o RM a deduz do SELECT. Uma lista vazia apagaria os campos do RM.
   for (const c of s.campos) partes.push(linha('GConsSqlCampos', [...id, ['COLUNA', c.nome], ['DESCRICAO', c.nome], ['TIPO', c.tipo]]));
   return `<GlbConsSql>\n${partes.join('\n')}\n</GlbConsSql>`;
 }
@@ -325,19 +325,18 @@ const porNome = <T extends { nome: string }>(a: T, b: T): number => a.nome.local
  * Diferenças entre a sentença local (`a`) e a do RM (`b`), ignorando a ordem de
  * parâmetros e campos e espaços no fim das linhas.
  *
- * `criada`: conferência logo depois de criar. Numa criação sem nenhum `-- campo:`
- * o XML não leva campos e o RM os deduz do SELECT (medido no rm-cetenco-hml), então
- * eles não contam. Fora disso contam sempre: num update a lista vazia do arquivo é
- * enviada e apaga os campos do RM, e a revisão precisa mostrar isso.
+ * Arquivo sem nenhum `-- campo:` deixa os campos seguirem o SELECT: o XML não
+ * leva campos e o RM os deduz, na criação e no update (medido no rm-cetenco-hml,
+ * inclusive tirando e pondo coluna). Então eles não contam como diferença.
  */
-export function diferencas(a: Sentenca, b: Sentenca, opcoes: { criada?: boolean } = {}): string[] {
+export function diferencas(a: Sentenca, b: Sentenca): string[] {
   const d: string[] = [];
   if (a.titulo.trim() !== b.titulo.trim()) d.push('título');
   if (normalizaSql(a.sql) !== normalizaSql(b.sql)) d.push('SQL');
   const chave = (l: Array<{ nome: string; tipo: string }>): string =>
     JSON.stringify([...l].sort(porNome).map((x) => [x.nome.toUpperCase(), x.tipo]));
   if (chave(a.params) !== chave(b.params)) d.push('parâmetros');
-  if (!(opcoes.criada && a.campos.length === 0) && chave(a.campos) !== chave(b.campos)) d.push('campos');
+  if (a.campos.length > 0 && chave(a.campos) !== chave(b.campos)) d.push('campos');
   for (const o of OPCOES) if (a.opcoes[o] !== b.opcoes[o]) d.push(o.toLowerCase());
   return d;
 }

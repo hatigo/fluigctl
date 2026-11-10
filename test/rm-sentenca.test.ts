@@ -103,11 +103,11 @@ test('a ordem dos parâmetros no XML é a do SQL, não a do cabeçalho', () => {
   assert.deepEqual(nomes, ['PAR_A', 'PAR_B']);
 });
 
-test('na edição, sem parâmetros e sem campos o XML manda as tabelas vazias para limpar as antigas', () => {
+test('na edição, sem parâmetros o XML manda a tabela vazia para limpar as antigas; sem campos, não manda lista e o RM deduz', () => {
   const s = lerArquivoSentenca('-- codigo: X.1\n-- titulo: t\n\nSELECT 1');
   const edicao = montarXmlSentenca(s, true);
   assert.match(edicao, /<GConsSqlParams \/>/);
-  assert.match(edicao, /<GConsSqlCampos \/>/);
+  assert.doesNotMatch(edicao, /GConsSqlCampos/);
   assert.doesNotMatch(montarXmlSentenca(s, false), /<GConsSqlParams \/>/);
 });
 
@@ -139,13 +139,14 @@ test('a comparação ignora ordem de parâmetros e espaços no fim das linhas, e
   assert.deepEqual(diferencas(a, { ...a, opcoes: { ...a.opcoes, DISPONIVELMENU: '1' } }), ['disponivelmenu']);
 });
 
-test('campos que o RM deduz numa criação sem campos não contam na conferência; fora disso contam', () => {
+test('arquivo sem campos deixa os campos seguirem o SELECT: não contam e não vão no XML, nem no update', () => {
   const comCampos: Sentenca = { ...exemplo(), campos: [{ nome: 'CODCOLIGADA', tipo: 'System.Int16' }] };
   const semCampos: Sentenca = { ...comCampos, campos: [] };
-  assert.deepEqual(diferencas(semCampos, comCampos, { criada: true }), [], 'criação: o RM deduziu os campos do SELECT');
-  assert.deepEqual(diferencas(semCampos, comCampos), ['campos'], 'comparação/update: o arquivo vazio apagaria os campos do RM');
-  assert.deepEqual(diferencas(comCampos, semCampos, { criada: true }), ['campos']);
-  assert.deepEqual(diferencas(comCampos, { ...comCampos, campos: [{ nome: 'OUTRO', tipo: 'System.String' }] }, { criada: true }), ['campos']);
+  assert.deepEqual(diferencas(semCampos, comCampos), [], 'o RM deduz os campos do SELECT');
+  assert.deepEqual(diferencas(comCampos, semCampos), ['campos']);
+  assert.deepEqual(diferencas(comCampos, { ...comCampos, campos: [{ nome: 'OUTRO', tipo: 'System.String' }] }), ['campos']);
+  assert.doesNotMatch(montarXmlSentenca(semCampos, true), /GConsSqlCampos/, 'update sem campos não manda lista vazia (que apagaria os do RM)');
+  assert.match(montarXmlSentenca(comCampos, true), /<GConsSqlCampos>/);
 });
 
 test('opções fora do padrão aparecem no arquivo e voltam na leitura', () => {

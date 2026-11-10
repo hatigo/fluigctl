@@ -921,9 +921,9 @@ O push:
   `fluigctl` não edita (`IDGRUPO`, `NIVEL`, `IDDBCONNECTION`, `VERSAO`, `CONTROLE`);
 - depois de cada gravação lê de novo e confere título, SQL, parâmetros e campos; se o RM devolver
   diferente, sai com código 7, aponta a cópia e não segue para as demais.
-- arquivo sem nenhum `-- campo:`: numa criação o RM deduz os campos do SELECT, e a conferência aceita isso.
-  Num update, a lista vazia do arquivo é enviada e **apaga** os campos que o RM tinha, e a comparação mostra
-  "campos" como diferença. Depois de criar, rode `sentence pull` para trazer os campos deduzidos ao arquivo.
+- arquivo sem nenhum `-- campo:`: os campos seguem o SELECT. A lista não vai no XML, e o RM a deduz na criação
+  e no update, inclusive quando uma coluna entra ou sai. Por isso esses campos não contam como diferença.
+  Com `-- campo:` no arquivo, a lista declarada é enviada como está.
 
 ### Pela interface local (`fluigctl ui`)
 

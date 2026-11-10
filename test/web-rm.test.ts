@@ -29,8 +29,8 @@ function fakeRm(opcoes: { deduzCampos?: boolean } = {}) {
     async gravar(coligada, aplicacao, xml) {
       chamadas.push('gravar');
       const s = sentencasDoXml(xml)[0]!;
-      // Como o RM real numa criação sem campos: deduz do SELECT (medido no rm-cetenco-hml).
-      if (opcoes.deduzCampos && !guardadas.has(`${coligada};${aplicacao};${s.codigo}`) && s.campos.length === 0) s.campos = [{ nome: 'CODCCUSTO', tipo: 'System.String' }];
+      // Como o RM real: sem lista de campos no XML, deduz do SELECT, na criação e no update (medido no rm-cetenco-hml).
+      if (opcoes.deduzCampos && !xml.includes('GConsSqlCampos')) s.campos = [{ nome: 'CODCCUSTO', tipo: 'System.String' }];
       guardadas.set(`${coligada};${aplicacao};${s.codigo}`, { sentenca: s, xml });
       return `${coligada};${aplicacao};${s.codigo}`;
     },
@@ -402,7 +402,7 @@ test('falhas SOAP com código conhecido também são sanitizadas antes da respos
   const body = await response.text(); assert.ok(!body.includes(SENHA)); assert.ok(!body.includes('Cookie=fixture'));
 });
 
-test('criar sem campos: o RM deduz os campos e a conferência não acusa resultado incerto; a leitura mostra a diferença', async (t) => {
+test('sem campos no arquivo os campos seguem o SELECT: criar e atualizar conferem, e a leitura dá igual', async (t) => {
   const h = await fixture(t, { deduzCampos: true });
   const lista = await cadastrar(h);
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO().replace(/^-- campo:.*\n/gm, ''));
@@ -411,5 +411,11 @@ test('criar sem campos: o RM deduz os campos e a conferência não acusa resulta
   const exec = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json();
   assert.equal(exec.state, 'verified', JSON.stringify(exec));
   const lida = await (await h.post('/api/rm/sentences/read', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx)).json();
-  assert.deepEqual(lida.differences, ['campos'], 'um update agora apagaria os campos deduzidos: a revisão precisa mostrar');
+  assert.deepEqual(lida.differences, [], 'campos deduzidos pelo RM não são diferença');
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO('SELECT CODCCUSTO FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA AND 1 = 1').replace(/^-- campo:.*\n/gm, ''));
+  const upd = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  assert.equal(upd.action, 'update');
+  const exec2 = await (await h.post('/api/rm/sentences/execute', { operation: upd.operation }, ctx)).json();
+  assert.equal(exec2.state, 'verified', JSON.stringify(exec2));
+  assert.equal(h.rm.guardadas.get('0;T;00.00064.STG')!.sentenca.campos.length, 1, 'o update não apagou os campos: o RM deduziu de novo');
 });
