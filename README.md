@@ -373,6 +373,47 @@ que o formulário espera: `getValue`/`setValue` (e `form.getValue`/`setValue`),
 carregado do `fluig-style-guide.min.js` do cache. Nada disso foi exercitado num
 navegador real.
 
+#### Inspecionar e editar propriedades
+
+O botão **Inspecionar** separa a seleção da interação normal com o formulário.
+Com ele ligado, clicar em `input`, `textarea`, `select`, `label`, `section`,
+`table` ou `div` destaca o nó e abre um painel com os metadados observados no
+preview e, abaixo, **Editar propriedades**.
+
+O que dá para editar, direto no HTML da pasta:
+
+| propriedade | onde |
+|---|---|
+| rótulo (texto) | `label`, e `div`/`section`/`table` cujo conteúdo é só texto |
+| placeholder | campos de texto e `textarea` |
+| obrigatório (`required` do HTML) | `input`, `textarea`, `select` |
+| opções (rótulo e valor, mesma quantidade) | `select` estático |
+| largura Bootstrap (`col-*-N`) | elementos com uma classe de coluna |
+| oculto (`hidden` estático) | `div`, `section`, `table` e campos |
+
+`required` não substitui o `validateForm`, e `hidden` não substitui o
+`displayFields`: as regras por atividade continuam no JavaScript. `name`, `id`,
+tipo, scripts e CSS não são editáveis.
+
+Ficam somente leitura, com o motivo no painel: elementos com evento inline
+(`onclick` etc.) neles ou num ancestral, selects ligados a dataset ou sem
+opções na fonte, linhas pai-filho (`___N`) e trechos que o parser teve de
+reparar (tag sem fechamento, atributo duplicado). Um `<script>` no arquivo não
+bloqueia o resto. Arquivo que não é UTF-8 também é recusado.
+
+Como funciona: o servidor serve ao frame uma cópia marcada com o offset de cada
+tag na fonte. O frame só informa esse offset. Os valores atuais, o que é
+editável e a gravação vêm do servidor, pedidos pelo painel do controle (o frame
+não tem o token nem conhece as rotas). Cada mudança vira um patch mínimo no
+texto (comentários, espaços e o resto do arquivo ficam iguais byte a byte).
+Antes de gravar, o resultado é reparseado e precisa ter exatamente a estrutura
+esperada; se não tiver, nada é gravado. A gravação confere a revisão (hash) que
+o preview carregou e troca o arquivo por rename atômico. O temporário começa
+com ponto, e o `push` ignora arquivos assim. Depois de **Salvar**, o preview
+recarrega. **Desfazer** e **Refazer** guardam até 20 passos na memória do
+processo do preview. Qualquer mudança externa no arquivo invalida esse
+histórico e faz o painel recusar a gravação até você recarregar.
+
 ### 2. Acompanhar um diagrama enquanto ele muda
 
 ```sh

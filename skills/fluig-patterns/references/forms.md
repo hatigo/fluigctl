@@ -196,6 +196,20 @@ Copy it from `forms/formReembolso/consultas.js`.
   the page.
 - **No `$.ajax` to `/api/public` from a form.**
 
+## Preview: edição segura de propriedades
+
+`fluigctl form open` → **Inspecionar** → clicar no elemento → **Editar
+propriedades** grava direto no HTML da pasta: rótulo, placeholder, `required`,
+opções de select estático, largura `col-*-N` e `hidden`. É patch mínimo na
+fonte, nunca o DOM renderizado.
+
+- `required` não substitui o `validateForm`, e `hidden` não substitui o
+  `displayFields`: regras por atividade continuam no JavaScript.
+- Somente leitura com motivo: evento inline no elemento ou num ancestral,
+  select de dataset ou sem opções na fonte, linhas `___N`, HTML reparado pelo
+  parser e arquivo que não é UTF-8. `name`, `id`, tipo, scripts e CSS nunca
+  são editáveis.
+
 ## Browser JavaScript
 
 - **Plain global functions** with Portuguese verb names (`carregarDoProjeto`,

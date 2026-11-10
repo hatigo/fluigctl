@@ -385,8 +385,8 @@ test('A3 detach revokes synchronously and the revoked document cannot be reactiv
   } finally { await fresh.cleanup(); }
 });
 
-// A4: the harness path preserves sandbox/CSP, no-write routes and never writes source.
-test('A4 integrated path preserves sandbox, connect-src none, /edit 404 and source bytes', async () => {
+// A4: the harness path preserves sandbox/CSP, keeps the token and edit routes out of the frame and never writes source by itself.
+test('A4 integrated path preserves sandbox, connect-src none, token-gated edit routes and source bytes', async () => {
   const h = await open();
   try {
     h.runApi();
@@ -396,16 +396,15 @@ test('A4 integrated path preserves sandbox, connect-src none, /edit 404 and sour
     const before = readFileSync(h.sourcePath, 'utf8');
     const control = await (await fetch(h.c.url)).text();
     assert.match(control, /sandbox="allow-scripts allow-forms allow-modals"/);
-    assert.match(control, /Inspeção somente leitura/);
-    for (const path of ['/edit/catalog/', '/edit/apply/', '/edit/undo/', '/edit/redo/']) {
-      const resp = path.includes('catalog')
-        ? await fetch(`http://127.0.0.1:${h.c.port}${path}${h.c.token}`)
-        : await fetch(`http://127.0.0.1:${h.c.port}${path}${h.c.token}`, { method: 'POST', body: '{}' });
-      assert.equal(resp.status, 404, `${path} must stay unavailable`);
+    assert.match(control, /Editar propriedades/);
+    for (const path of ['/edit/apply/', '/edit/undo/', '/edit/redo/']) {
+      const resp = await fetch(`http://127.0.0.1:${h.c.port}${path}${h.c.token}`, { method: 'POST', body: '{}' });
+      assert.equal(resp.status, 403, `${path} without the control Origin must be refused`);
     }
     const frame = await (await fetch(`http://127.0.0.1:${h.c.port}/frame?n=${h.nonce}&g=${h.generation}`)).text();
     assert.match(frame, /connect-src 'none'/);
     assert.ok(!frame.includes(h.c.token), 'frame must not contain the control token');
+    assert.ok(!frame.includes('/edit/'), 'frame must not know the edit routes');
     assert.equal(readFileSync(h.sourcePath, 'utf8'), before, 'source bytes unchanged');
   } finally { await h.cleanup(); }
 });
