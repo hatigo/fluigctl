@@ -139,6 +139,15 @@ test('a comparação ignora ordem de parâmetros e espaços no fim das linhas, e
   assert.deepEqual(diferencas(a, { ...a, opcoes: { ...a.opcoes, DISPONIVELMENU: '1' } }), ['disponivelmenu']);
 });
 
+test('campos que o RM deduz numa criação sem campos não contam na conferência; fora disso contam', () => {
+  const comCampos: Sentenca = { ...exemplo(), campos: [{ nome: 'CODCOLIGADA', tipo: 'System.Int16' }] };
+  const semCampos: Sentenca = { ...comCampos, campos: [] };
+  assert.deepEqual(diferencas(semCampos, comCampos, { criada: true }), [], 'criação: o RM deduziu os campos do SELECT');
+  assert.deepEqual(diferencas(semCampos, comCampos), ['campos'], 'comparação/update: o arquivo vazio apagaria os campos do RM');
+  assert.deepEqual(diferencas(comCampos, semCampos, { criada: true }), ['campos']);
+  assert.deepEqual(diferencas(comCampos, { ...comCampos, campos: [{ nome: 'OUTRO', tipo: 'System.String' }] }, { criada: true }), ['campos']);
+});
+
 test('opções fora do padrão aparecem no arquivo e voltam na leitura', () => {
   const s = lerArquivoSentenca('-- codigo: X.1\n-- titulo: t\n-- disponivelmenu: 1\n\nSELECT 1');
   assert.equal(s.opcoes.DISPONIVELMENU, '1');

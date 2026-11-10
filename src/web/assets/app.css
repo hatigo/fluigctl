@@ -87,7 +87,10 @@ a { color: var(--accent); }
 [role="tab"]:hover:not(:disabled) { background: transparent; color: var(--accent); }
 [role="tab"][aria-selected="true"] { color: var(--accent); }
 [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 3px; background: var(--accent); border-radius: 3px 3px 0 0; }
-.tab-state { color: var(--warn); font-size: 11px; font-weight: 500; }
+/* The side navigation is narrow: the state goes on its own line instead of overflowing it (and the page). */
+.workspace-nav [role="tab"] { flex-wrap: wrap; }
+.tab-state { display: block; flex-basis: 100%; color: var(--warn); font-size: 11px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
+.tab-state:empty { display: none; }
 .operations-toggle { flex-wrap: wrap; row-gap: 0; max-width: 100%; }
 .operations-toggle .count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--top-btn-line); color: var(--top-ink); font-size: 11px; line-height: 18px; text-align: center; }
 .operations-toggle[aria-expanded="true"] .count { background: var(--accent-ink); color: var(--accent); }

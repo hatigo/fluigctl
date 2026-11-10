@@ -205,7 +205,7 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
           dispatched = true;
           await request(() => client.gravar(s.coligada, s.aplicacao, xml), signal);
           const after = await request(() => client.ler(s.coligada, s.aplicacao, s.codigo), signal);
-          const dif = after ? diferencas(s, after.sentenca) : ['ausente depois da gravação'];
+          const dif = after ? diferencas(s, after.sentenca, { criada: !current }) : ['ausente depois da gravação'];
           if (dif.length) throw new Error('verification failed');
           result.state = 'verified'; result.message = `Sentença ${snapshot.action === 'create' ? 'criada' : 'atualizada'} no RM e conferida pelo que o RM devolveu.`;
         } catch (error) {

@@ -321,15 +321,23 @@ function normalizaSql(sql: string): string {
 
 const porNome = <T extends { nome: string }>(a: T, b: T): number => a.nome.localeCompare(b.nome);
 
-/** Diferenças entre duas sentenças, ignorando a ordem de parâmetros e campos e espaços no fim das linhas. */
-export function diferencas(a: Sentenca, b: Sentenca): string[] {
+/**
+ * Diferenças entre a sentença local (`a`) e a do RM (`b`), ignorando a ordem de
+ * parâmetros e campos e espaços no fim das linhas.
+ *
+ * `criada`: conferência logo depois de criar. Numa criação sem nenhum `-- campo:`
+ * o XML não leva campos e o RM os deduz do SELECT (medido no rm-cetenco-hml), então
+ * eles não contam. Fora disso contam sempre: num update a lista vazia do arquivo é
+ * enviada e apaga os campos do RM, e a revisão precisa mostrar isso.
+ */
+export function diferencas(a: Sentenca, b: Sentenca, opcoes: { criada?: boolean } = {}): string[] {
   const d: string[] = [];
   if (a.titulo.trim() !== b.titulo.trim()) d.push('título');
   if (normalizaSql(a.sql) !== normalizaSql(b.sql)) d.push('SQL');
   const chave = (l: Array<{ nome: string; tipo: string }>): string =>
     JSON.stringify([...l].sort(porNome).map((x) => [x.nome.toUpperCase(), x.tipo]));
   if (chave(a.params) !== chave(b.params)) d.push('parâmetros');
-  if (chave(a.campos) !== chave(b.campos)) d.push('campos');
+  if (!(opcoes.criada && a.campos.length === 0) && chave(a.campos) !== chave(b.campos)) d.push('campos');
   for (const o of OPCOES) if (a.opcoes[o] !== b.opcoes[o]) d.push(o.toLowerCase());
   return d;
 }

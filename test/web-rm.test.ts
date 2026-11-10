@@ -12,7 +12,7 @@ const SENHA = 'senha-secreta-do-rm-123';
 const ARQUIVO = (sql = 'SELECT CODCCUSTO FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA') =>
   `-- codigo: 00.00064.STG\n-- titulo: Minutas - centro de custo do projeto\n-- param: PAR_CODCOLIGADA System.Int16\n-- campo: CODCCUSTO System.String\n\n${sql}\n`;
 
-function fakeRm() {
+function fakeRm(opcoes: { deduzCampos?: boolean } = {}) {
   const guardadas = new Map<string, { sentenca: Sentenca; xml: string }>();
   const chamadas: string[] = [];
   const cliente: ClienteRm = {
@@ -29,6 +29,8 @@ function fakeRm() {
     async gravar(coligada, aplicacao, xml) {
       chamadas.push('gravar');
       const s = sentencasDoXml(xml)[0]!;
+      // Como o RM real numa criação sem campos: deduz do SELECT (medido no rm-cetenco-hml).
+      if (opcoes.deduzCampos && !guardadas.has(`${coligada};${aplicacao};${s.codigo}`) && s.campos.length === 0) s.campos = [{ nome: 'CODCCUSTO', tipo: 'System.String' }];
       guardadas.set(`${coligada};${aplicacao};${s.codigo}`, { sentenca: s, xml });
       return `${coligada};${aplicacao};${s.codigo}`;
     },
@@ -36,12 +38,12 @@ function fakeRm() {
   return { guardadas, chamadas, cliente };
 }
 
-async function fixture(t: test.TestContext, opcoes: { probe?: () => Promise<{ ok: boolean; consultas: number }>; now?: () => number; timeoutMs?: number } = {}) {
+async function fixture(t: test.TestContext, opcoes: { probe?: () => Promise<{ ok: boolean; consultas: number }>; now?: () => number; timeoutMs?: number; deduzCampos?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'web-rm-'));
   const root = join(home, 'project');
   mkdirSync(join(root, 'sentencas'), { recursive: true });
   const config = join(home, 'config');
-  const rm = fakeRm();
+  const rm = fakeRm({ ...(opcoes.deduzCampos ? { deduzCampos: true } : {}) });
   const sondagens: string[] = [];
   const app = await startWebApp(root, {
     servers: { configFile: join(config, 'servers.json') },
@@ -398,4 +400,16 @@ test('falhas SOAP com código conhecido também são sanitizadas antes da respos
   const response = await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision }, await h.contexto());
   assert.equal(response.status, 502);
   const body = await response.text(); assert.ok(!body.includes(SENHA)); assert.ok(!body.includes('Cookie=fixture'));
+});
+
+test('criar sem campos: o RM deduz os campos e a conferência não acusa resultado incerto; a leitura mostra a diferença', async (t) => {
+  const h = await fixture(t, { deduzCampos: true });
+  const lista = await cadastrar(h);
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO().replace(/^-- campo:.*\n/gm, ''));
+  const ctx = await h.contexto();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const exec = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json();
+  assert.equal(exec.state, 'verified', JSON.stringify(exec));
+  const lida = await (await h.post('/api/rm/sentences/read', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx)).json();
+  assert.deepEqual(lida.differences, ['campos'], 'um update agora apagaria os campos deduzidos: a revisão precisa mostrar');
 });

@@ -132,7 +132,7 @@ export async function pushSentencas(opcoes: OpcoesPushSentenca): Promise<Resulta
     await cliente.gravar(sentenca.coligada, sentenca.aplicacao, montarXmlSentenca(completa, atual !== undefined));
 
     const depois = await cliente.ler(sentenca.coligada, sentenca.aplicacao, sentenca.codigo);
-    const dif = depois ? diferencas(sentenca, depois.sentenca) : ['ausente depois da gravação'];
+    const dif = depois ? diferencas(sentenca, depois.sentenca, { criada: atual === undefined }) : ['ausente depois da gravação'];
     resultado.conferido = dif.length === 0;
     if (!resultado.conferido) {
       throw new ErroFluigctl(
