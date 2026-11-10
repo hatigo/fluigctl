@@ -28,7 +28,7 @@ export function controlInspectorScript(token: string, nonce: string, initialRevi
 export function controlEditorScript(token: string): string {
   return `(function(){'use strict';var TOKEN=${js(token)},busy=false;
 var REASONS={'script-related':'evento inline (on*) no elemento ou num ancestral','dynamic-select':'opções vêm de dataset ou JavaScript','generated-row':'linha pai-filho gerada (___N)','ambiguous-source':'o HTML deste trecho não mapeia com segurança para a fonte'};
-var LABELS={label:'Rótulo',placeholder:'Placeholder',required:'Obrigatório (HTML required; não substitui validateForm)',options:'Opções',width:'Largura (Bootstrap)',hidden:'Oculto (hidden estático; não é displayFields)'};
+var LABELS={label:'Rótulo',placeholder:'Placeholder',required:'Obrigatório (HTML required; não substitui validateForm)',options:'Opções',width:'Largura (Bootstrap)',hidden:'Oculto (hidden estático; não é displayFields). Depois de salvo o elemento some do preview e não dá mais para clicar nele: volte com Desfazer ou editando o HTML'};
 function el(tag,text){var e=document.createElement(tag);if(text!=null)e.textContent=String(text);return e}
 function status(box,msg,err){box.textContent=msg;box.style.color=err?'#a00':'#060'}
 function request(path,body){return fetch('/edit/'+path+'/'+TOKEN,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j})})}

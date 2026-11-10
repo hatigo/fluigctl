@@ -392,7 +392,10 @@ O que dá para editar, direto no HTML da pasta:
 | oculto (`hidden` estático) | `div`, `section`, `table` e campos |
 
 `required` não substitui o `validateForm`, e `hidden` não substitui o
-`displayFields`: as regras por atividade continuam no JavaScript. `name`, `id`,
+`displayFields`: as regras por atividade continuam no JavaScript. Um elemento
+marcado como oculto some do preview e não pode mais ser clicado. Para
+mostrá-lo de novo, use **Desfazer** enquanto o preview estiver aberto, ou
+edite o HTML. `name`, `id`,
 tipo, scripts e CSS não são editáveis.
 
 Ficam somente leitura, com o motivo no painel: elementos com evento inline
