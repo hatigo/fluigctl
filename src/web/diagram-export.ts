@@ -18,7 +18,7 @@ export interface DiagramOptions {
 type Project = ReturnType<typeof openProject>;
 type Target = { name: string; url: string; username: string };
 type Receipt = { operation: string; type: 'diagram'; id: string; path: string; project: string; server: Target; action: 'create' | 'update'; state: 'executing' | 'verified' | 'failed' | 'uncertain'; message: string };
-type Plan = { operation: string; project: Project; selection: DiagramSelection; path: string; processId: string; fingerprint: string; action: 'create' | 'update'; target: Target; expiresAt: number; avisos: string[]; imagem?: { origem: string; nome: string; bytes: number } };
+type Plan = { operation: string; project: Project; selection: DiagramSelection; path: string; processId: string; fingerprint: string; action: 'create' | 'update'; liberar: boolean; target: Target; expiresAt: number; avisos: string[]; imagem?: { origem: string; nome: string; bytes: number } };
 
 const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
@@ -26,6 +26,12 @@ const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
 function schema(body: unknown, key: string): string {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !Object.hasOwn(body, key) || typeof (body as Record<string, unknown>)[key] !== 'string') return fail(400, 'Campos de publicação inválidos.');
   return (body as Record<string, string>)[key]!;
+}
+function prepareInput(body: unknown): { path: string; liberar?: boolean } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Campos de publicação inválidos.');
+  const input = body as Record<string, unknown>;
+  if (Object.keys(input).some((key) => !['path', 'liberar'].includes(key)) || typeof input.path !== 'string' || !input.path || (input.liberar !== undefined && typeof input.liberar !== 'boolean')) return fail(400, 'Campos de publicação inválidos.');
+  return { path: input.path, ...(input.liberar === undefined ? {} : { liberar: input.liberar }) };
 }
 const command = (root: string, path: string, server: string) => `cd ${quote(root)} && fluigctl push diagram ${quote(path)} --server ${quote(server)}`;
 const clean = (root: string, error: unknown) => String(error instanceof Error ? error.message : error).replaceAll(root, '<projeto>');
@@ -85,7 +91,7 @@ export function diagramExports(settings: ReturnType<typeof serverSettings>, opti
   return {
     prepare(project: Project, selection: DiagramSelection, body: unknown) {
       return run(async (signal) => {
-        const path = schema(body, 'path'), local = fingerprint(project, path); plan = undefined;
+        const input = prepareInput(body), path = input.path, local = fingerprint(project, path); plan = undefined;
         const destination = settings.destination(selection.server, selection.revision);
         const target = { name: selection.server, url: serverUrl(destination.server), username: destination.server.username };
         if (destination.server.prod) {
@@ -96,7 +102,7 @@ export function diagramExports(settings: ReturnType<typeof serverSettings>, opti
         const action: 'create' | 'update' = (await request(() => exists(access.server, access.password, local.processId), signal)) ? 'update' : 'create';
         let preview: ResultadoPushDiagram;
         try {
-          preview = await request(() => publish({ server: access.server, senha: access.password, arquivo: source(project, path).file, criar: action === 'create', liberar: true, dryRun: true, prompt: async () => { throw new Error('produção'); }, nomeServidor: selection.server }), signal);
+          preview = await request(() => publish({ server: access.server, senha: access.password, arquivo: source(project, path).file, criar: action === 'create', liberar: input.liberar ?? true, dryRun: true, prompt: async () => { throw new Error('produção'); }, nomeServidor: selection.server }), signal);
         } catch (error) {
           if (error instanceof ProjectError) throw error;
           return fail(422, `A preparação do diagrama foi recusada: ${clean(project.root, error)}`);
@@ -105,8 +111,8 @@ export function diagramExports(settings: ReturnType<typeof serverSettings>, opti
         const after = fingerprint(project, path);
         if (after.hash !== local.hash) return fail(409, 'O diagrama ou seus scripts mudaram durante a preparação. Prepare novamente.');
         const operation = randomBytes(16).toString('hex'), expiresAt = now() + 5 * 60_000;
-        plan = { operation, project, selection: { ...selection }, path, processId: local.processId, fingerprint: local.hash, action, target, expiresAt, avisos: preview.avisos, ...(preview.imagem ? { imagem: preview.imagem } : {}) };
-        return { blocked: false as const, operation, type: 'diagram', id: local.processId, path, project: project.root, server: target, action, processId: local.processId, avisos: preview.avisos, imagem: preview.imagem, expiresAt };
+        plan = { operation, project, selection: { ...selection }, path, processId: local.processId, fingerprint: local.hash, action, liberar: input.liberar ?? true, target, expiresAt, avisos: preview.avisos, ...(preview.imagem ? { imagem: preview.imagem } : {}) };
+        return { blocked: false as const, operation, type: 'diagram', id: local.processId, path, project: project.root, server: target, action, liberar: input.liberar ?? true, processId: local.processId, avisos: preview.avisos, imagem: preview.imagem, expiresAt };
       });
     },
     execute(project: Project, selection: DiagramSelection, body: unknown) {
@@ -134,9 +140,11 @@ export function diagramExports(settings: ReturnType<typeof serverSettings>, opti
           if (snapshot.action === 'update' && !existsNow) return fail(409, 'O processo não existe mais neste destino. Nada foi enviado; prepare novamente.');
           validate();
           dispatched = true;
-          const published = await request(() => publish({ server: access.server, senha: access.password, arquivo: source(project, snapshot.path).file, criar: snapshot.action === 'create', liberar: true, dryRun: false, prompt: async () => { throw new Error('produção'); }, nomeServidor: selection.server }), signal);
-          if (!published.publicado || !published.liberado) throw new Error('verification failed');
-          result.state = 'verified'; result.message = snapshot.action === 'create' ? 'Processo criado, importado e liberado. Esta publicação não cria backup privado local.' : 'Processo importado e liberado. A versão anterior permanece no histórico do Fluig; esta publicação não cria backup privado local.';
+          const published = await request(() => publish({ server: access.server, senha: access.password, arquivo: source(project, snapshot.path).file, criar: snapshot.action === 'create', liberar: snapshot.liberar, dryRun: false, prompt: async () => { throw new Error('produção'); }, nomeServidor: selection.server }), signal);
+          if (!published.publicado || (snapshot.liberar ? !published.liberado : published.liberado !== null)) throw new Error('verification failed');
+          result.state = 'verified'; result.message = snapshot.liberar
+            ? snapshot.action === 'create' ? 'Processo criado, importado e liberado. Esta publicação não cria backup privado local.' : 'Processo importado e liberado. A versão anterior permanece no histórico do Fluig; esta publicação não cria backup privado local.'
+            : 'Processo importado sem liberação: a versão ficou em edição. Nenhum backup privado local foi criado.';
         } catch (error) {
           if (dispatched) {
             uncertain = true; result.state = 'uncertain'; result.message = 'O envio pode ter sido aplicado, mas não foi possível confirmar a importação/liberação. Não reenvie: confira o processo no Fluig antes de reiniciar a sessão. Novas publicações de diagramas estão bloqueadas.';

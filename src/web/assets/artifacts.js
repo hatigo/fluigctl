@@ -4,7 +4,7 @@
  * backend freezes the plan, revalidates local/remote code and only then writes.
  * This module never executes shell commands and never retries a dispatch.
  */
-export function initArtifactPublisher({ api, askConfirmation, notice, session, status, hasDirty } = {}) {
+export function initArtifactPublisher({ api, askConfirmation, askOptions, notice, session, status, hasDirty } = {}) {
   const $ = (id) => document.getElementById(id);
   const key = 'fluigctl-artifact-operation';
   let operation = '', endpoint = '/api/artifacts';
@@ -25,7 +25,7 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
       ['Destino', `${result.server.name} · ${result.server.url}`],
       ['Ação', result.action === 'create' ? 'Criar' : 'Atualizar'],
       ['Tamanho', result.type === 'form' ? `${result.attachments} anexo(s), ${result.events} evento(s)` : result.type === 'diagram' ? 'nova versão do processo' : result.type === 'widget' || result.type === 'layout' ? `${result.entradas} arquivo(s), ${result.bytes} bytes` : `${result.bytes} bytes`],
-      ...(result.type === 'diagram' ? [['Efeito', result.action === 'create' ? 'Criar, importar e liberar o processo' : 'Importar e liberar a versão no destino']] : []),
+      ...(result.type === 'diagram' ? [['Efeito', result.action === 'create' ? (result.liberar === false ? 'Criar e importar; manter em edição' : 'Criar, importar e liberar o processo') : (result.liberar === false ? 'Importar; manter em edição' : 'Importar e liberar a versão no destino')]] : []),
       ...(result.type === 'widget' || result.type === 'layout' ? [['Efeito', 'Enviar WAR; instalação assíncrona no servidor']] : []),
       ...(result.aviso ? [['Aviso', result.aviso]] : []),
       ...(result.type === 'form' && result.action === 'update' ? [['Versão', result.version === '2' ? 'Nova versão' : 'Manter versão'], ['Campos novos', (result.camposNovos ?? []).join(', ') || 'nenhum']] : []),
@@ -63,6 +63,43 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
       show(error.message, 'error');
       return;
     }
+    const prepare = (extra = {}) => api(`${base}/prepare`, { method: 'POST', body: { path: target, ...extra }, timeout: 30000 });
+    if (plan.type === 'form' && plan.action === 'create' && plan.criacao && askOptions) {
+      const values = await askOptions({
+        title: 'Opções de criação do formulário',
+        message: 'Revise a pasta-mãe, o dataset e a persistência. Esses valores serão congelados na preparação.',
+        fields: [
+          { id: 'parentId', label: 'Pasta-mãe (documentId)', type: 'number', min: 1, value: plan.criacao.pasta },
+          { id: 'datasetName', label: 'Dataset', type: 'text', maxlength: 128, value: plan.criacao.dataset },
+          { id: 'persistenceType', label: 'Persistência', type: 'select', value: plan.criacao.persistencia, options: [{ value: 'form', label: 'Formulário' }, { value: 'list', label: 'Lista' }] },
+        ],
+      });
+      if (!values) {
+        await api(`${base}/discard`, { method: 'POST', body: { operation: plan.operation } }).catch(() => {});
+        show('Criação cancelada. Nenhum envio foi realizado.', 'info');
+        return;
+      }
+      await api(`${base}/discard`, { method: 'POST', body: { operation: plan.operation } }).catch(() => {});
+      try { plan = await prepare({ parentId: values.parentId, datasetName: values.datasetName, persistenceType: values.persistenceType }); }
+      catch (error) { show(error.message, 'error'); return; }
+    }
+    if (plan.type === 'diagram' && plan.action === 'create' && askOptions) {
+      const values = await askOptions({
+        title: 'Parâmetros do processo',
+        message: 'Escolha se a versão criada será liberada ou ficará em edição.',
+        fields: [{ id: 'liberar', label: 'Liberar a versão após importar', type: 'checkbox', value: plan.liberar !== false }],
+      });
+      if (!values) {
+        await api(`${base}/discard`, { method: 'POST', body: { operation: plan.operation } }).catch(() => {});
+        show('Criação cancelada. Nenhum envio foi realizado.', 'info');
+        return;
+      }
+      if (!values.liberar) {
+        await api(`${base}/discard`, { method: 'POST', body: { operation: plan.operation } }).catch(() => {});
+        try { plan = await prepare({ liberar: false }); }
+        catch (error) { show(error.message, 'error'); return; }
+      }
+    }
     if (plan.blocked) {
       await askConfirmation({
         title: 'Produção exige o terminal',
@@ -86,7 +123,7 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
           ? 'O código do mecanismo será substituído no destino. Nenhum código será executado.'
           : plan.type === 'diagram'
             ? plan.action === 'create'
-              ? 'O processo ainda não existe no destino. Ele será criado, importado e liberado; nenhum código será executado pela UI.'
+              ? (plan.liberar === false ? 'O processo ainda não existe no destino. Ele será criado e importado, mas ficará em edição; nenhum código será executado pela UI.' : 'O processo ainda não existe no destino. Ele será criado, importado e liberado; nenhum código será executado pela UI.')
               : 'O processo existente receberá uma nova versão importada e liberada. A versão anterior permanece no histórico do Fluig; nenhum código será executado pela UI.'
             : plan.type === 'widget' || plan.type === 'layout'
               ? 'O WAR será enviado e o servidor instalará/atualizará a aplicação em segundo plano. Nenhum código será executado pela UI.'

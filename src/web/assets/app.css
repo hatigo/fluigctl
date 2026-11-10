@@ -319,6 +319,11 @@ footer { display: flex; align-items: center; justify-content: space-between; fle
 .workspace-open-form small { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; }
 .workspace-empty { min-height: 0; padding: 16px; border: 1px dashed var(--line); border-radius: 8px; font-size: 12px; }
 .folder-empty { margin: 10px 0 0; }
+.options-fields { display: grid; gap: 12px; margin: 16px 0; }
+.options-fields label { display: block; color: var(--muted); font-size: 12px; }
+.options-fields input:not([type="checkbox"]), .options-fields select { display: block; width: 100%; min-height: 36px; margin-top: 4px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--input-bg); color: var(--input-ink); font: inherit; }
+.options-fields .option-check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
+.options-fields .option-check input { width: 18px; height: 18px; margin: 0; }
 .modal-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
 .modal-heading .eyebrow { margin-bottom: 3px; }
 .modal-heading h2 { font-size: 20px; }

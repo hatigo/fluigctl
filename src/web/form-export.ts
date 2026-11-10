@@ -25,6 +25,15 @@ function schema(body: unknown, key: string): string {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !Object.hasOwn(body, key) || typeof (body as Record<string, unknown>)[key] !== 'string') return fail(400, 'Campos de publicação inválidos.');
   return (body as Record<string, string>)[key]!;
 }
+function prepareInput(body: unknown): { path: string; parentId?: number; datasetName?: string; persistenceType?: 'form' | 'list' } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Campos de publicação inválidos.');
+  const input = body as Record<string, unknown>;
+  if (Object.keys(input).some((key) => !['path', 'parentId', 'datasetName', 'persistenceType'].includes(key)) || typeof input.path !== 'string' || !input.path) return fail(400, 'Campos de publicação inválidos.');
+  if (input.parentId !== undefined && (!Number.isSafeInteger(input.parentId) || Number(input.parentId) < 1)) return fail(400, 'Pasta-mãe inválida.');
+  if (input.datasetName !== undefined && (typeof input.datasetName !== 'string' || input.datasetName.length === 0 || input.datasetName.length > 128 || /[\x00-\x1f\x7f]/.test(input.datasetName))) return fail(400, 'Nome de dataset inválido.');
+  if (input.persistenceType !== undefined && input.persistenceType !== 'form' && input.persistenceType !== 'list') return fail(400, 'Persistência inválida.');
+  return { path: input.path, ...(input.parentId === undefined ? {} : { parentId: Number(input.parentId) }), ...(input.datasetName === undefined ? {} : { datasetName: input.datasetName as string }), ...(input.persistenceType === undefined ? {} : { persistenceType: input.persistenceType as 'form' | 'list' }) };
+}
 function command(root: string, path: string, server: string): string {
   return `cd ${quote(root)} && fluigctl push form ${quote(path)} --server ${quote(server)} --keep-version`;
 }
@@ -77,7 +86,7 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
   return {
     prepare(project: Project, selection: FormSelection, body: unknown) {
       return run(async (signal) => {
-        const path = schema(body, 'path'), folder = source(project, path); plan = undefined;
+        const input = prepareInput(body), path = input.path, folder = source(project, path); plan = undefined;
         const local = await fingerprint(project, folder);
         const destination = settings.destination(selection.server, selection.revision);
         const target = { name: selection.server, url: serverUrl(destination.server), username: destination.server.username };
@@ -94,13 +103,14 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
           if (!/não existe neste servidor/i.test(clean(project.root, error))) return fail(422, `A preparação do formulário foi recusada: ${clean(project.root, error)}`);
           action = 'create';
           try {
-            result = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: folder, create: true, dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
+            result = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: folder, create: true, ...(input.parentId === undefined ? {} : { parentId: input.parentId }), ...(input.datasetName === undefined ? {} : { datasetName: input.datasetName }), ...(input.persistenceType === undefined ? {} : { persistenceType: input.persistenceType }), dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
           } catch (createError) {
             if (createError instanceof ProjectError) throw createError;
             return fail(422, `A criação do formulário foi recusada: ${clean(project.root, createError)}`);
           }
         }
         access.validate();
+        if (action === 'update' && (input.parentId !== undefined || input.datasetName !== undefined || input.persistenceType !== undefined)) return fail(400, 'Opções de criação só valem para um formulário novo.');
         if (action === 'update' && (result.acao !== 'update' || result.documentId === undefined || result.camposNovos === undefined)) return fail(409, 'Não foi possível comparar os campos do formulário publicado. Use o terminal com --new-version para revisar o alvo.');
         if (action === 'create' && (result.acao !== 'create' || !result.criacao)) return fail(409, 'A criação do formulário não foi confirmada pelo servidor. Nada foi publicado.');
         const after = await fingerprint(project, folder);
@@ -135,7 +145,7 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
             const criacao = snapshot.criacao!;
             let current: ResultadoPushForm;
             try {
-              current = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: snapshot.folder, create: true, dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
+              current = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: snapshot.folder, create: true, parentId: criacao.pasta, datasetName: criacao.dataset, persistenceType: criacao.persistencia, dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
             } catch (error) {
               if (error instanceof ProjectError) throw error;
               return fail(409, `A revisão de criação do formulário não pôde ser refeita: ${clean(project.root, error)}`);

@@ -15,11 +15,11 @@ async function fixture(t: test.TestContext, prod = false) {
   writeFileSync(join(home, 'config/env'), "export FIXTURE_PASSWORD='synthetic-password'\n", { mode: 0o600 });
   const calls: { dryRun?: boolean; versionOption?: string; pasta: string }[] = [];
   let camposNovos: string[] = [], missing = false, creates = 0;
-  const publish = async (options: { dryRun?: boolean; create?: boolean; versionOption?: string; pasta: string }) => {
+  const publish = async (options: { dryRun?: boolean; create?: boolean; versionOption?: string; pasta: string; parentId?: number; datasetName?: string; persistenceType?: 'form' | 'list' }) => {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.versionOption === undefined ? {} : { versionOption: options.versionOption }), pasta: options.pasta });
     if (!options.create && missing) throw new Error('o formulário "formTeste" não existe neste servidor.');
     if (options.create) {
-      const criacao = { pasta: 5, dataset: 'dsformTeste', persistencia: 'form' as const };
+      const criacao = { pasta: options.parentId ?? 5, dataset: options.datasetName ?? 'dsformTeste', persistencia: options.persistenceType ?? 'form' as const };
       if (options.dryRun) return { nome: 'formTeste', acao: 'create' as const, anexos: 1, eventos: 0, avisos: [], criacao };
       creates++;
       return { nome: 'formTeste', acao: 'create' as const, documentId: 99, anexos: 1, eventos: 0, avisos: [], criacao };
@@ -66,11 +66,11 @@ test('form update uses a new version when a field was added', async (t) => {
 test('a missing form is created with the reviewed folder, dataset and persistence', async (t) => {
   const h = await fixture(t);
   h.setMissing(true);
-  const prepared = await h.post('/api/forms/prepare', { path: 'forms/formTeste' });
+  const prepared = await h.post('/api/forms/prepare', { path: 'forms/formTeste', parentId: 7, datasetName: 'dsCustom', persistenceType: 'list' });
   assert.equal(prepared.status, 200, await prepared.clone().text());
   const plan = await prepared.json() as { operation: string; action: string; criacao: { pasta: number; dataset: string; persistencia: string } };
   assert.equal(plan.action, 'create');
-  assert.deepEqual(plan.criacao, { pasta: 5, dataset: 'dsformTeste', persistencia: 'form' });
+  assert.deepEqual(plan.criacao, { pasta: 7, dataset: 'dsCustom', persistencia: 'list' });
   const executed = await h.post('/api/forms/execute', { operation: plan.operation });
   assert.equal(executed.status, 200, await executed.clone().text());
   const result = await executed.json() as { state: string; documentId: number };

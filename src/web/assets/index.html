@@ -329,6 +329,14 @@
       <small>Somente um projeto ativo. Recentes ficam nesta sessão; nenhum arquivo de configuração é gravado.</small>
     </form>
   </dialog>
+  <dialog id="artifact-options-dialog" class="confirmation-dialog" aria-labelledby="artifact-options-title">
+    <form id="artifact-options-form" method="dialog">
+      <div class="modal-heading"><span class="modal-icon" aria-hidden="true">⚙</span><div><span class="eyebrow">OPÇÕES</span><h2 id="artifact-options-title" tabindex="-1"></h2></div></div>
+      <p id="artifact-options-message"></p>
+      <div id="artifact-options-fields" class="options-fields"></div>
+      <div class="modal-actions"><button id="artifact-options-cancel" type="submit" value="cancel" autofocus>Cancelar</button><button id="artifact-options-accept" class="button-primary" type="submit" value="accept">Continuar</button></div>
+    </form>
+  </dialog>
   <dialog id="confirmation-dialog" class="confirmation-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
     <form id="confirmation-form" method="dialog">
       <div class="modal-heading"><span id="confirmation-icon" class="modal-icon" aria-hidden="true">?</span><div><span class="eyebrow">CONFIRMAÇÃO</span><h2 id="confirmation-title"></h2></div></div>

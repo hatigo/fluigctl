@@ -69,6 +69,74 @@ import { initArtifactPublisher } from '/artifacts.js';
     });
   }
 
+  let artifactOptionsPending = false;
+  function askArtifactOptions({ title, message, fields = [] }) {
+    if (artifactOptionsPending) return Promise.resolve(null);
+    artifactOptionsPending = true;
+    const dialog = $('artifact-options-dialog'), form = $('artifact-options-form'), previousFocus = document.activeElement;
+    $('artifact-options-title').textContent = title;
+    $('artifact-options-message').textContent = message || '';
+    const container = $('artifact-options-fields');
+    container.replaceChildren();
+    const inputs = new Map();
+    for (const field of fields) {
+      const label = document.createElement('label');
+      let input;
+      if (field.type === 'select') {
+        input = document.createElement('select');
+        for (const option of field.options || []) input.appendChild(new Option(option.label, option.value));
+        input.value = field.value ?? '';
+        label.append(document.createTextNode(field.label), input);
+      } else if (field.type === 'checkbox') {
+        label.className = 'option-check';
+        input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = field.value !== false;
+        label.append(input, document.createTextNode(field.label));
+      } else {
+        input = document.createElement('input');
+        input.type = field.type === 'number' ? 'number' : 'text';
+        if (field.type === 'number') input.min = String(field.min ?? 1);
+        if (field.maxlength) input.maxLength = field.maxlength;
+        input.value = field.value == null ? '' : String(field.value);
+        input.required = field.required !== false;
+        label.append(document.createTextNode(field.label), input);
+      }
+      input.id = field.id;
+      input.name = field.id;
+      inputs.set(field.id, input);
+      container.append(label);
+    }
+    return new Promise((resolve) => {
+      const finish = (values) => {
+        form.removeEventListener('submit', submit);
+        dialog.removeEventListener('cancel', cancel);
+        dialog.removeEventListener('close', close);
+        if (dialog.open) dialog.close();
+        artifactOptionsPending = false;
+        if (previousFocus?.isConnected && !previousFocus.disabled && !previousFocus.closest('[hidden]')) previousFocus.focus({ preventScroll: true });
+        resolve(values);
+      };
+      const submit = (event) => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const values = {};
+        for (const [id, input] of inputs) values[id] = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value.trim();
+        finish(values);
+      };
+      const cancel = (event) => { event.preventDefault(); finish(null); };
+      const close = () => { if (!dialog.open) finish(null); };
+      form.addEventListener('submit', submit);
+      dialog.addEventListener('cancel', cancel);
+      dialog.addEventListener('close', close);
+      try {
+        dialog.showModal();
+        const first = container.querySelector('input, select');
+        (first || $('artifact-options-cancel')).focus();
+      } catch { finish(null); }
+    });
+  }
+
   addEventListener('message', async (event) => {
     if (!editor || event.source !== $('diagram-frame').contentWindow) return;
     const url = new URL(editor.url), data = event.data;
@@ -1622,6 +1690,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   artifactArea = initArtifactPublisher({
     api, askConfirmation, notice, session: token,
     hasDirty: () => !!sourceArea?.hasDirty(),
+    askOptions: askArtifactOptions,
     status: (message, tone) => {
       const element = $('artifact-status');
       element.hidden = false;

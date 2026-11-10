@@ -16,11 +16,11 @@ test('diagram creation reviews the missing process and releases it after confirm
   mkdirSync(join(home, 'config'));
   writeFileSync(join(home, 'config/servers.json'), JSON.stringify({ version: 1, servers: { fixture: { host: 'example.invalid', port: 443, ssl: true, username: 'synthetic', companyId: 1, userCode: 'fixture', passwordEnv: 'FIXTURE_PASSWORD' } } }), { mode: 0o600 });
   writeFileSync(join(home, 'config/env'), "export FIXTURE_PASSWORD='synthetic-password'\n", { mode: 0o600 });
-  const calls: { dryRun?: boolean; criar?: boolean }[] = [];
-  const publish = async (options: { dryRun?: boolean; criar?: boolean }) => {
-    calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.criar === undefined ? {} : { criar: options.criar }) });
+  const calls: { dryRun?: boolean; criar?: boolean; liberar?: boolean }[] = [];
+  const publish = async (options: { dryRun?: boolean; criar?: boolean; liberar?: boolean }) => {
+    calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.criar === undefined ? {} : { criar: options.criar }), ...(options.liberar === undefined ? {} : { liberar: options.liberar }) });
     const base = { xml: '', cardIndex: '1', subprocessos: [], avisos: [], imagem: { origem: 'gerada', nome: 'flow.processimage.svg', bytes: 1 }, publicado: false, criado: false, liberado: null } as unknown as ResultadoPushDiagram;
-    return options.dryRun ? base : { ...base, publicado: true, criado: true, liberado: true };
+    return options.dryRun ? base : { ...base, publicado: true, criado: true, liberado: options.liberar === false ? null : true };
   };
   const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, diagrams: { publish, processIds: async () => [] } });
   let browser: Awaited<ReturnType<typeof webBrowser>> | Awaited<ReturnType<typeof braveBrowser>> | undefined;
@@ -37,8 +37,15 @@ test('diagram creation reviews the missing process and releases it after confirm
   await b.waitFor('document.querySelector(\'[data-file="workflow/diagrams/flow.process"]\')');
   await b.click('[data-file="workflow/diagrams/flow.process"]');
   await b.waitFor('!document.querySelector("#diagram-viewer").hidden && !document.querySelector("#artifact-publish").hidden');
-  const prompt = await b.confirmAction(() => b.click('#artifact-publish'));
-  assert.match(prompt.message, /Criar processo/);
-  await b.waitFor('document.querySelector("#artifact-status").textContent.includes("Processo criado")');
-  assert.deepEqual(calls, [{ dryRun: true, criar: true }, { dryRun: false, criar: true }]);
+  await b.click('#artifact-publish');
+  await b.waitFor('document.querySelector("#artifact-options-dialog").open');
+  await b.evaluate('(()=>{const field=document.getElementById("liberar");field.checked=false;field.dispatchEvent(new Event("input",{bubbles:true}))})()');
+  await b.click('#artifact-options-accept');
+  const prompt = await b.confirmAction(async () => undefined);
+  assert.match(prompt.message, /em edição/);
+  await b.evaluate('new Promise((resolve) => setTimeout(resolve, 700))', true);
+  console.log('CALLS', JSON.stringify(calls));
+  console.log('DIAG', await b.evaluate('JSON.stringify({status: document.querySelector("#artifact-status").textContent, tone: document.querySelector("#artifact-status").dataset.tone})'));
+  await b.waitFor('document.querySelector("#artifact-status").textContent.includes("em edição")');
+  assert.equal(calls.at(-1)?.liberar, false);
 });

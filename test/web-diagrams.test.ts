@@ -18,7 +18,7 @@ async function fixture(t: test.TestContext, prod = false, existing = true) {
   const publish = async (options: { dryRun?: boolean; criar?: boolean; liberar?: boolean }) => {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.criar === undefined ? {} : { criar: options.criar }), ...(options.liberar === undefined ? {} : { liberar: options.liberar }) });
     const base = { xml: '', cardIndex: '1', subprocessos: [], avisos: ['synthetic warning'], imagem: { origem: 'gerada', nome: 'flow.processimage.svg', bytes: 1 }, publicado: false, criado: false, liberado: null } as unknown as ResultadoPushDiagram;
-    return options.dryRun ? base : { ...base, publicado: true, criado: !!options.criar, liberado: true };
+    return options.dryRun ? base : { ...base, publicado: true, criado: !!options.criar, liberado: options.liberar === false ? null : true };
   };
   const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, diagrams: { publish, processIds: async () => existing ? ['processoTeste'] : [] } });
   const url = new URL(app.url);
@@ -53,6 +53,20 @@ test('a missing process is created, imported and released after review', async (
   assert.equal(executed.status, 200, await executed.clone().text());
   assert.equal((await executed.json() as { state: string }).state, 'verified');
   assert.deepEqual(h.calls, [{ dryRun: true, criar: true, liberar: true }, { dryRun: false, criar: true, liberar: true }]);
+});
+
+test('a new process can be imported without release and stays in edition', async (t) => {
+  const h = await fixture(t, false, false);
+  const prepared = await h.post('/api/diagrams/prepare', { path: 'workflow/diagrams/flow.process', liberar: false });
+  assert.equal(prepared.status, 200, await prepared.clone().text());
+  const plan = await prepared.json() as { operation: string; liberar: boolean };
+  assert.equal(plan.liberar, false);
+  const executed = await h.post('/api/diagrams/execute', { operation: plan.operation });
+  assert.equal(executed.status, 200, await executed.clone().text());
+  const result = await executed.json() as { state: string; message: string };
+  assert.equal(result.state, 'verified');
+  assert.match(result.message, /em edição/);
+  assert.equal(h.calls.at(-1)?.liberar, false);
 });
 
 test('diagram publication blocks production and changed local files', async (t) => {

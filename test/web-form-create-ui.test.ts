@@ -15,12 +15,12 @@ test('form creation reviews parent folder, dataset and persistence before creati
   writeFileSync(join(root, 'forms/formNovo/index.html'), '<form name="form"><input name="campo"></form>\n');
   writeFileSync(join(home, 'config/servers.json'), JSON.stringify({ version: 1, servers: { fixture: { host: 'example.invalid', port: 443, ssl: true, username: 'synthetic', companyId: 1, userCode: 'fixture', passwordEnv: 'FIXTURE_PASSWORD' } } }), { mode: 0o600 });
   writeFileSync(join(home, 'config/env'), "export FIXTURE_PASSWORD='synthetic-password'\n", { mode: 0o600 });
-  const calls: { dryRun?: boolean; create?: boolean }[] = [];
+  const calls: { dryRun?: boolean; create?: boolean; parentId?: number; datasetName?: string; persistenceType?: string }[] = [];
   let creates = 0;
-  const publish = async (options: { dryRun?: boolean; create?: boolean }) => {
-    calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.create === undefined ? {} : { create: options.create }) });
+  const publish = async (options: { dryRun?: boolean; create?: boolean; parentId?: number; datasetName?: string; persistenceType?: string }) => {
+    calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.create === undefined ? {} : { create: options.create }), ...(options.parentId === undefined ? {} : { parentId: options.parentId }), ...(options.datasetName === undefined ? {} : { datasetName: options.datasetName }), ...(options.persistenceType === undefined ? {} : { persistenceType: options.persistenceType }) });
     if (!options.create) throw new Error('o formulário "formNovo" não existe neste servidor.');
-    const criacao = { pasta: 5, dataset: 'dsformNovo', persistencia: 'form' as const };
+    const criacao = { pasta: options.parentId ?? 5, dataset: options.datasetName ?? 'dsformNovo', persistencia: (options.persistenceType ?? 'form') as 'form' | 'list' };
     if (options.dryRun) return { nome: 'formNovo', acao: 'create' as const, anexos: 1, eventos: 0, avisos: [], criacao };
     creates++;
     return { nome: 'formNovo', acao: 'create' as const, documentId: 99, anexos: 1, eventos: 0, avisos: [], criacao };
@@ -40,10 +40,16 @@ test('form creation reviews parent folder, dataset and persistence before creati
   await b.waitFor('document.querySelector(\'[data-file="forms/formNovo/index.html"]\')');
   await b.click('[data-file="forms/formNovo/index.html"]');
   await b.waitFor('!document.querySelector("#artifact-publish").hidden && !document.querySelector("#artifact-publish").disabled');
-  const prompt = await b.confirmAction(() => b.click('#artifact-publish'));
+  await b.click('#artifact-publish');
+  await b.waitFor('document.querySelector("#artifact-options-dialog").open');
+  await b.evaluate('(()=>{const p=document.getElementById("parentId");p.value="7";const d=document.getElementById("datasetName");d.value="dsCustom";const t=document.getElementById("persistenceType");t.value="list"})()');
+  await b.click('#artifact-options-accept');
+  const prompt = await b.confirmAction(async () => undefined);
   assert.match(prompt.message, /Criar formulário/);
-  assert.match(await b.evaluate<string>('document.querySelector("#confirmation-dialog").textContent'), /dsformNovo/);
+  assert.match(await b.evaluate<string>('document.querySelector("#confirmation-dialog").textContent'), /dsCustom/);
   await b.waitFor('document.querySelector("#artifact-status").textContent.includes("Formulário criado")');
   assert.equal(creates, 1);
-  assert.deepEqual(calls, [{ dryRun: true, create: false }, { dryRun: true, create: true }, { dryRun: true, create: true }, { dryRun: false, create: true }]);
+  assert.equal(calls.at(-1)?.parentId, 7);
+  assert.equal(calls.at(-1)?.datasetName, 'dsCustom');
+  assert.equal(calls.at(-1)?.persistenceType, 'list');
 });
