@@ -125,6 +125,9 @@ test('RM reload: a retained operation with an unavailable status stays reachable
   await b.waitFor('!document.querySelector("#context-project").disabled');
   await b.click('#rm-tab');
   await b.waitFor('!document.querySelector("#rmf-server").disabled && document.querySelector("#rmf-locals button")');
+  assert.equal(await b.evaluate('document.querySelector("#rmf-server").value'), '', 'nenhum RM vem pré-selecionado');
+  await b.evaluate(`(()=>{const field=document.querySelector('#rmf-server');field.value='alpha';field.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  await b.waitFor('!document.querySelector("#rmf-server").disabled && document.querySelector("#rmf-server").value === "alpha"');
   await prepare();
 
   const pending = pause();

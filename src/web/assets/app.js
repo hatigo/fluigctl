@@ -633,7 +633,8 @@ import { initArtifactPublisher } from '/artifacts.js';
     updateServerDraft();
     for (const button of $('servers-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.server === editingServer));
     serverNotice(server ? 'Edite os campos e valide antes de salvar. Senha vazia conserva a credencial atual.' : 'Preencha o endereço e o login. A conexão só será consultada após sua confirmação.');
-    (server ? $('server-host') : $('server-name')).focus();
+    // Abrir um cadastro existente não põe o cursor num campo: uma tecla perdida não deve alterar um servidor real.
+    (server ? $('server-heading') : $('server-name')).focus();
   }
   function renderServers() {
     $('servers-list').replaceChildren();

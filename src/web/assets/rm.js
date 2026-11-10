@@ -57,7 +57,7 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     updateRmDraft();
     for (const button of $('rms-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.server === rmEditing));
     tone('rms-status', server ? 'Edite os campos e valide antes de salvar. Senha vazia conserva a credencial atual.' : 'Preencha a URL e o usuário. O RM só será consultado após sua confirmação.');
-    (server ? $('rms-url') : $('rms-name')).focus();
+    (server ? $('rms-heading') : $('rms-name')).focus();
   }
   function renderRms() {
     clear($('rms-list'));
@@ -229,7 +229,8 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
       } else {
         $('rmf-server').appendChild(new Option('Selecione um RM', ''));
         for (const server of featureServers.servers) { const option = document.createElement('option'); option.value = server.name; option.textContent = server.prod ? `${server.name} · PRODUÇÃO` : server.name; $('rmf-server').appendChild(option); }
-        $('rmf-server').value = previous === null ? featureServers.servers[0].name : featureServers.servers.some((item) => item.name === previous) ? previous : '';
+        // Sem escolha prévia, nenhum RM vem selecionado: o primeiro do cadastro pode ser de outro cliente.
+        $('rmf-server').value = previous !== null && featureServers.servers.some((item) => item.name === previous) ? previous : '';
         tone('rmf-status', 'Escolha o RM e consulte o catálogo, ou abra um arquivo local para comparar e publicar.');
       }
       selectedRm = featureServer(); renderEnvironment(); activity(false);

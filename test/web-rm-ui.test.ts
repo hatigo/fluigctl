@@ -59,6 +59,8 @@ test('RM browser: context invalidation and receipt-only recovery', { skip: proce
   const releaseResponse = async () => { await b.evaluate('window.fetch=window.originalRmFetch;window.releaseRmResponse()'); await b.waitFor('window.rmHeldDone'); await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))', true); };
   await b.waitFor('!document.querySelector("#context-project").disabled'); await b.click('#rm-tab');
   await b.waitFor('!document.querySelector("#rmf-server").disabled && document.querySelector("#rmf-locals button")');
+  assert.equal(await b.evaluate('document.querySelector("#rmf-server").value'), '', 'nenhum RM vem pré-selecionado');
+  await select('alpha'); await b.waitFor('!document.querySelector("#rmf-server").disabled && document.querySelector("#rmf-server").value === "alpha"');
 
   await t.test('Fluig/RM server tabs use roving keys; connection testing requires a modal and clears its password', async () => {
     await b.click('#servers-tab'); await b.click('#servers-kind-rm');

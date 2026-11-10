@@ -103,6 +103,8 @@ test('U4 workbench RM and connections: one central RM task, explicit return and 
   await b.waitFor('!document.querySelector("#context-project").disabled');
   await b.click('#rm-tab');
   await b.waitFor('!document.querySelector("#rmf-server").disabled && document.querySelector("#rmf-locals button")');
+  assert.equal(await b.evaluate('document.querySelector("#rmf-server").value'), '', 'nenhum RM vem pré-selecionado');
+  await selectRm('alpha');
 
   await t.test('RM detail, review and connections share the shell; return restores the exact review without reopening it', async () => {
     await openLocal();
