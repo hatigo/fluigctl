@@ -1247,12 +1247,12 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('dataset-comparison').hidden = true;
     $('dataset-export').dataset.state = '';
     exportTarget(exportPlan);
-    $('export-description').textContent = `Descrição preservada: ${exportPlan.description}`;
+    $('export-description').textContent = exportPlan.action === 'create' ? `Dataset novo: será criado com a descrição padrão "${exportPlan.description}".` : `Descrição preservada: ${exportPlan.description}`;
     $('export-expiry').textContent = `Preparação válida até ${new Date(exportPlan.expiresAt).toLocaleTimeString()}. O código remoto e a descrição serão conferidos novamente antes do envio. O Fluig não oferece bloqueio contra publicações externas simultâneas.`;
     $('export-command').hidden = true;
     showDiff(exportPlan.remote, exportPlan.local, true);
     $('code').hidden = true;
-    exportNotice(exportPlan.equal ? 'O código já é exatamente igual. Nenhum envio é necessário.' : 'Revise as alterações abaixo. Publicar substituirá o código do servidor pelo código local.');
+    exportNotice(exportPlan.equal ? 'O código já é exatamente igual. Nenhum envio é necessário.' : exportPlan.action === 'create' ? 'Dataset novo: revise o código abaixo. Criar enviará o conteúdo local para o destino confirmado.' : 'Revise as alterações abaixo. Publicar substituirá o código do servidor pelo código local.');
     exportActivity();
     return true;
   }
@@ -1358,7 +1358,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     setTask('export');
     $('export-command').hidden = true; $('export-expiry').textContent = ''; $('export-description').textContent = '';
     exportTarget({ project: workspace.project.path, path, server: target });
-    exportBusy = true; exportPhase = 'prepare'; exportActivity(); exportNotice('Consultando o dataset existente e preparando o código exato a enviar…', 'busy');
+    exportBusy = true; exportPhase = 'prepare'; exportActivity(); exportNotice('Consultando o destino e preparando o código exato a enviar…', 'busy');
     try {
       const result = await api('/api/exports/dataset/prepare', { method: 'POST', body: { path }, timeout: 40000 });
       if (generation !== exportGeneration || context !== workspace.revision || comparisonPath !== path) {
@@ -1371,10 +1371,10 @@ import { initArtifactPublisher } from '/artifacts.js';
       }
       exportPlan = { ...result, context }; exportOperation = null; exportUnresolved = false; rememberExport(null);
       exportTarget(result);
-      $('export-description').textContent = `Descrição preservada: ${result.description}`;
+      $('export-description').textContent = result.action === 'create' ? `Dataset novo: será criado com a descrição padrão "${result.description}".` : `Descrição preservada: ${result.description}`;
       $('export-expiry').textContent = `Preparação válida até ${new Date(result.expiresAt).toLocaleTimeString()}. O código remoto e a descrição serão conferidos novamente antes do envio. O Fluig não oferece bloqueio contra publicações externas simultâneas.`;
       showDiff(result.remote, result.local, true); $('code').hidden = true;
-      exportNotice(result.equal ? 'O código já é exatamente igual. Nenhum envio é necessário.' : 'Revise as alterações abaixo. Publicar substituirá o código do servidor pelo código local.');
+      exportNotice(result.equal ? 'O código já é exatamente igual. Nenhum envio é necessário.' : result.action === 'create' ? 'Dataset novo: revise o código abaixo. Criar enviará o conteúdo local para o destino confirmado.' : 'Revise as alterações abaixo. Publicar substituirá o código do servidor pelo código local.');
     } catch (error) {
       if (error.status === 409) await loadWorkspace();
       exportNotice(`${error.message} Nenhuma publicação foi solicitada nesta preparação.`, 'error');
@@ -1388,8 +1388,10 @@ import { initArtifactPublisher } from '/artifacts.js';
     const plan = exportPlan;
     if (!plan || exportBusy || exportUnresolved || importArea?.blocks() || exportLocked || contextBusy || serverBusy || catalogBusy || comparisonPath !== plan.path || workspace.revision !== plan.context) return;
     if (Date.now() >= plan.expiresAt) { expireExport(); return; }
-    if (!(await askConfirmation({ title: 'Publicar dataset existente?', message: 'O código atual do servidor será substituído pelo código local revisado. A descrição será preservada e uma cópia privada do código anterior será guardada. O dataset não será executado.',
-      details: [['Projeto', plan.project], ['Arquivo', plan.path], ['Dataset', plan.id], ['Servidor', plan.server.name], ['Destino', plan.server.url], ['Login', plan.server.username]], accept: 'Publicar dataset', danger: true }))) return;
+    if (!(await askConfirmation({ title: plan.action === 'create' ? 'Criar dataset no servidor?' : 'Publicar dataset existente?', message: plan.action === 'create'
+      ? `O dataset ainda não existe no destino. Ele será criado com o código local revisado e a descrição padrão "${plan.description}". Nenhum dataset será executado.`
+      : 'O código atual do servidor será substituído pelo código local revisado. A descrição será preservada e uma cópia privada do código anterior será guardada. O dataset não será executado.',
+      details: [['Projeto', plan.project], ['Arquivo', plan.path], ['Dataset', plan.id], ['Servidor', plan.server.name], ['Destino', plan.server.url], ['Login', plan.server.username]], accept: plan.action === 'create' ? 'Criar dataset' : 'Publicar dataset', danger: true }))) return;
     if (exportPlan !== plan || exportBusy || exportUnresolved || importArea?.blocks() || exportLocked || contextBusy || serverBusy || catalogBusy || comparisonPath !== plan.path || workspace.revision !== plan.context) return;
     if (Date.now() >= plan.expiresAt) { expireExport(); return; }
     exportPlan = null;

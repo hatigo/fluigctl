@@ -20,17 +20,23 @@ function fixture(t: test.TestContext, options: ExportOptions = {}) {
   const server = { host: 'example.invalid', port: 443, ssl: true, username: 'fixture-user', companyId: 1, userCode: 'fake', passwordEnv };
   writeFileSync(configFile, JSON.stringify({ version: 1, servers: { fixture: server } }), { mode: 0o600 });
   const env = join(home, 'config/env'); writeFileSync(env, `export ${passwordEnv}='${secret}'\n`, { mode: 0o600 });
-  const remote = { source: 'remote exact\n', description: 'Preserve this description', tipo: 'CUSTOM', ids: ['dsOne'], lists: 0, loads: 0, writes: 0, after: false, fail: '', setup: undefined as (() => void) | undefined };
+  const remote = { source: 'remote exact\n', description: 'Preserve this description', tipo: 'CUSTOM', ids: ['dsOne'], lists: 0, loads: 0, writes: 0, creates: 0, after: false, fail: '', setup: undefined as (() => void) | undefined };
   const datasets: DatasetPublisher = {
     list: async () => { remote.lists++; return remote.ids; },
     load: async () => { remote.loads++; if (remote.fail === 'verify' && remote.after) throw new Error(secret); return { tipo: remote.tipo, impl: remote.source, description: remote.description }; },
     connect: async (_server, password) => {
       assert.equal(password, secret); remote.setup?.();
-      return { update: async (id, description, source) => {
-        assert.equal(id, 'dsOne'); remote.writes++; remote.after = true;
-        remote.source = source; remote.description = description;
-        if (remote.fail === 'write') throw new Error(secret + ' synthetic cookie');
-      } };
+      return {
+        update: async (id, description, source) => {
+          assert.equal(id, 'dsOne'); remote.writes++; remote.after = true;
+          remote.source = source; remote.description = description;
+          if (remote.fail === 'write') throw new Error(secret + ' synthetic cookie');
+        },
+        create: async (id, description, source) => {
+          assert.equal(id, 'dsOne'); remote.creates++; remote.after = true;
+          remote.source = source; remote.description = description; remote.ids.push(id);
+        },
+      };
     },
   };
   const settings = serverSettings({ configFile }), project = openProject(root), exports = datasetExports(settings, { backupDirectory, datasets, ...options });
@@ -60,10 +66,9 @@ test('equal code has no write and no backup; equality is exact, not normalized',
   assert.equal(p.equal, true); assert.equal((await h.exports.execute(h.project, h.selection(), { operation: p.operation })).state, 'verified'); assert.equal(h.remote.writes, 0); assert.equal(existsSync(h.backupDirectory), false);
 });
 
-test('missing CUSTOM, unsafe paths, ambiguous destinations and hardlinks cannot become creates or writes', async (t) => {
-  for (const mode of ['missing', 'builtin', 'ambiguous', 'hardlink', 'symlink', 'traversal']) {
+test('unsafe paths, ambiguous destinations and hardlinks cannot become writes', async (t) => {
+  for (const mode of ['builtin', 'ambiguous', 'hardlink', 'symlink', 'traversal']) {
     const h = fixture(t);
-    if (mode === 'missing') h.remote.ids = [];
     if (mode === 'builtin') h.remote.tipo = 'BUILTIN';
     if (mode === 'ambiguous') writeFileSync(join(h.root, 'datasets/dsOne.js'), 'duplicate');
     if (mode === 'hardlink') linkSync(h.file, join(h.home, 'linked-source'));
@@ -71,6 +76,33 @@ test('missing CUSTOM, unsafe paths, ambiguous destinations and hardlinks cannot 
     await assert.rejects(h.exports.prepare(h.project, h.selection(), { path: mode === 'traversal' ? 'datasets/../dsOne.js' : h.path }));
     assert.equal(h.remote.writes, 0);
   }
+});
+
+test('a missing dataset becomes an explicit create with the default description and no backup', async (t) => {
+  const h = fixture(t); h.remote.ids = [];
+  const p = await h.prepare(); if (p.blocked) return assert.fail();
+  assert.equal(p.action, 'create');
+  assert.equal(p.equal, false);
+  assert.equal(p.remote, '');
+  assert.equal(p.description, 'dsOne');
+  assert.equal(h.remote.creates, 0);
+  const result = await h.exports.execute(h.project, h.selection(), { operation: p.operation });
+  assert.equal(result.state, 'verified');
+  assert.equal(result.action, 'create');
+  assert.equal(h.remote.creates, 1);
+  assert.equal(h.remote.writes, 0);
+  assert.equal(result.backup, undefined);
+  assert.equal(h.remote.source, 'local exact\r\n');
+  assert.equal(h.remote.description, 'dsOne');
+});
+
+test('a create plan is refused if the dataset appears before dispatch', async (t) => {
+  const h = fixture(t); h.remote.ids = [];
+  const p = await h.prepare(); if (p.blocked) return assert.fail();
+  h.remote.ids.push('dsOne');
+  const result = await h.exports.execute(h.project, h.selection(), { operation: p.operation });
+  assert.equal(result.state, 'failed');
+  assert.equal(h.remote.creates, 0);
 });
 
 test('production and known aliases are blocked before credential resolution or remote reads; commands are quoted', async (t) => {

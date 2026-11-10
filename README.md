@@ -882,7 +882,7 @@ O push:
 
 A tela separa o que é do Fluig do que é do RM:
 
-- **Projeto**: explorador, edição local explícita de código, diagramas e comparação/exportação de datasets (Fluig).
+- **Projeto**: explorador, edição local explícita de código, diagramas e comparação/publicação de datasets (Fluig), incluindo criação de um dataset ausente com descrição padrão.
 - **Consultas RM**: escolha um RM cadastrado, consulte o catálogo de sentenças (prefixo, coligada, aplicação),
   abra uma sentença do RM ou um arquivo de `sentencas/` do projeto, compare os dois e publique.
 - **Servidores**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,

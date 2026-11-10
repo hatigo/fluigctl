@@ -1,6 +1,6 @@
 # Webapp local — projeto, diagramas, Fluig e RM
 
-Base de navegação do webapp descrito em [plano-webapp-local.md](plano-webapp-local.md), com a extensão solicitada para reutilizar o editor de `fluigctl diagram open`. O shell atual organiza o trabalho em **Arquivos**, **Integrações** e **Conexões**, com **Operações** no cabeçalho. Inclui cadastro/teste de conexões Fluig/RM, comparação contextual e exportação individual de datasets CUSTOM existentes fora de produção, além de criação/atualização individual de sentenças SQL via `GlbConsSqlData`. A importação contextual de datasets CUSTOM para arquivos locais também está disponível; demais tipos de importação/publicação Fluig continuam pendentes.
+Base de navegação do webapp descrito em [plano-webapp-local.md](plano-webapp-local.md), com a extensão solicitada para reutilizar o editor de `fluigctl diagram open`. O shell atual organiza o trabalho em **Arquivos**, **Integrações** e **Conexões**, com **Operações** no cabeçalho. Inclui cadastro/teste de conexões Fluig/RM, comparação contextual e publicação individual de datasets CUSTOM existentes ou ausentes fora de produção, além de criação/atualização individual de sentenças SQL via `GlbConsSqlData`. A importação contextual de datasets CUSTOM para arquivos locais também está disponível; demais tipos de importação/publicação Fluig continuam pendentes.
 
 ## Abrir e encerrar
 
@@ -35,7 +35,7 @@ O endereço completo contém uma credencial temporária no fragmento (`#…`). N
 - Comparação e exportação usam uma única área de revisão, com destino visível, detalhes recolhidos, diff e ações no rodapé. Abrir **Comparar com servidor** não consulta o Fluig; **Consultar versão no Fluig** é a ação explícita de leitura. A exportação indica **Preparar → Revisar → Publicar**; a comparação não reutiliza sua prévia como autorização de escrita.
 - As confirmações da interface principal são **modais do webapp**, sem `alert()`/`confirm()`: título e destino legíveis, fundo inerte, foco inicial em Cancelar, suporte a Tab/Shift+Tab e Escape, e retorno de foco. O aviso de saída/reload com rascunho ou envio em andamento continua sendo o `beforeunload` obrigatório do navegador, que a página não pode estilizar. O comportamento standalone de `diagram open` não foi alterado.
 
-Não há execução de código, terminal, previews de HTML/imagens arbitrárias, importação de outros artefatos, criação de datasets no servidor Fluig ou publicação de outros artefatos Fluig. A edição é local, explícita e limitada a arquivos de texto; o editor de formulários não foi incorporado.
+Não há execução de código, terminal, previews de HTML/imagens arbitrárias, importação de outros artefatos ou criação de formulários/processos pela UI; a criação de dataset ausente é a exceção suportada. A edição é local, explícita e limitada a arquivos de texto; o editor de formulários não foi incorporado.
 
 ## Operações e recuperação
 
@@ -147,15 +147,15 @@ Recibo de resultado é local e separado da autorização. Perder a resposta cons
 
 Os limites de rede/origem/catálogo do comparador continuam válidos: 1.000 IDs completos, catálogo de dez minutos, fonte até 512 KiB, leitura remota com prazo padrão de 20 segundos e proteção SOAP/REST existente. A execução é local e não faz login/requisição remota. Não importa outros tipos de artefatos nem declara E4 completo.
 
-## Exportar um dataset existente para o servidor
+## Publicar um dataset no servidor
 
-Este é o primeiro recorte de E5, priorizado pelo usuário antes de E4. **Somente atualização de um dataset CUSTOM existente; sem criar dataset, publicar outros tipos ou executar seu código.**
+Este é o primeiro recorte de E5, priorizado pelo usuário antes de E4. **Atualiza um dataset CUSTOM existente ou cria quando ele ainda não existe; não executa o código.** A criação usa a descrição padrão do identificador, como o CLI sem `--description`.
 
 1. Abra o `.js` em `datasets/` ou subpastas e selecione a **Conexão Fluig** no cabeçalho.
 2. Use **Exportar para servidor**. Abrir o painel relê apenas metadados locais, sem login ou publicação.
-3. Confira o destino e use **Preparar exportação**. Este clique consulta o servidor sem modal extra. O backend exige existência no catálogo CUSTOM e fonte/descrição completas; prepara um retrato dos textos e das revisões. Nenhuma publicação ocorre nesta etapa.
+3. Confira o destino e use **Preparar exportação**. Este clique consulta o servidor sem modal extra. Se o dataset já existe, o backend exige fonte/descrição completas e prepara um retrato dos textos e revisões; se não existe, prepara uma **criação** com descrição padrão igual ao identificador. Nenhuma publicação ocorre nesta etapa.
 4. Revise a diff **Servidor atual → Código local a enviar**: vermelho remove código remoto, verde acrescenta código local. Descrição, validade e segurança ficam nos detalhes recolhidos. Código já exatamente igual não oferece publicação.
-5. Use **Publicar…** para abrir o modal com projeto, arquivo, identificador, servidor e login. Só **Publicar dataset**, dentro do modal, solicita o envio; Cancelar/Escape não publicam. A autorização é de uso único e expira em cinco minutos; a tela confere novamente sua validade/contexto depois de fechar o modal. Ela não permite editar código/descrição/flags no pedido de execução.
+5. Use **Publicar…** (ou **Criar dataset…** quando for novo) para abrir o modal com projeto, arquivo, identificador, servidor e login. Só o botão de confirmação dentro do modal solicita o envio; Cancelar/Escape não publicam. A autorização é de uso único e expira em cinco minutos; a tela confere novamente sua validade/contexto depois de fechar o modal. Ela não permite editar código/descrição/flags no pedido de execução.
 6. A operação termina como conferida, falhou antes do envio ou resultado incerto. A conferência relê código e descrição no mesmo destino; não executa o dataset nem garante que seu JavaScript funcione em runtime.
 
 ### Proteções e limites
@@ -164,7 +164,7 @@ Este é o primeiro recorte de E5, priorizado pelo usuário antes de E4. **Soment
 - A execução revalida raiz, arquivo único/exclusivo, hash local, configuração/env e produção. Primeiro termina a preparação do cliente SOAP/WSDL, depois relê catálogo e código/descrição remotos; mudanças recusam o envio. Após a última leitura, a checagem local/configuração é síncrona imediatamente antes do despacho.
 - **O Fluig não oferece compare-and-swap/lock para `updateDataset`.** Outro publicador pode alterar o dataset entre a última leitura e a escrita; esta proteção é otimista, não uma transação distribuída. Evite publicações simultâneas do mesmo dataset.
 - A descrição remota é obrigatória, inclusive quando vazia: ausência não vira fallback para o identificador. Fonte/descrição sem representação UTF-8/XML preservável são recusadas. Fonte local e remota continuam limitadas a 512 KiB; descrição a 4096 caracteres e catálogo a 1000 IDs.
-- Antes de escrever, guarda uma cópia privada JSON da fonte e descrição anteriores em `$XDG_STATE_HOME/fluigctl/backups/web-datasets/` (ou `~/.local/state/fluigctl/backups/web-datasets/`). Arquivos usam nomes aleatórios e `0600`; diretórios criados usam `0700`. Pais com symlink/arquivo especial são recusados; em Unix, a pasta final existente também precisa pertencer ao usuário e não permitir acesso de grupo/outros. Não alteramos permissões existentes silenciosamente. Falha da cópia impede o envio. Essa pasta pode conter segredos embutidos na fonte: trate-a como dado privado. Não há rollback automático do servidor nem garantia de transação durável contra crash; cópias incompletas podem permanecer após falha local.
+- Numa atualização, antes de escrever, guarda uma cópia privada JSON da fonte e descrição anteriores em `$XDG_STATE_HOME/fluigctl/backups/web-datasets/` (ou `~/.local/state/fluigctl/backups/web-datasets/`). Arquivos usam nomes aleatórios e `0600`; diretórios criados usam `0700`. Pais com symlink/arquivo especial são recusados; em Unix, a pasta final existente também precisa pertencer ao usuário e não permitir acesso de grupo/outros. Não alteramos permissões existentes silenciosamente. Falha da cópia impede o envio. Numa criação não há versão anterior para copiar. Essa pasta pode conter segredos embutidos na fonte: trate-a como dado privado. Não há rollback automático do servidor nem garantia de transação durável contra crash; cópias incompletas podem permanecer após falha local.
 - Prazo padrão agregado de 30 segundos para cada preparação/execução. SOAP/WSDL/REST reutilizam os limites de origem, redirects, imports e tamanho existentes. Não há retries automáticos do envio.
 - Durante preparação/envio, a interface bloqueia troca de arquivo/contexto e alterações do formulário de servidores; mudar de área preserva os rascunhos. O backend também recusa mudança de contexto/execuções concorrentes. Fechar comparação/exportação ou mudar o arquivo invalida a preparação na tela e solicita descarte do plano por ID, sem cancelar/ocultar um envio já iniciado.
 - **Depois do despacho, erro de transporte, timeout ou código/descrição divergentes significam resultado incerto.** Não se afirma que nada foi gravado. Novas exportações ficam bloqueadas em todo o processo, mesmo trocando projeto/servidor. Confira o servidor antes de encerrar/reiniciar a sessão; não repita a publicação apenas porque houve timeout.
@@ -229,7 +229,7 @@ As próximas etapas deverão reutilizar `config.ts`, os serviços em `commands/`
 - Vincular confirmação de push ao alvo/configuração e conteúdo revisados; impedir confirmação repetida, obsoleta ou em destino promovido a produção.
 - Preservar o guard de terminal em produção. Nenhuma integração de produção foi criada ou enfraquecida.
 
-A matriz de capacidades e a sequência E3–E6 continuam no plano. Os incrementos de datasets não declaram aceite completo de E3/E4/E5; E4 cobre somente código de datasets CUSTOM. O recorte de E5 cobre exportação individual de datasets CUSTOM existentes e publicação individual de eventos globais, mecanismos, atualização de formulários existentes, atualização/liberação de processos existentes e envio de widgets/layouts WCM fora de produção; criação de artefatos novos pela UI continua pendente.
+A matriz de capacidades e a sequência E3–E6 continuam no plano. Os incrementos de datasets não declaram aceite completo de E3/E4/E5; E4 cobre somente código de datasets CUSTOM. O recorte de E5 cobre publicação individual de datasets CUSTOM (atualização ou criação) e publicação individual de eventos globais, mecanismos, atualização de formulários existentes, atualização/liberação de processos existentes e envio de widgets/layouts WCM fora de produção; criação de artefatos novos pela UI continua pendente.
 
 ## Build, testes e pacote
 

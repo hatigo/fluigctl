@@ -10,7 +10,7 @@ import type { serverSettings } from './servers.js';
 
 export interface DatasetPublisher extends DatasetReader {
   /** Finish network setup first. The returned update dispatches immediately, without setup or retries. */
-  connect(server: Server, password: string, signal: AbortSignal): Promise<{ update(id: string, description: string, source: string): Promise<void> }>;
+  connect(server: Server, password: string, signal: AbortSignal): Promise<{ update(id: string, description: string, source: string): Promise<void>; create?(id: string, description: string, source: string): Promise<void> }>;
 }
 export interface ExportOptions {
   datasets?: DatasetPublisher;
@@ -23,7 +23,7 @@ const publisher: DatasetPublisher = {
   ...datasetReader,
   async connect(server, password, signal) {
     const client = await datasetClient(serverUrl(server), server.companyId, server.username, password, { signal, maxBytes: CATALOG_LIMITS.responseBytes });
-    return { update: (id, description, source) => client.update(id, description, source) };
+    return { update: (id, description, source) => client.update(id, description, source), create: (id, description, source) => client.add(id, description, source) };
   },
 };
 const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
@@ -35,13 +35,13 @@ function schema(body: unknown, key: string): string {
   return (body as Record<string, string>)[key]!;
 }
 type Project = ReturnType<typeof openProject>;
-type Receipt = { operation: string; id: string; path: string; project: string; server: { name: string; url: string; username: string }; state: 'executing' | 'verified' | 'failed' | 'uncertain'; message: string; backup?: string };
+type Receipt = { operation: string; id: string; path: string; project: string; server: { name: string; url: string; username: string }; action: 'create' | 'update'; state: 'executing' | 'verified' | 'failed' | 'uncertain'; message: string; backup?: string };
 
 /** One frozen plan and one receipt per process. Uncertain writes poison further exports across project changes. */
 export function datasetExports(settings: ReturnType<typeof serverSettings>, options: ExportOptions = {}) {
   const remote = options.datasets ?? publisher, now = options.now ?? Date.now, closing = new AbortController();
   let busy = false, uncertain = false;
-  type Plan = { operation: string; project: Project; selection: ExportSelection; id: string; path: string; local: string; revision: string; source: string; description: string; expiresAt: number; target: Receipt['server'] };
+  type Plan = { operation: string; project: Project; selection: ExportSelection; id: string; path: string; local: string; revision: string; action: 'create' | 'update'; source: string; description: string; expiresAt: number; target: Receipt['server'] };
   let plan: Plan | undefined, receipt: Receipt | undefined;
   function local(project: Project, path: string) {
     const id = /^datasets\/(?:[^/]+\/)*([A-Za-z_][A-Za-z0-9_.-]{0,127})\.js$/.exec(path)?.[1];
@@ -73,10 +73,10 @@ export function datasetExports(settings: ReturnType<typeof serverSettings>, opti
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);
     try { return await work(signal); } finally { clearTimeout(timer); controller.abort(); busy = false; }
   }
-  async function exists(access: ReturnType<typeof settings.access>, id: string, signal: AbortSignal) {
+  async function catalog(access: ReturnType<typeof settings.access>, signal: AbortSignal): Promise<string[]> {
     const ids = await request(() => remote.list(access.server, access.password, signal), signal);
     if (!Array.isArray(ids) || ids.length > CATALOG_LIMITS.items || ids.some((item) => typeof item !== 'string' || !item || item.length > 256 || /[\x00-\x1f\x7f]/.test(item)) || new Set(ids).size !== ids.length) return fail(502, 'Catálogo CUSTOM inválido ou incompleto. Exportação recusada.');
-    if (!ids.includes(id)) return fail(409, 'Este dataset não existe como CUSTOM no servidor. Criação não está disponível neste fluxo.');
+    return ids;
   }
   function backup(snapshot: Plan) {
     const directory = resolve(options.backupDirectory ?? join(pastaBackups(), 'web-datasets'));
@@ -113,13 +113,15 @@ export function datasetExports(settings: ReturnType<typeof serverSettings>, opti
           return { blocked: true as const, message: 'Produção: publique pessoalmente pelo terminal. A web não publica neste destino.', server: target, dryRunCommand: command + ' --dry-run', command };
         }
         const access = settings.access(selection.server, selection.revision);
-        await exists(access, file.id, signal);
-        const before = source(await request(() => remote.load(access.server, access.password, file.id, signal), signal));
+        const ids = await catalog(access, signal);
+        const exists = ids.includes(file.id);
+        const before = exists ? source(await request(() => remote.load(access.server, access.password, file.id, signal), signal)) : { source: '', description: file.id };
         access.validate();
         if (local(project, path).revision !== file.revision) return fail(409, 'O arquivo mudou durante a preparação. Prepare novamente.');
         const operation = randomBytes(16).toString('hex'), expiresAt = now() + 5 * 60_000;
-        plan = { operation, project, selection: { ...selection }, id: file.id, path, local: file.source, revision: file.revision, ...before, expiresAt, target };
-        return { blocked: false as const, operation, id: file.id, path, project: project.root, server: target, local: file.source, remote: before.source, description: before.description, equal: file.source === before.source, expiresAt };
+        const action: 'create' | 'update' = exists ? 'update' : 'create';
+        plan = { operation, project, selection: { ...selection }, id: file.id, path, local: file.source, revision: file.revision, action, ...before, expiresAt, target };
+        return { blocked: false as const, operation, id: file.id, path, project: project.root, server: target, action, local: file.source, remote: before.source, description: before.description, equal: exists && file.source === before.source, expiresAt };
       });
     },
     execute(project: Project, selection: ExportSelection, body: unknown) {
@@ -127,7 +129,7 @@ export function datasetExports(settings: ReturnType<typeof serverSettings>, opti
         const operation = schema(body, 'operation'), snapshot = plan;
         if (!snapshot || operation !== snapshot.operation || snapshot.project !== project || snapshot.selection.context !== selection.context || snapshot.selection.server !== selection.server || snapshot.selection.revision !== selection.revision || snapshot.expiresAt <= now()) return fail(409, 'Preparação ausente, usada, expirada ou de outro contexto. Prepare novamente, sem repetir o envio anterior.');
         plan = undefined; // Consume before the first await; repeated POSTs cannot dispatch twice.
-        receipt = { operation, id: snapshot.id, path: snapshot.path, project: project.root, server: { ...snapshot.target }, state: 'executing', message: 'Revalidando a preparação e exportando para o destino confirmado…' };
+        receipt = { operation, id: snapshot.id, path: snapshot.path, project: project.root, server: { ...snapshot.target }, action: snapshot.action, state: 'executing', message: 'Revalidando a preparação e exportando para o destino confirmado…' };
         const result = receipt;
         let dispatched = false;
         const validate = () => {
@@ -141,21 +143,33 @@ export function datasetExports(settings: ReturnType<typeof serverSettings>, opti
           validate();
           const access = settings.access(selection.server, selection.revision);
           // Connect before the last source check: slow WSDL setup must not widen the overwrite window.
-          const writer = snapshot.local === snapshot.source ? null : await request(() => remote.connect(access.server, access.password, signal), signal);
+          const writer = snapshot.action === 'update' && snapshot.local === snapshot.source ? null : await request(() => remote.connect(access.server, access.password, signal), signal);
           validate();
-          await exists(access, snapshot.id, signal);
-          const current = source(await request(() => remote.load(access.server, access.password, snapshot.id, signal), signal));
-          if (current.source !== snapshot.source || current.description !== snapshot.description) return fail(409, 'Fonte ou descrição remotas mudaram. Nada foi enviado; prepare e revise novamente.');
-          validate();
-          if (snapshot.local === snapshot.source) { result.state = 'verified'; result.message = 'O servidor já contém exatamente o código local. Nenhum envio foi necessário.'; return { ...result }; }
-          result.backup = backup(snapshot);
-          validate();
-          if (!writer) return fail(502, 'Não foi possível preparar o envio.');
-          dispatched = true;
-          await request(() => writer.update(snapshot.id, snapshot.description, snapshot.local), signal);
-          const after = source(await request(() => remote.load(access.server, access.password, snapshot.id, signal), signal));
-          if (after.source !== snapshot.local || after.description !== snapshot.description) throw new Error('verification failed');
-          result.state = 'verified'; result.message = 'Dataset exportado e conferido pelo código e descrição retornados pelo servidor. Nenhum dataset foi executado.';
+          const ids = await catalog(access, signal);
+          if (snapshot.action === 'create') {
+            if (ids.includes(snapshot.id)) return fail(409, 'O dataset passou a existir no servidor. Nada foi enviado; prepare novamente.');
+            validate();
+            if (!writer?.create) return fail(502, 'Não foi possível preparar a criação do dataset.');
+            dispatched = true;
+            await request(() => writer.create!(snapshot.id, snapshot.description, snapshot.local), signal);
+            const after = source(await request(() => remote.load(access.server, access.password, snapshot.id, signal), signal));
+            if (after.source !== snapshot.local || after.description !== snapshot.description) throw new Error('verification failed');
+            result.state = 'verified'; result.message = 'Dataset criado e conferido pelo código e descrição retornados pelo servidor. Nenhum dataset foi executado.';
+          } else {
+            if (!ids.includes(snapshot.id)) return fail(409, 'O dataset não existe mais no servidor. Nada foi enviado; prepare novamente.');
+            const current = source(await request(() => remote.load(access.server, access.password, snapshot.id, signal), signal));
+            if (current.source !== snapshot.source || current.description !== snapshot.description) return fail(409, 'Fonte ou descrição remotas mudaram. Nada foi enviado; prepare e revise novamente.');
+            validate();
+            if (snapshot.local === snapshot.source) { result.state = 'verified'; result.message = 'O servidor já contém exatamente o código local. Nenhum envio foi necessário.'; return { ...result }; }
+            result.backup = backup(snapshot);
+            validate();
+            if (!writer) return fail(502, 'Não foi possível preparar o envio.');
+            dispatched = true;
+            await request(() => writer.update(snapshot.id, snapshot.description, snapshot.local), signal);
+            const after = source(await request(() => remote.load(access.server, access.password, snapshot.id, signal), signal));
+            if (after.source !== snapshot.local || after.description !== snapshot.description) throw new Error('verification failed');
+            result.state = 'verified'; result.message = 'Dataset exportado e conferido pelo código e descrição retornados pelo servidor. Nenhum dataset foi executado.';
+          }
         } catch (error) {
           if (dispatched) {
             uncertain = true; result.state = 'uncertain'; result.message = 'O envio pode ter sido aplicado, mas não foi possível confirmar o resultado. Não reenvie: confira o servidor antes de reiniciar a sessão. Novas exportações estão bloqueadas.';
