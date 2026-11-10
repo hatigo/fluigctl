@@ -529,7 +529,10 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 #import-review { padding: 12px 16px; }
 #import-review pre { max-height: 350px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 #import-lines { max-height: 420px; overflow: auto; }
-#dataset-import .review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+/* In the import task the footer follows the content: sticky, it covered the review's pagination. */
+#dataset-import .review-actions { display: flex; flex-wrap: wrap; gap: 10px; position: static; box-shadow: none; }
+#dataset-import > .review-help, #import-receipt { margin: 0; padding: 12px 16px 0; }
+#import-status { margin: 8px 16px; }
 #rmf-plan { margin: 0; }
 #rmf-receipt { margin-bottom: 18px; }
 #rmf-detail > .review-actions { margin-top: 18px; border: 1px solid var(--line); border-radius: 10px; }

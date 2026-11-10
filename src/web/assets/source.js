@@ -88,7 +88,7 @@ export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onA
       mode.textContent = conflict ? 'Código · conflito no disco' : doc.dirty ? 'Código · alterações não salvas' : 'Código editável';
       mode.dataset.tone = conflict || doc.dirty ? 'warning' : 'info';
     } else if (doc) {
-      mode.textContent = 'Código somente leitura';
+      mode.textContent = 'Visualizando · Editar para alterar';
       mode.dataset.tone = 'info';
     }
     renderTabs();
@@ -162,11 +162,15 @@ export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onA
     doc.draft = doc.baseline.replace(/\r\n/g, '\n');
     doc.dirty = false;
     conflict = false;
+    const top = code.scrollTop;
     editor.value = doc.draft;
     editor.hidden = false;
     code.hidden = true;
     update();
-    editor.focus();
+    // Setting value puts the caret at the end; keep the reading position instead.
+    editor.setSelectionRange(0, 0);
+    editor.focus({ preventScroll: true });
+    editor.scrollTop = top;
   }
 
   async function saveNow() {

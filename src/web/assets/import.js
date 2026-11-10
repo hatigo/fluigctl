@@ -34,12 +34,14 @@ export function initDatasetImport({ $, api, askConfirmation, workspace, session,
   }
   function destination() {
     const w = workspace(), server = w?.servers.find(s => s.name === w.server);
+    // Initial guidance follows the header: with a connection chosen, the next step is to query it.
+    if (!catalog && !busy && !$('import-status').dataset.tone?.match(/busy|error/)) message(server ? `Consulte os datasets de ${server.name}.` : 'Escolha o servidor Fluig no cabeçalho e consulte os datasets.');
     $('import-destination').textContent = w ? `${w.project.path} ← ${server ? `${server.name} · ${server.url} · ${server.username}` : 'Selecione o servidor Fluig no cabeçalho'}` : '';
   }
   function renderResults() {
     const filter = $('import-filter').value.toLowerCase(), all = (catalog?.items || []).filter(item => item.id.toLowerCase().includes(filter));
     $('import-results').replaceChildren();
-    $('import-count').textContent = `${all.length} resultado(s) · até 100 exibidos; refine a busca`;
+    $('import-count').textContent = all.length > 100 ? `${all.length} resultado(s) · mostrando os 100 primeiros; refine a busca` : `${all.length} resultado(s)`;
     for (const item of all.slice(0, 100)) {
       const li = document.createElement('li'), button = document.createElement('button');
       button.type = 'button'; button.textContent = item.id + (item.importable ? '' : ' · identificador incompatível');

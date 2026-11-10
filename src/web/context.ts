@@ -94,7 +94,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (operations) return fail(409, 'Aguarde a operação em andamento antes de importar.');
       if (!server || !serverRevision) return fail(409, 'Selecione o servidor Fluig antes de importar.');
       const selection = { context: revision, server, revision: serverRevision };
-      return run(value, async ({ project }) => imports[action](project, selection, await body())).then((result) => { if (action === 'execute') recordHistory('Workspace · importação', result); return result; });
+      return run(value, async ({ project }) => imports[action](project, selection, await body())).then((result) => { if (action === 'execute') recordHistory('Workspace · importação', result && typeof result === 'object' && !('action' in result) ? { ...result, action: 'import' } : result); return result; });
     },
     exportStatus: exports.status,
     discardExport: exports.discard,

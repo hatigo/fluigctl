@@ -39,6 +39,7 @@ test('contextual import in Project: review, confirmation, conflicts and receipt-
   await t.test('entry remains in Project; opening is metadata-only and unsafe names cannot become paths', async () => {
     await b.click('#import-open'); assert.deepEqual([lists, loads], [0, 0]);
     await b.click('#import-list'); await b.waitFor('document.querySelector("#import-results button") && !document.querySelector("#import-list").disabled');
+    assert.match(await b.evaluate<string>('document.querySelector("#import-count").textContent'), /^\d+ resultado\(s\)$/, 'abaixo do limite não pede para refinar a busca');
     assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 3);
     assert.equal(await b.evaluate('document.querySelector(\'#import-results [data-id="../hostile"]\').disabled'), true);
   });
@@ -50,6 +51,8 @@ test('contextual import in Project: review, confirmation, conflicts and receipt-
     const expected = source.get('dsNew')!; source.set('dsNew', 'changed after review'); const before = [lists, loads];
     const modal = await b.confirmAction(() => b.click('#import-execute')); assert.match(modal.message, /dsNew/); assert.ok(modal.message.includes(root));
     await result('verified'); assert.equal(readFileSync(join(root, 'datasets/dsNew.js'), 'utf8'), expected); assert.deepEqual([lists, loads], before);
+    const history = readFileSync(join(process.env['XDG_STATE_HOME']!, 'fluigctl', 'operations', 'history.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { domain: string; action: string });
+    assert.deepEqual(history.filter((entry) => entry.domain === 'Workspace · importação').map((entry) => entry.action), ['import'], 'importação registrada como import, não publish');
     await b.waitFor('document.querySelector(\'#files [data-file="datasets/dsNew.js"]\')');
     assert.equal(await b.evaluate('Boolean(sessionStorage.getItem("fluigctl-import-operation"))'), false);
   });

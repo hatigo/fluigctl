@@ -40,13 +40,13 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
       ['Origem', `${result.project} / ${result.path}`],
       ['Destino', `${result.server.name} · ${result.server.url}`],
       ['Ação', result.action === 'create' ? 'Criar' : 'Atualizar'],
-      ['Tamanho', result.type === 'form' ? `${result.attachments} anexo(s), ${result.events} evento(s)` : result.type === 'diagram' ? 'nova versão do processo' : result.type === 'widget' || result.type === 'layout' ? `${result.entradas} arquivo(s), ${result.bytes} bytes` : `${result.bytes} bytes`],
+      ...(result.type === 'diagram' ? [] : [['Tamanho', result.type === 'form' ? `${result.attachments} anexo(s), ${result.events} evento(s)` : result.type === 'widget' || result.type === 'layout' ? `${result.entradas} arquivo(s), ${result.bytes} bytes` : `${result.bytes} bytes`]]),
       ...(result.type === 'diagram' ? [['Efeito', result.action === 'create' ? (result.liberar === false ? 'Criar e importar; manter em edição' : 'Criar, importar e liberar o processo') : (result.liberar === false ? 'Importar; manter em edição' : 'Importar e liberar a versão no destino')]] : []),
       ...(result.type === 'widget' || result.type === 'layout' ? [['Efeito', 'Enviar WAR; instalação assíncrona no servidor']] : []),
       ...(result.aviso ? [['Aviso', result.aviso]] : []),
       ...(result.type === 'form' && result.action === 'update' ? [['Versão', result.version === '2' ? 'Nova versão' : 'Manter versão'], ['Campos novos', (result.camposNovos ?? []).join(', ') || 'nenhum']] : []),
       ...(result.type === 'form' && result.action === 'create' && result.criacao ? [['Pasta', String(result.criacao.pasta)], ['Dataset', result.criacao.dataset], ['Persistência', result.criacao.persistencia]] : []),
-      ...(result.avisos?.length ? [['Avisos', result.avisos.join(' ')] ] : []),
+      ...(result.avisos ?? []).map((aviso) => ['Aviso', aviso]),
     ];
   }
   function receipt(result) {

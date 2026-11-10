@@ -195,7 +195,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('diagram-frame').removeAttribute('src');
     $('diagram-viewer').hidden = true;
     $('code').hidden = true;
-    $('mode').textContent = 'Código somente leitura';
+    $('mode').textContent = 'Visualizando · Editar para alterar';
     $('mode').dataset.tone = 'info';
     $('project-tab-state').textContent = '';
     if (old) void closeSession(old.session, keepalive).catch(() => {});
@@ -216,6 +216,10 @@ import { initArtifactPublisher } from '/artifacts.js';
   function notice(message, error = false) {
     status.textContent = message;
     status.dataset.tone = error ? 'error' : 'info';
+  }
+  // An error belongs to the action that caused it; leaving that file or area should not keep it on screen.
+  function clearStaleError() {
+    if (status.dataset.tone === 'error') notice('Projeto local · código editável localmente e editor de diagramas disponível.');
   }
 
   /** One explicit central task at a time. Panel visibility never owns domain state. */
@@ -355,6 +359,7 @@ import { initArtifactPublisher } from '/artifacts.js';
 
   function activateDocument(doc) {
     closeFormPreview();
+    if (doc.path !== selected) clearStaleError();
     selected = doc.path;
     comparisonPath = datasetId(doc.path) ? doc.path : '';
     $('file-name').textContent = doc.path.split('/').at(-1);
@@ -1249,7 +1254,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('catalog-source').hidden = !comparing || exporting;
     $('export-actions').hidden = !exporting;
     $('export-steps').hidden = !exporting;
-    $('review-title').textContent = exporting ? 'Exportar para servidor' : comparisonPath.split('/').at(-1) || 'Comparar com servidor';
+    $('review-title').textContent = exporting ? 'Publicar no Fluig' : comparisonPath.split('/').at(-1) || 'Comparar com servidor';
     $('review-kind').textContent = exporting ? 'Atualização existente' : 'Somente leitura';
     const target = (exporting ? reviewExportTarget?.server : null) || workspace?.servers.find((item) => item.name === workspace.server);
     const path = exporting ? reviewExportTarget?.path || comparisonPath : comparisonPath;
@@ -1478,6 +1483,8 @@ import { initArtifactPublisher } from '/artifacts.js';
     setTask('export');
     setCreateDescription($('export-create-description').value || datasetId(path) || '', true, false);
     $('export-command').hidden = true; $('export-expiry').textContent = ''; $('export-description').textContent = '';
+    // The previous plan's diff is not the one being prepared now.
+    $('code-diff').hidden = true;
     exportTarget({ project: workspace.project.path, path, server: target });
     exportBusy = true; exportPhase = 'prepare'; exportActivity(); exportNotice('Consultando o destino e preparando o código exato a enviar…', 'busy');
     try {
@@ -1685,6 +1692,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   updateReceiptNavigation();
   const areas = ['project', 'rm', 'servers'];
   function showArea(area, options = {}) {
+    if (area !== currentArea) clearStaleError();
     if (area !== 'servers') returnArea = area;
     currentArea = area;
     for (const name of areas) {
