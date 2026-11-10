@@ -62,3 +62,8 @@ export function dominiosFluig(): Array<{ dominio: string; tabelas: number }> {
   for (const t of carregarFluig()) contagem.set(t.domain, (contagem.get(t.domain) ?? 0) + 1);
   return [...contagem].map(([dominio, tabelas]) => ({ dominio, tabelas })).sort((a, b) => b.tabelas - a.tabelas || a.dominio.localeCompare(b.dominio));
 }
+
+/** O dicionário em formato enxuto para a tela: nome, descrição e, por tabela, as colunas com tipo e significado. */
+export function fluigParaTela(): Array<{ n: string; d: string; dom: string; pk: string[]; c: Array<[string, string, string]> }> {
+  return carregarFluig().map((t) => ({ n: t.name, d: t.purpose, dom: t.domain, pk: t.primaryKey, c: t.columns.map((c): [string, string, string] => [c.name, c.type, c.purpose]) }));
+}

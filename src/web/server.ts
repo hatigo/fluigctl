@@ -18,6 +18,7 @@ import type { FormPreviewOptions } from './form-preview.js';
 import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
 import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
+import { dicionarioDaTela } from './db-dictionary.js';
 
 const ASSETS = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -98,6 +99,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const settings = serverSettings(options.servers);
   const rmServers = rmSettings(options.rm?.servers ?? (options.servers?.configFile ? { directory: dirname(options.servers.configFile) } : {}));
   const rmSent = rmSentences(rmServers, options.rm?.sentences);
+  const dictionary = dicionarioDaTela();
   const context = workspaceContext(root, settings, () => origin, options, rmSent);
   const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     res.setHeader('cache-control', 'no-store');
@@ -270,6 +272,14 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       if (url.pathname === '/api/project') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => ({ name: project.name, readOnly: false, codeReadOnly: true, diagramEditing: true, limits: PROJECT_LIMITS })));
+      }
+      if (url.pathname === '/api/db/fluig' || url.pathname === '/api/db/rm/tables') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, url.pathname === '/api/db/fluig' ? dictionary.fluig() : await dictionary.rmTables());
+      }
+      if (url.pathname === '/api/db/rm/table') {
+        if ([...url.searchParams.keys()].some((key) => key !== 'name') || url.searchParams.getAll('name').length > 1) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, await dictionary.rmTable(url.searchParams.get('name')));
       }
       if (url.pathname === '/api/rm/servers') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');

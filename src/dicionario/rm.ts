@@ -102,3 +102,9 @@ export async function buscarRm(texto: string, limite = 30): Promise<BuscaRm> {
     colunas: colunas.slice(0, limite).map(({ tabela, coluna, descricao }) => ({ tabela, coluna, descricao })),
   };
 }
+
+/** Todas as tabelas do dicionário, com a descrição (a linha `#`): a lista que a tela guarda para o autocomplete. */
+export async function listarTabelasRm(): Promise<Array<{ nome: string; descricao: string }>> {
+  const linhas = (await abrir()).prepare("SELECT TABELA, MAX(CASE WHEN COLUNA = '#' THEN DESCRICAO END) AS DESCRICAO FROM GDIC GROUP BY TABELA ORDER BY TABELA").all() as Array<{ TABELA: string; DESCRICAO: string | null }>;
+  return linhas.map((l) => ({ nome: l.TABELA, descricao: l.DESCRICAO ?? '' }));
+}
