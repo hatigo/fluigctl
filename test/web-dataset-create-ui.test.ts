@@ -43,6 +43,7 @@ test('dataset creation is an explicit review with default description and one cr
   await b.waitFor('!document.querySelector("#export-dataset").hidden');
   await b.click('#export-dataset');
   await b.waitFor('!document.querySelector("#dataset-export").hidden && !document.querySelector("#export-prepare").disabled');
+  await b.evaluate('(()=>{const field=document.getElementById("export-create-description");field.value="Descrição UI";field.dispatchEvent(new Event("input",{bubbles:true}))})()');
   await b.click('#export-prepare');
   await b.waitFor('!document.querySelector("#export-execute").disabled && !document.querySelector("#export-execute").hidden');
   assert.match(await b.evaluate<string>('document.querySelector("#export-description").textContent'), /Dataset novo/);
@@ -52,5 +53,5 @@ test('dataset creation is an explicit review with default description and one cr
   assert.equal(creates, 1);
   assert.equal(updates, 0);
   assert.equal(source, 'const novo = true;\n');
-  assert.equal(description, 'dsNovo');
+  assert.equal(description, 'Descrição UI');
 });

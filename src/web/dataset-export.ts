@@ -34,6 +34,13 @@ function schema(body: unknown, key: string): string {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !Object.hasOwn(body, key) || typeof (body as Record<string, unknown>)[key] !== 'string') return fail(400, 'Campos de exportação inválidos.');
   return (body as Record<string, string>)[key]!;
 }
+function prepareInput(body: unknown): { path: string; description?: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Campos de exportação inválidos.');
+  const input = body as Record<string, unknown>;
+  if (Object.keys(input).some((key) => !['path', 'description'].includes(key)) || typeof input.path !== 'string' || !input.path) return fail(400, 'Campos de exportação inválidos.');
+  if (input.description !== undefined && (typeof input.description !== 'string' || input.description.length > 4096 || !xmlText(input.description))) return fail(400, 'Descrição de criação inválida.');
+  return { path: input.path, ...(input.description === undefined ? {} : { description: input.description }) };
+}
 type Project = ReturnType<typeof openProject>;
 type Receipt = { operation: string; id: string; path: string; project: string; server: { name: string; url: string; username: string }; action: 'create' | 'update'; state: 'executing' | 'verified' | 'failed' | 'uncertain'; message: string; backup?: string };
 
@@ -105,7 +112,7 @@ export function datasetExports(settings: ReturnType<typeof serverSettings>, opti
   return {
     prepare(project: Project, selection: ExportSelection, body: unknown) {
       return run(async (signal) => {
-        const path = schema(body, 'path'); plan = undefined;
+        const input = prepareInput(body), path = input.path; plan = undefined;
         const file = local(project, path), destination = settings.destination(selection.server, selection.revision);
         const target = { name: selection.server, url: serverUrl(destination.server), username: destination.server.username };
         if (destination.server.prod) {
@@ -115,7 +122,7 @@ export function datasetExports(settings: ReturnType<typeof serverSettings>, opti
         const access = settings.access(selection.server, selection.revision);
         const ids = await catalog(access, signal);
         const exists = ids.includes(file.id);
-        const before = exists ? source(await request(() => remote.load(access.server, access.password, file.id, signal), signal)) : { source: '', description: file.id };
+        const before = exists ? source(await request(() => remote.load(access.server, access.password, file.id, signal), signal)) : { source: '', description: input.description?.trim() || file.id };
         access.validate();
         if (local(project, path).revision !== file.revision) return fail(409, 'O arquivo mudou durante a preparação. Prepare novamente.');
         const operation = randomBytes(16).toString('hex'), expiresAt = now() + 5 * 60_000;

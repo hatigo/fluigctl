@@ -1247,7 +1247,8 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('dataset-comparison').hidden = true;
     $('dataset-export').dataset.state = '';
     exportTarget(exportPlan);
-    $('export-description').textContent = exportPlan.action === 'create' ? `Dataset novo: será criado com a descrição padrão "${exportPlan.description}".` : `Descrição preservada: ${exportPlan.description}`;
+    setCreateDescription(exportPlan.description, exportPlan.action === 'create', true);
+    $('export-description').textContent = exportPlan.action === 'create' ? `Dataset novo: será criado com a descrição "${exportPlan.description}".` : `Descrição preservada: ${exportPlan.description}`;
     $('export-expiry').textContent = `Preparação válida até ${new Date(exportPlan.expiresAt).toLocaleTimeString()}. O código remoto e a descrição serão conferidos novamente antes do envio. O Fluig não oferece bloqueio contra publicações externas simultâneas.`;
     $('export-command').hidden = true;
     showDiff(exportPlan.remote, exportPlan.local, true);
@@ -1267,6 +1268,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('export-expiry').textContent = '';
     $('export-command').hidden = true;
     $('export-backup').hidden = true;
+    setCreateDescription(datasetId(comparisonPath) || '', true, false);
     exportNotice(workspace?.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione uma Conexão Fluig no cabeçalho. A fonte local não será alterada.');
     exportActivity();
     return true;
@@ -1337,6 +1339,11 @@ import { initArtifactPublisher } from '/artifacts.js';
       renderExportUnknown(operation, 'Resultado não confirmado. Não reenvie: use Consultar resultado ou confira o servidor. Uma nova preparação invalida a autorização anterior, mas não cancela um envio já iniciado.');
     } finally { $('export-recover').disabled = false; busyIndicator($('export-recover'), false); }
   }
+  function setCreateDescription(value, visible = true, disabled = false) {
+    $('export-create-description-field').hidden = !visible;
+    $('export-create-description').value = value || '';
+    $('export-create-description').disabled = disabled;
+  }
   async function prepareExport(options = {}) {
     if (exportBusy || contextBusy || catalogBusy || serverBusy || importArea?.blocks() || exportLocked || exportUnresolved || !comparisonPath || !workspace?.server) return;
     const fromComparison = options.fromComparison === true;
@@ -1356,11 +1363,13 @@ import { initArtifactPublisher } from '/artifacts.js';
     }
     $('dataset-comparison').hidden = true; $('dataset-export').hidden = false;
     setTask('export');
+    setCreateDescription($('export-create-description').value || datasetId(path) || '', true, false);
     $('export-command').hidden = true; $('export-expiry').textContent = ''; $('export-description').textContent = '';
     exportTarget({ project: workspace.project.path, path, server: target });
     exportBusy = true; exportPhase = 'prepare'; exportActivity(); exportNotice('Consultando o destino e preparando o código exato a enviar…', 'busy');
     try {
-      const result = await api('/api/exports/dataset/prepare', { method: 'POST', body: { path }, timeout: 40000 });
+      const description = $('export-create-description').value.trim();
+      const result = await api('/api/exports/dataset/prepare', { method: 'POST', body: { path, ...(description ? { description } : {}) }, timeout: 40000 });
       if (generation !== exportGeneration || context !== workspace.revision || comparisonPath !== path) {
         if (result.operation) void api('/api/exports/dataset/discard', { method: 'POST', body: { operation: result.operation } }).catch(() => {});
         exportNotice('O contexto mudou durante a preparação. Nada foi enviado. Prepare novamente.', 'error'); return;
@@ -1371,7 +1380,8 @@ import { initArtifactPublisher } from '/artifacts.js';
       }
       exportPlan = { ...result, context }; exportOperation = null; exportUnresolved = false; rememberExport(null);
       exportTarget(result);
-      $('export-description').textContent = result.action === 'create' ? `Dataset novo: será criado com a descrição padrão "${result.description}".` : `Descrição preservada: ${result.description}`;
+      setCreateDescription(result.description, result.action === 'create', true);
+      $('export-description').textContent = result.action === 'create' ? `Dataset novo: será criado com a descrição "${result.description}".` : `Descrição preservada: ${result.description}`;
       $('export-expiry').textContent = `Preparação válida até ${new Date(result.expiresAt).toLocaleTimeString()}. O código remoto e a descrição serão conferidos novamente antes do envio. O Fluig não oferece bloqueio contra publicações externas simultâneas.`;
       showDiff(result.remote, result.local, true); $('code').hidden = true;
       exportNotice(result.equal ? 'O código já é exatamente igual. Nenhum envio é necessário.' : result.action === 'create' ? 'Dataset novo: revise o código abaixo. Criar enviará o conteúdo local para o destino confirmado.' : 'Revise as alterações abaixo. Publicar substituirá o código do servidor pelo código local.');
@@ -1408,6 +1418,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       return;
     }
     const path = comparisonPath;
+    setCreateDescription(datasetId(path) || '', true, false);
     invalidateCatalog();
     void loadWorkspace().then((loaded) => {
       if (!loaded || path !== comparisonPath) return;

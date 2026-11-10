@@ -167,6 +167,8 @@ summary { cursor: pointer; }
 .badge { display: inline-flex; align-items: center; width: fit-content; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--accent-soft); color: var(--ink-2); font-size: 11px; font-weight: 550; }
 .badge[data-tone="warning"], #server-draft, #rms-draft { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 .source-editor { display: block; width: 100%; min-height: 360px; resize: vertical; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto; }
+.export-create-description { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12px; }
+#export-create-description { display: block; width: min(520px, 100%); min-height: 36px; margin-top: 4px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--input-bg); color: var(--input-ink); font: inherit; }
 .file-meta { margin: 12px 0 16px; color: var(--muted); font-size: 12px; }
 .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 260px; padding: 38px 24px; }
 .empty-icon { display: grid; place-items: center; width: 62px; height: 62px; margin-bottom: 20px; border-radius: 18px; color: var(--accent-text); background: var(--accent-soft); font: 32px/1 system-ui, sans-serif; }

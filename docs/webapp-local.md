@@ -149,11 +149,11 @@ Os limites de rede/origem/catálogo do comparador continuam válidos: 1.000 IDs 
 
 ## Publicar um dataset no servidor
 
-Este é o primeiro recorte de E5, priorizado pelo usuário antes de E4. **Atualiza um dataset CUSTOM existente ou cria quando ele ainda não existe; não executa o código.** A criação usa a descrição padrão do identificador, como o CLI sem `--description`.
+Este é o primeiro recorte de E5, priorizado pelo usuário antes de E4. **Atualiza um dataset CUSTOM existente ou cria quando ele ainda não existe; não executa o código.** A criação permite informar a descrição no campo **Descrição ao criar**; vazio usa o identificador, como o CLI sem `--description`.
 
 1. Abra o `.js` em `datasets/` ou subpastas e selecione a **Conexão Fluig** no cabeçalho.
 2. Use **Exportar para servidor**. Abrir o painel relê apenas metadados locais, sem login ou publicação.
-3. Confira o destino e use **Preparar exportação**. Este clique consulta o servidor sem modal extra. Se o dataset já existe, o backend exige fonte/descrição completas e prepara um retrato dos textos e revisões; se não existe, prepara uma **criação** com descrição padrão igual ao identificador. Nenhuma publicação ocorre nesta etapa.
+3. Confira o destino e use **Preparar exportação**. Este clique consulta o servidor sem modal extra. Se o dataset já existe, o backend exige fonte/descrição completas e prepara um retrato dos textos e revisões; se não existe, prepara uma **criação** com a descrição informada ou o identificador como padrão. Nenhuma publicação ocorre nesta etapa.
 4. Revise a diff **Servidor atual → Código local a enviar**: vermelho remove código remoto, verde acrescenta código local. Descrição, validade e segurança ficam nos detalhes recolhidos. Código já exatamente igual não oferece publicação.
 5. Use **Publicar…** (ou **Criar dataset…** quando for novo) para abrir o modal com projeto, arquivo, identificador, servidor e login. Só o botão de confirmação dentro do modal solicita o envio; Cancelar/Escape não publicam. A autorização é de uso único e expira em cinco minutos; a tela confere novamente sua validade/contexto depois de fechar o modal. Ela não permite editar código/descrição/flags no pedido de execução.
 6. A operação termina como conferida, falhou antes do envio ou resultado incerto. A conferência relê código e descrição no mesmo destino; não executa o dataset nem garante que seu JavaScript funcione em runtime.

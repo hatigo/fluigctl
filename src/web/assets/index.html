@@ -95,7 +95,8 @@
               <ol id="export-steps" class="review-steps" aria-label="Etapas da exportação" hidden><li data-step="prepare"><span>1</span> Preparar</li><li data-step="review"><span>2</span> Revisar</li><li data-step="publish"><span>3</span> Publicar</li></ol>
               <section id="dataset-export" aria-labelledby="export-heading" hidden>
                 <h3 id="export-heading" class="sr-only">Exportar dataset existente</h3>
-                <p id="export-help" class="review-help">Atualiza um dataset CUSTOM existente. Preparar consulta o servidor; só <strong>Publicar</strong> envia o código.</p>
+                <p id="export-help" class="review-help">Atualiza um dataset CUSTOM existente ou cria um ausente. Preparar consulta o servidor; só <strong>Publicar</strong> envia o código.</p>
+                <label id="export-create-description-field" class="export-create-description">Descrição ao criar<input id="export-create-description" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="Padrão: identificador do dataset"></label>
                 <p id="export-status" class="feedback" data-tone="info" role="status" aria-live="polite"></p>
                 <details id="export-details" class="review-details"><summary>Descrição, validade e segurança</summary><p id="export-target" class="file-path"></p><p id="export-description" class="section-description"></p><p id="export-expiry" class="section-description"></p><p id="export-backup" class="file-path" hidden></p><p class="section-description">A descrição é preservada. Uma cópia privada do código anterior é salva antes do envio. O dataset não é executado.</p></details>
                 <pre id="export-command" tabindex="0" hidden></pre>

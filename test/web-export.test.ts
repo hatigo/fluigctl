@@ -80,11 +80,11 @@ test('unsafe paths, ambiguous destinations and hardlinks cannot become writes', 
 
 test('a missing dataset becomes an explicit create with the default description and no backup', async (t) => {
   const h = fixture(t); h.remote.ids = [];
-  const p = await h.prepare(); if (p.blocked) return assert.fail();
+  const p = await h.exports.prepare(h.project, h.selection(), { path: h.path, description: 'Descrição nova' }); if (p.blocked) return assert.fail();
   assert.equal(p.action, 'create');
   assert.equal(p.equal, false);
   assert.equal(p.remote, '');
-  assert.equal(p.description, 'dsOne');
+  assert.equal(p.description, 'Descrição nova');
   assert.equal(h.remote.creates, 0);
   const result = await h.exports.execute(h.project, h.selection(), { operation: p.operation });
   assert.equal(result.state, 'verified');
@@ -93,7 +93,7 @@ test('a missing dataset becomes an explicit create with the default description 
   assert.equal(h.remote.writes, 0);
   assert.equal(result.backup, undefined);
   assert.equal(h.remote.source, 'local exact\r\n');
-  assert.equal(h.remote.description, 'dsOne');
+  assert.equal(h.remote.description, 'Descrição nova');
 });
 
 test('a create plan is refused if the dataset appears before dispatch', async (t) => {
