@@ -552,9 +552,9 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .rmf-run .feedback { margin-top: 8px; }
 .rmf-run-downloads { display: inline-flex; gap: 6px; margin-left: auto; }
 .rmf-run-table { max-height: min(50vh, 420px); overflow: auto; border: 1px solid var(--line); border-radius: 7px; margin-top: 6px; }
-#rmf-run-table { border-collapse: collapse; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; min-width: 100%; }
-#rmf-run-table th, #rmf-run-table td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
-#rmf-run-table th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; }
+#rmf-run-table, #sql-table { border-collapse: collapse; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; min-width: 100%; }
+#rmf-run-table th, #rmf-run-table td, #sql-table th, #sql-table td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+#rmf-run-table th, #sql-table th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; }
 #rmf-diff { margin-top: 14px; }
 #rmf-state[data-tone="warning"] { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 #rmf-prod[data-tone="warning"] { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }

@@ -229,12 +229,20 @@
       <div class="page-heading"><div><span class="eyebrow">CONSULTA SQL</span><h1>Consulta SQL</h1><p>Escreva a consulta com o dicionário de tabelas e colunas do RM ou do Fluig como autocomplete. O dicionário é local: nada é enviado a servidor enquanto você digita.</p></div></div>
       <div class="sql-bar">
         <label>Base<select id="sql-engine" aria-label="Base da consulta"><option value="rm">RM (GDIC)</option><option value="fluig">Fluig</option></select></label>
+        <label>Servidor<select id="sql-server" aria-label="Servidor onde executar" disabled><option value="">Nenhum RM cadastrado</option></select></label>
+        <button id="sql-run" type="button" class="button-primary" disabled title="Executar (Ctrl+Enter)">Executar</button>
       </div>
       <div class="sql-editor-wrap">
         <textarea id="sql-editor" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sql-suggest" aria-label="Consulta SQL" spellcheck="false" autocomplete="off" autocapitalize="off" rows="12" placeholder="SELECT ... FROM ..."></textarea>
         <ul id="sql-suggest" role="listbox" aria-label="Sugestões do dicionário" hidden></ul>
       </div>
       <p id="sql-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha a base e comece a digitar.</p>
+      <p id="sql-note" class="directory-note" hidden></p>
+      <div id="sql-result" hidden>
+        <div class="diff-toolbar"><strong>Resultado</strong><span id="sql-summary" role="status"></span><span class="rmf-run-downloads"><button id="sql-csv" type="button" class="button-small">Baixar CSV (Excel)</button><button id="sql-json" type="button" class="button-small">Baixar JSON</button></span></div>
+        <div class="rmf-run-table" role="region" tabindex="0" aria-label="Linhas devolvidas pela consulta"><table id="sql-table"></table></div>
+      </div>
+    </section>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Conexões</h1><p>Gerencie as conexões Fluig e RM deste ambiente. Testar não publica nem altera artefatos.</p></div><div class="page-heading-actions"><button id="servers-return" class="button-small" type="button">Voltar ao trabalho</button><span class="badge">Credenciais no backend</span></div></div>

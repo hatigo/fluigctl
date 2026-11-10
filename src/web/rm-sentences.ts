@@ -6,6 +6,7 @@ import type { ServidorRm } from '../rm/config.js';
 import { criarClienteRm, ErroExecucaoRm, type ClienteRm } from '../rm/dataserver.js';
 import { diferencas, escreverArquivoSentenca, EXTRAS, lerArquivoSentenca, montarXmlSentenca, validarCodigo, validarPrefixo, validarSomenteConsulta, type Sentenca } from '../rm/sentenca.js';
 import { casarParametros } from '../commands/sentence.js';
+import { codigoDeTrabalho, executarSqlLivreRm, validarSqlLivre } from '../rm/consulta-livre.js';
 import { ErroFluigctl } from '../errors.js';
 import { ProjectError, type openProject } from './project.js';
 import type { rmSettings } from './rm-servers.js';
@@ -173,6 +174,28 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
           rows: r.linhas.slice(0, RM_RUN_LIMIT), total: r.linhas.length, truncated: r.linhas.length > RM_RUN_LIMIT, executionTime: Math.round(r.tempoMs),
         };
       });
+    },
+
+    /**
+     * SQL livre: grava o SQL na sentença de trabalho do fluigctl e a executa (uma escrita no RM, por isso
+     * fora de produção e uma de cada vez). Em produção a tela não executa e diz o que fazer.
+     */
+    runSql(body: unknown) {
+      const b = shape(body, ['server', 'revision', 'sql']);
+      const sql = typeof b.sql === 'string' && b.sql.length <= 100_000 ? b.sql : fail(400, 'Campos inválidos.');
+      return guarded(async (signal) => {
+        const access = settings.access(b.server, b.revision);
+        const alvo = target(String(b.server), access.rm);
+        if (access.rm.prod) return { blocked: true as const, message: 'Produção: a consulta livre grava uma sentença de trabalho no RM e não roda aqui. Grave a consulta como sentença (push sentence) e execute com sentence run.', server: alvo };
+        const client = factory(access.rm, access.password, signal);
+        valid(() => validarSqlLivre(codigoDeTrabalho(access.rm), sql));
+        const r = await request(() => executarSqlLivreRm({ rm: access.rm, cliente: client, sql }), signal);
+        access.validate();
+        return {
+          blocked: false as const, server: alvo, workSentence: r.codigo, columns: r.colunas,
+          rows: r.linhas.slice(0, RM_RUN_LIMIT), total: r.linhas.length, truncated: r.linhas.length > RM_RUN_LIMIT, executionTime: Math.round(r.tempoMs),
+        };
+      }, true);
     },
 
     local(project: Project, body: unknown) {

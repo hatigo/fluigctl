@@ -999,6 +999,29 @@ derivado de código decompilado: trate como referência, não como especificaç�
 primeira consulta para `~/.local/state/fluigctl/dicionario/` (cerca de 20 MB) e precisa do `node:sqlite`
 (Node 22.13 ou mais novo).
 
+## Consulta SQL livre (`fluigctl sql` e a aba "Consulta SQL")
+
+```
+fluigctl sql run --rm <nome> (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]]
+```
+
+O RM só executa por REST uma sentença que já está gravada. Para rodar um SELECT que você acabou de escrever, o
+fluigctl **grava o SQL numa sentença de trabalho** do próprio fluigctl (`ZZ.FLCTL.<6 letras>`, título
+"fluigctl: consulta de trabalho (pode ser removida)", uma por pessoa, máquina e RM) e a executa em seguida. É
+uma escrita no RM, então:
+
+- só roda em RM **não marcado como produção** (em produção, grave a consulta como sentença e use `sentence run`);
+- só `SELECT`/`WITH` de um comando, sem `INTO`, `FOR UPDATE` etc. (a mesma regra do `sentence run`), e sem
+  parâmetros `:NOME`;
+- nunca sobrescreve uma sentença que não seja a de trabalho; confere o que o RM guardou antes de executar;
+- uma consulta por vez por sentença de trabalho (duas ao mesmo tempo esperariam a vez).
+
+A aba **Consulta SQL** da tela (`fluigctl ui`) tem um editor com autocomplete do dicionário de tabelas e colunas
+(veja `fluigctl db`): tabelas depois de `FROM`/`JOIN`, colunas depois de `alias.` e colunas e palavras do SQL pelo
+começo; Ctrl+Espaço abre a lista e Ctrl+Enter executa. Escolha a base (RM ou Fluig) e, para o RM, o servidor. O
+resultado mostra as primeiras 200 linhas e exporta CSV (`;`, UTF-8, com a proteção contra fórmula) e JSON.
+Executar no Fluig ainda não está disponível.
+
 ## O que mudou no git
 
 ```sh

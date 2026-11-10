@@ -503,3 +503,39 @@ test('executar em produção: a tela não executa e entrega o comando do termina
   assert.ok(r.command.includes(`'PAR_A=O'\\''Brien'`), r.command);
   assert.equal(h.rm.chamadas.length, 0);
 });
+
+test('SQL livre pela web: grava a sentença de trabalho, executa e devolve as linhas; produção, escrita e parâmetro são recusados', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  const ctx = await h.contexto();
+  const corpo = (sql: string, extra: Record<string, unknown> = {}) => ({ server: 'cetenco-hml', revision: lista.revision, sql, ...extra });
+  const r = await h.post('/api/rm/sql/run', corpo('SELECT 1 AS VALOR'), ctx);
+  assert.equal(r.status, 200, await r.clone().text());
+  const ok = await r.json();
+  assert.equal(ok.blocked, false);
+  assert.match(ok.workSentence, /^ZZ\.FLCTL\.[0-9A-F]{6}$/);
+  assert.deepEqual(ok.columns, ['VALOR']);
+  assert.equal(ok.total, 2);
+  assert.deepEqual(h.rm.chamadas.filter((c) => c !== 'ler'), ['gravar', 'executar']);
+  assert.equal([...h.rm.guardadas.values()][0]!.sentenca.sql, 'SELECT 1 AS VALOR');
+
+  const escrita = await h.post('/api/rm/sql/run', corpo('SELECT * INTO NOVA FROM FLAN'), ctx);
+  assert.equal(escrita.status, 400);
+  assert.match((await escrita.json()).error, /INTO/);
+  assert.equal((await h.post('/api/rm/sql/run', corpo('SELECT * FROM T WHERE A = :X'), ctx)).status, 400);
+  assert.equal((await h.post('/api/rm/sql/run', corpo('SELECT 1', { extra: 1 }), ctx)).status, 400);
+  assert.equal((await h.post('/api/rm/sql/run', corpo('x'.repeat(100_001)), ctx)).status, 400, 'SQL grande demais');
+  const gravacoes = h.rm.chamadas.filter((c) => c === 'gravar').length;
+  assert.equal(gravacoes, 1, 'os pedidos recusados não gravaram nada');
+  assert.ok(!JSON.stringify(ok).includes(SENHA));
+});
+
+test('SQL livre pela web em RM de produção: bloqueado, sem tocar no RM', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h, { prod: true });
+  const ctx = await h.contexto();
+  const r = await (await h.post('/api/rm/sql/run', { server: 'cetenco-hml', revision: lista.revision, sql: 'SELECT 1' }, ctx)).json();
+  assert.equal(r.blocked, true);
+  assert.match(r.message, /não roda aqui/);
+  assert.equal(h.rm.chamadas.length, 0);
+});

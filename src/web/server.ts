@@ -210,6 +210,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/rm/sentences/list') return reply(res, 200, await context.run(contextHeader, async () => rmSent.list(await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/read') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.read(project, await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/run') return reply(res, 200, await context.run(contextHeader, async () => rmSent.run(await jsonBody(req))));
+        if (url.pathname === '/api/rm/sql/run') return reply(res, 200, await context.run(contextHeader, async () => rmSent.runSql(await jsonBody(req, 128 * 1024))));
         if (url.pathname === '/api/rm/sentences/local') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.local(project, await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/prepare' || url.pathname === '/api/rm/sentences/execute') {
           return reply(res, 200, await context.rmPublication(contextHeader, url.pathname.endsWith('/prepare') ? 'prepare' : 'execute', () => jsonBody(req)));

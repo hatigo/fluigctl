@@ -1,11 +1,12 @@
 import { analisar, aplicar, sugerir } from '/sql-complete.js';
+import { celula, paraCsv, paraJson } from '/tabela.js';
 
 /**
  * Aba "Consulta SQL": editor de texto com autocomplete do dicionário do RM ou do Fluig. Só lê arquivos do
  * próprio fluigctl (nada é consultado por tecla: o dicionário do Fluig e a lista de tabelas do RM vêm uma vez;
  * as colunas de cada tabela do RM, na primeira vez que a consulta a cita). Tudo vai ao DOM por textContent.
  */
-export function initSql({ $, api }) {
+export function initSql({ $, api, askConfirmation }) {
   const editor = $('sql-editor'), list = $('sql-suggest'), engineSelect = $('sql-engine');
   const dictionaries = { fluig: null, rm: null };
   const rmColumns = new Map(); // tabela -> colunas | 'carregando' | 'ausente'
@@ -102,10 +103,89 @@ export function initSql({ $, api }) {
     else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); accept(active); }
     else if (event.key === 'Escape') { event.preventDefault(); close(); }
   });
-  engineSelect.addEventListener('change', () => { close(); void loadDictionary(engine()); });
+  engineSelect.addEventListener('change', () => { close(); void loadDictionary(engine()); syncControls(); });
+
+
+  /* ------------------------------ Execução ------------------------------ */
+  const ON_SCREEN = 200;
+  let rmServers = null, running = false, result = null;
+  const clear = (el) => el.replaceChildren();
+  const runnable = () => engine() === 'rm' && !!$('sql-server').value && !rmServers?.servers.find((s) => s.name === $('sql-server').value)?.prod;
+
+  async function loadRmServers() {
+    try {
+      rmServers = await api('/api/rm/servers');
+    } catch (error) { status(error.message, 'error'); return; }
+    const select = $('sql-server'), previous = select.value;
+    clear(select);
+    if (!rmServers.servers.length) { select.append(new Option('Nenhum RM cadastrado', '')); }
+    else {
+      select.append(new Option('Escolha o RM…', ''));
+      for (const server of rmServers.servers) select.append(new Option(server.name + (server.prod ? ' (produção)' : ''), server.name));
+      if (rmServers.servers.some((s) => s.name === previous)) select.value = previous;
+    }
+    syncControls();
+  }
+  function syncControls() {
+    const isRm = engine() === 'rm';
+    $('sql-server').disabled = !isRm || running || !rmServers?.servers.length;
+    $('sql-run').disabled = running || !runnable();
+    const server = rmServers?.servers.find((s) => s.name === $('sql-server').value);
+    const text = !isRm ? 'Executar no Fluig ainda não está disponível nesta tela: use o autocomplete e copie a consulta.'
+      : server?.prod ? 'RM de produção: a consulta livre grava uma sentença de trabalho no RM e não roda aqui. Grave a consulta como sentença e use fluigctl sentence run.'
+      : server ? 'Ao executar, o fluigctl grava o SQL numa sentença de trabalho dele neste RM (ZZ.FLCTL.*, uma por pessoa e máquina) e a executa. Só SELECT.' : '';
+    $('sql-note').hidden = !text; $('sql-note').textContent = text;
+  }
+  function renderResult() {
+    const table = $('sql-table');
+    clear(table);
+    const head = document.createElement('thead'), row = document.createElement('tr');
+    for (const column of result.columns) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = column; row.appendChild(th); }
+    head.appendChild(row);
+    const body = document.createElement('tbody');
+    for (const line of result.rows.slice(0, ON_SCREEN)) {
+      const tr = document.createElement('tr');
+      for (const column of result.columns) { const td = document.createElement('td'), text = celula(line[column]); td.textContent = text; td.title = text; tr.appendChild(td); }
+      body.appendChild(tr);
+    }
+    table.append(head, body);
+    const shown = Math.min(result.rows.length, ON_SCREEN);
+    $('sql-summary').textContent = `${result.total} linha(s) em ${result.executionTime} ms` + (shown < result.rows.length ? ` · ${shown} na tela` : '') + (result.truncated ? ` · guardo as primeiras ${result.rows.length}` : '');
+    $('sql-csv').disabled = $('sql-json').disabled = result.columns.length === 0;
+    $('sql-result').hidden = false;
+  }
+  function download(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  const fileName = (extension) => `consulta-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-')}.${extension}`;
+
+  async function run() {
+    if (running || !runnable()) return;
+    close();
+    const sql = editor.value;
+    if (!sql.trim()) { status('Escreva a consulta.', 'error'); return; }
+    running = true; syncControls(); $('sql-result').hidden = true; result = null;
+    status('Executando no RM…', 'busy');
+    try {
+      const r = await api('/api/rm/sql/run', { method: 'POST', body: { server: $('sql-server').value, revision: rmServers.revision, sql }, timeout: 130000 });
+      if (r.blocked) { status(r.message, 'error'); return; }
+      result = r; renderResult();
+      status(r.total === 0 ? 'A consulta não retornou registros.' : `Executado em ${r.server.name} pela sentença de trabalho ${r.workSentence}.`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { running = false; syncControls(); }
+  }
+  $('sql-run').addEventListener('click', () => void run());
+  $('sql-server').addEventListener('change', syncControls);
+  $('sql-csv').addEventListener('click', () => { if (result) download(fileName('csv'), paraCsv({ colunas: result.columns, linhas: result.rows }, { separador: ';', bom: true }), 'text/csv;charset=utf-8'); });
+  $('sql-json').addEventListener('click', () => { if (result) download(fileName('json'), paraJson({ colunas: result.columns, linhas: result.rows }), 'application/json;charset=utf-8'); });
+  editor.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void run(); } });
 
   return {
     /** Chamado ao abrir a aba: carrega o dicionário da base escolhida. */
-    show() { void loadDictionary(engine()); },
+    show() { void loadDictionary(engine()); void loadRmServers(); },
   };
 }
