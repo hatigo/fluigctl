@@ -25,7 +25,7 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
       ['Destino', `${result.server.name} · ${result.server.url}`],
       ['Ação', result.action === 'create' ? 'Criar' : 'Atualizar'],
       ['Tamanho', result.type === 'form' ? `${result.attachments} anexo(s), ${result.events} evento(s)` : result.type === 'diagram' ? 'nova versão do processo' : result.type === 'widget' || result.type === 'layout' ? `${result.entradas} arquivo(s), ${result.bytes} bytes` : `${result.bytes} bytes`],
-      ...(result.type === 'diagram' ? [['Efeito', 'Importar e liberar a versão no destino']] : []),
+      ...(result.type === 'diagram' ? [['Efeito', result.action === 'create' ? 'Criar, importar e liberar o processo' : 'Importar e liberar a versão no destino']] : []),
       ...(result.type === 'widget' || result.type === 'layout' ? [['Efeito', 'Enviar WAR; instalação assíncrona no servidor']] : []),
       ...(result.aviso ? [['Aviso', result.aviso]] : []),
       ...(result.type === 'form' && result.action === 'update' ? [['Versão', result.version === '2' ? 'Nova versão' : 'Manter versão'], ['Campos novos', (result.camposNovos ?? []).join(', ') || 'nenhum']] : []),
@@ -79,13 +79,15 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
       return;
     }
     const allow = await askConfirmation({
-      title: plan.type === 'event' ? 'Publicar evento global?' : plan.type === 'mechanism' ? 'Publicar mecanismo?' : plan.type === 'diagram' ? 'Publicar processo?' : plan.type === 'widget' ? 'Publicar widget?' : plan.type === 'layout' ? 'Publicar layout?' : plan.action === 'create' ? 'Criar formulário?' : 'Publicar formulário?',
+      title: plan.type === 'event' ? 'Publicar evento global?' : plan.type === 'mechanism' ? 'Publicar mecanismo?' : plan.type === 'diagram' ? (plan.action === 'create' ? 'Criar processo?' : 'Publicar processo?') : plan.type === 'widget' ? 'Publicar widget?' : plan.type === 'layout' ? 'Publicar layout?' : plan.action === 'create' ? 'Criar formulário?' : 'Publicar formulário?',
       message: plan.type === 'event'
         ? 'A lista de eventos do servidor será regravada com este evento; os demais eventos serão preservados. Nenhum código será executado.'
         : plan.type === 'mechanism'
           ? 'O código do mecanismo será substituído no destino. Nenhum código será executado.'
           : plan.type === 'diagram'
-            ? 'O processo existente receberá uma nova versão importada e liberada. A versão anterior permanece no histórico do Fluig; nenhum código será executado pela UI.'
+            ? plan.action === 'create'
+              ? 'O processo ainda não existe no destino. Ele será criado, importado e liberado; nenhum código será executado pela UI.'
+              : 'O processo existente receberá uma nova versão importada e liberada. A versão anterior permanece no histórico do Fluig; nenhum código será executado pela UI.'
             : plan.type === 'widget' || plan.type === 'layout'
               ? 'O WAR será enviado e o servidor instalará/atualizará a aplicação em segundo plano. Nenhum código será executado pela UI.'
             : plan.action === 'create'
