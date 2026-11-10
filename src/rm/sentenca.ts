@@ -104,6 +104,26 @@ export function paramsNaOrdemDoSql(params: Parametro[], sql: string): Parametro[
     .map((x) => x.p);
 }
 
+/**
+ * O SQL é uma única consulta (SELECT ou WITH), sem comando de escrita. Vale para o que vai ao RM e
+ * também para o que se executa a partir dele: `sentence run` recusa sentença do RM que não passe aqui.
+ * Comentários e textos entre aspas não contam (um `'delete'` num literal não reprova).
+ */
+export function validarSomenteConsulta(codigo: string, sql: string): void {
+  if (!sql.trim()) throw new ErroFluigctl(`${codigo}: o SQL está vazio`, 2);
+  const limpo = semLiterais(semComentarios(sql));
+  if (!/^\s*(select|with)\b/i.test(limpo)) {
+    throw new ErroFluigctl(`${codigo}: o SQL deve começar com SELECT (ou WITH)`, 2);
+  }
+  if (/;\s*\S/.test(limpo)) {
+    throw new ErroFluigctl(`${codigo}: o SQL tem mais de um comando; sentença é uma única consulta`, 2);
+  }
+  const proibida = /\b(insert|update|delete|drop|alter|create|truncate|merge|exec|execute|grant|revoke)\b/i.exec(limpo);
+  if (proibida) {
+    throw new ErroFluigctl(`${codigo}: o SQL usa ${proibida[1]!.toUpperCase()}; sentença só consulta`, 2);
+  }
+}
+
 export function validarSentenca(s: Sentenca): void {
   validarCodigo(s.codigo);
   if (!s.titulo.trim()) throw new ErroFluigctl(`${s.codigo}: informe o título`, 2);
@@ -113,18 +133,7 @@ export function validarSentenca(s: Sentenca): void {
   if (!/^[A-Za-z0-9]$/.test(s.aplicacao)) {
     throw new ErroFluigctl(`${s.codigo}: aplicação inválida: "${s.aplicacao}" (uma letra ou número)`, 2);
   }
-  if (!s.sql.trim()) throw new ErroFluigctl(`${s.codigo}: o SQL está vazio`, 2);
-  const limpo = semLiterais(semComentarios(s.sql));
-  if (!/^\s*(select|with)\b/i.test(limpo)) {
-    throw new ErroFluigctl(`${s.codigo}: o SQL deve começar com SELECT (ou WITH)`, 2);
-  }
-  if (/;\s*\S/.test(limpo)) {
-    throw new ErroFluigctl(`${s.codigo}: o SQL tem mais de um comando; sentença é uma única consulta`, 2);
-  }
-  const proibida = /\b(insert|update|delete|drop|alter|create|truncate|merge|exec|execute|grant|revoke)\b/i.exec(limpo);
-  if (proibida) {
-    throw new ErroFluigctl(`${s.codigo}: o SQL usa ${proibida[1]!.toUpperCase()}; sentença só consulta`, 2);
-  }
+  validarSomenteConsulta(s.codigo, s.sql);
 
   for (const p of s.params) {
     if (!NOME.test(p.nome)) throw new ErroFluigctl(`${s.codigo}: nome de parâmetro inválido: "${p.nome}"`, 2);

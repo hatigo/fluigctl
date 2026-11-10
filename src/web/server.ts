@@ -31,6 +31,7 @@ const ASSETS = {
   '/source.js': ['source.js', 'text/javascript; charset=utf-8'],
   '/artifacts.js': ['artifacts.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
+  '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
 } as const;
 
 function authenticated(req: IncomingMessage, token: string): boolean {
@@ -204,6 +205,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         }
         if (url.pathname === '/api/rm/sentences/list') return reply(res, 200, await context.run(contextHeader, async () => rmSent.list(await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/read') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.read(project, await jsonBody(req))));
+        if (url.pathname === '/api/rm/sentences/run') return reply(res, 200, await context.run(contextHeader, async () => rmSent.run(await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/local') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.local(project, await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/prepare' || url.pathname === '/api/rm/sentences/execute') {
           return reply(res, 200, await context.rmPublication(contextHeader, url.pathname.endsWith('/prepare') ? 'prepare' : 'execute', () => jsonBody(req)));

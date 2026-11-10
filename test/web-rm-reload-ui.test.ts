@@ -49,6 +49,7 @@ test('RM reload: a retained operation with an unavailable status stays reachable
         reads++;
         return stored.get(rm.url + '|' + code);
       },
+      executar: async () => ({ colunas: [], linhas: [], tempoMs: 0 }),
       gravar: async (_col: number, _app: string, xml: string) => {
         writes++;
         if (gate) {

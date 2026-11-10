@@ -4,13 +4,14 @@ import { join, resolve } from 'node:path';
 import { ErroFluigctl } from '../errors.js';
 import { confirmProduction, type PromptSenha } from '../guard.js';
 import { comoServidorParaPorteiro, type ServidorRm } from '../rm/config.js';
-import type { ClienteRm } from '../rm/dataserver.js';
+import type { ClienteRm, ParametroExecucao, ResultadoExecucao } from '../rm/dataserver.js';
 import {
   diferencas,
   escreverArquivoSentenca,
   EXTRAS,
   lerArquivoSentenca,
   montarXmlSentenca,
+  validarSomenteConsulta,
   type Sentenca,
 } from '../rm/sentenca.js';
 import { pastaBackups } from './push-dataset.js';
@@ -144,6 +145,58 @@ export async function pushSentencas(opcoes: OpcoesPushSentenca): Promise<Resulta
     }
   }
   return resultados;
+}
+
+/**
+ * Os valores dados contra os parâmetros que a sentença declara no RM: o nome vale sem diferenciar
+ * maiúsculas e sai como o RM o declara, parâmetro desconhecido ou repetido é erro, e falta nenhum.
+ */
+export function casarParametros(sentenca: Sentenca, dados: readonly ParametroExecucao[]): ParametroExecucao[] {
+  const declarados = sentenca.params.map((p) => p.nome);
+  const lista = declarados.length ? declarados.join(', ') : 'a sentença não declara parâmetros';
+  const valores = new Map<string, string>();
+  for (const { nome, valor } of dados) {
+    const certo = declarados.find((d) => d.toUpperCase() === nome.toUpperCase());
+    if (!certo) throw new ErroFluigctl(`o parâmetro ${nome} não existe na sentença ${sentenca.codigo} (${lista})`, 2);
+    if (valores.has(certo)) throw new ErroFluigctl(`o parâmetro ${certo} aparece mais de uma vez`, 2);
+    valores.set(certo, valor);
+  }
+  const faltam = declarados.filter((d) => !valores.has(d));
+  if (faltam.length) {
+    throw new ErroFluigctl(`faltam parâmetros da sentença ${sentenca.codigo}: ${faltam.join(', ')}. Informe com --param NOME=VALOR`, 2);
+  }
+  return declarados.map((nome) => ({ nome, valor: valores.get(nome)! }));
+}
+
+export interface OpcoesExecutarSentenca {
+  rm: ServidorRm;
+  senha: string;
+  cliente: ClienteRm;
+  codigo: string;
+  coligada: number;
+  aplicacao: string;
+  parametros: ParametroExecucao[];
+  prompt: PromptSenha;
+}
+
+export interface ResultadoExecutarSentenca extends ResultadoExecucao {
+  sentenca: Sentenca;
+}
+
+/**
+ * Executa uma sentença que já está no RM. Lê a sentença, recusa a que não seja uma única consulta
+ * (SELECT ou WITH, sem comando de escrita), confere os parâmetros, passa pelo porteiro de produção e
+ * só então executa. Nada é gravado: nem o RM nem o projeto mudam.
+ */
+export async function executarSentenca(opcoes: OpcoesExecutarSentenca): Promise<ResultadoExecutarSentenca> {
+  const { rm, senha, cliente, codigo, coligada, aplicacao } = opcoes;
+  const lida = await cliente.ler(coligada, aplicacao, codigo);
+  if (!lida) throw new ErroFluigctl(`a sentença ${codigo} não existe no RM (coligada ${coligada}, aplicação ${aplicacao}).`, 6);
+  validarSomenteConsulta(lida.sentenca.codigo, lida.sentenca.sql);
+  const parametros = casarParametros(lida.sentenca, opcoes.parametros);
+  await confirmProduction(comoServidorParaPorteiro(rm), senha, `sentence run ${codigo}`, opcoes.prompt);
+  const resultado = await cliente.executar(coligada, aplicacao, codigo, parametros);
+  return { ...resultado, sentenca: lida.sentenca };
 }
 
 function preservados(s: Sentenca): Record<string, string> {

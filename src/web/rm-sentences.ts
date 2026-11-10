@@ -3,8 +3,9 @@ import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, writeFileSync } f
 import { dirname, join, resolve } from 'node:path';
 import { pastaBackups } from '../commands/push-dataset.js';
 import type { ServidorRm } from '../rm/config.js';
-import { criarClienteRm, type ClienteRm } from '../rm/dataserver.js';
-import { diferencas, escreverArquivoSentenca, EXTRAS, lerArquivoSentenca, montarXmlSentenca, validarCodigo, validarPrefixo, type Sentenca } from '../rm/sentenca.js';
+import { criarClienteRm, ErroExecucaoRm, type ClienteRm } from '../rm/dataserver.js';
+import { diferencas, escreverArquivoSentenca, EXTRAS, lerArquivoSentenca, montarXmlSentenca, validarCodigo, validarPrefixo, validarSomenteConsulta, type Sentenca } from '../rm/sentenca.js';
+import { casarParametros } from '../commands/sentence.js';
 import { ErroFluigctl } from '../errors.js';
 import { ProjectError, type openProject } from './project.js';
 import type { rmSettings } from './rm-servers.js';
@@ -17,6 +18,8 @@ export interface RmSentenceOptions {
   now?: () => number;
 }
 export const RM_LIST_LIMIT = 500;
+/** Linhas de uma execução que vão para a tela (e para o CSV/JSON baixado); o resto só é contado. */
+export const RM_RUN_LIMIT = 5000;
 
 const defaultClient: RmClientFactory = (rm, password, signal) => criarClienteRm(rm, password, fetch, signal);
 const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
@@ -57,6 +60,8 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
     try { return await Promise.race([operation(), interruption]); }
     catch (error) {
       if (error instanceof ProjectError) throw error;
+      // O texto que o RM dá para o SQL ou para os parâmetros (cortado em 300) é o que a pessoa precisa ver.
+      if (error instanceof ErroExecucaoRm) return fail(422, error.message);
       const known = error as { codigo?: number };
       // RM SOAP faultstrings/ReadRecord errors can echo credentials or payloads.
       // A known CLI error code is not permission to serialize its remote message.
@@ -130,8 +135,42 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
         const dif = local.sentenca ? (sameIdentity(local.sentenca, codigo, col, app) ? diferencas(local.sentenca, lida.sentenca) : ['código, coligada ou aplicação do arquivo local']) : null;
         return {
           server: target(String(b.server), access.rm), prod: !!access.rm.prod, codigo, coligada: col, aplicacao: app,
-          titulo: lida.sentenca.titulo, remote, local: local.local, localPath: local.path, localError: local.local === null ? null : local.error,
+          titulo: lida.sentenca.titulo, params: lida.sentenca.params.map((p) => ({ nome: p.nome, tipo: p.tipo })), remote, local: local.local, localPath: local.path, localError: local.local === null ? null : local.error,
           equal: dif ? dif.length === 0 : null, differences: dif,
+        };
+      });
+    },
+
+    /**
+     * Executa a sentença que já está no RM e devolve as linhas. Só lê. Em RM de produção a tela não
+     * executa: devolve o comando do terminal, que pede a senha (mesma regra do envio).
+     */
+    run(body: unknown) {
+      const b = shape(body, ['server', 'revision', 'codigo', 'coligada', 'aplicacao'], ['params']);
+      const codigo = valid(() => validarCodigo(str(b.codigo, 16))), col = coligada(b.coligada), app = aplicacao(b.aplicacao);
+      const lista = b.params === undefined ? [] : Array.isArray(b.params) && b.params.length <= 200 ? b.params : fail(400, 'Parâmetros inválidos.');
+      const params = lista.map((item) => {
+        const p = shape(item, ['nome', 'valor']);
+        return { nome: str(p.nome, 100), valor: str(p.valor, 10_000) };
+      });
+      return guarded(async (signal) => {
+        const access = settings.access(b.server, b.revision);
+        const alvo = target(String(b.server), access.rm);
+        if (access.rm.prod) {
+          const command = `fluigctl sentence run ${quote(codigo)} --rm ${quote(String(b.server))} --coligada ${col} --application ${quote(app)}${params.map((p) => ` --param ${quote(`${p.nome}=${p.valor}`)}`).join('')}`;
+          return { blocked: true as const, message: 'Produção: execute pelo terminal, que pede a senha. A tela não executa neste destino.', server: alvo, command };
+        }
+        const client = factory(access.rm, access.password, signal);
+        const lida = await request(() => client.ler(col, app, codigo), signal);
+        if (!lida) return fail(404, 'A sentença não existe neste RM.');
+        valid(() => validarSomenteConsulta(codigo, lida.sentenca.sql));
+        const parametros = valid(() => casarParametros(lida.sentenca, params));
+        const r = await request(() => client.executar(col, app, codigo, parametros), signal);
+        access.validate();
+        return {
+          blocked: false as const, server: alvo, codigo, coligada: col, aplicacao: app,
+          columns: r.colunas.length ? r.colunas : lida.sentenca.campos.map((c) => c.nome),
+          rows: r.linhas.slice(0, RM_RUN_LIMIT), total: r.linhas.length, truncated: r.linhas.length > RM_RUN_LIMIT, executionTime: Math.round(r.tempoMs),
         };
       });
     },

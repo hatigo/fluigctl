@@ -909,6 +909,7 @@ no SQL. Só consulta: o SQL tem que começar com `SELECT` ou `WITH`, ter um úni
 fluigctl push sentence <arquivo.sql|pasta> --rm cetenco-hml [--create] [--dry-run]
 fluigctl sentence ls --rm cetenco-hml [--prefix 00.0006] [--application T] [--coligada 0]
 fluigctl sentence pull 00.00064.STG --rm cetenco-hml [--dir sentencas] [--overwrite] [--stdout]
+fluigctl sentence run 00.00064.STG --rm cetenco-hml [--coligada 0] [--application T] [--param NOME=VALOR]... [--limit N] [--json | --csv [--sep ;]]
 ```
 
 O push:
@@ -924,6 +925,21 @@ O push:
 - arquivo sem nenhum `-- campo:`: os campos seguem o SELECT. A lista não vai no XML, e o RM a deduz na criação
   e no update, inclusive quando uma coluna entra ou sai. Por isso esses campos não contam como diferença.
   Com `-- campo:` no arquivo, a lista declarada é enviada como está.
+
+`sentence run` executa uma sentença que **já está** no RM (só leitura) pela API REST do RM
+(`/api/framework/v1/consultaSQLServer/RealizaConsulta`) e escreve o resultado na saída padrão: tabela de
+texto, ou `--json`, ou `--csv` (`--sep ;` para o Excel em português; o resumo e os avisos vão para a saída de
+erro, então `> arquivo.csv` guarda só os dados). Regras:
+
+- só roda SQL que começa com `SELECT` ou `WITH`, com um único comando (a mesma regra do push), mesmo que a
+  sentença tenha sido gravada por outra pessoa;
+- cada parâmetro declarado precisa de um `--param NOME=VALOR` (sem diferenciar maiúsculas); parâmetro que
+  falta, que não existe ou que repete é erro antes de falar com o RM. O valor não pode ter `;` nem quebra de
+  linha (o formato nativo do RM separa os parâmetros por `;`);
+- em RM de produção pede a senha digitada, como o push; sem terminal, não executa;
+- resposta de até 8 MiB e 60 s. `--limit N` guarda só as primeiras N linhas;
+- no CSV, texto que começa com `=`, `+`, `-`, `@`, tab ou retorno ganha um `'` na frente, para que o Excel não
+  o execute como fórmula (um valor do banco pode ser `=HYPERLINK(...)`). Números e nulos não mudam.
 
 ### Pela interface local (`fluigctl ui`)
 
@@ -956,6 +972,11 @@ projeto, arquivo, sentença, RM, destino e usuário. O envio revalida o arquivo 
 privada da versão anterior, grava, lê de volta e confere. Um resultado incerto bloqueia novos envios na sessão. Em RM
 marcado como produção a tela só lê: ela mostra o comando do terminal (`fluigctl push sentence ... --rm <nome>`).
 A senha é digitada no cadastro, vai direto para o arquivo de senhas do fluigctl e nunca volta ao navegador.
+
+Ao abrir uma sentença que existe no RM, o bloco **Executar** mostra um campo por parâmetro. **Executar no RM**
+roda a consulta (só leitura), mostra as primeiras 200 linhas numa tabela e guarda até 5.000 para exportar;
+**Baixar CSV** (separador `;`, com a marca UTF-8 e a mesma proteção contra fórmula) e **Baixar JSON** geram o
+arquivo no próprio navegador. Em RM de produção o bloco mostra só o comando `fluigctl sentence run ...`.
 
 ## O que mudou no git
 

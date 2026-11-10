@@ -1,4 +1,5 @@
 import { lineDiff } from '/diff.js';
+import { celula, paraCsv, paraJson } from '/tabela.js';
 
 /** Área do RM: cadastro de servidores RM e consultas SQL (sentenças). Tudo vai ao DOM por textContent. */
 export function initRm({ $, api, askConfirmation, workspace, session, onActivity, contextReady, onReceiptClose }) {
@@ -157,6 +158,9 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
   let featureServers = null, featureBusy = false, view = null, plan = null, operation = null, unresolved = false, locked = false, generation = 0;
   let selectedRm = '', serversRequest = 0, localsRequest = 0, recovering = false;
   let lastReceipt = null, taskView = 'empty', statusUnknown = false;
+  // Resultado da última execução da sentença aberta; sai junto com a seleção.
+  let runResult = null;
+  const RUN_ON_SCREEN = 200;
   const storageKey = 'fluigctl-rm-operation';
 
   /**
@@ -179,7 +183,7 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
   function current(value) { return value.generation === generation && value.context === workspace()?.revision && value.server === featureServer() && value.revision === featureServers?.revision; }
   function invalidateSelection(message, clearCatalog = true) {
     ++generation;
-    invalidatePlan(); view = null; featureBusy = false;
+    invalidatePlan(); view = null; featureBusy = false; clearRun();
     if (clearCatalog) { clear($('rmf-results')); $('rmf-count').textContent = '0'; }
     $('rmf-diff').hidden = true;
     $('rmf-remote').textContent = ''; $('rmf-local').textContent = ''; clear($('rmf-diff-lines'));
@@ -200,6 +204,7 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     $('rmf-server').disabled = blocked || !featureServers?.servers.length;
     $('rmf-prepare').disabled = blocked || locked || !featureServer();
     $('rmf-execute').disabled = blocked || locked;
+    $('rmf-run-execute').disabled = blocked;
     $('rmf-plan-close').disabled = busy || unresolved;
     $('rmf-receipt-back').disabled = busy || unresolved;
     $('rmf-recover').disabled = recovering;
@@ -325,6 +330,81 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     if (taskView === 'review') setRmTask('detail');
     refreshRmState();
   }
+  function runStatus(text, tone = 'info') {
+    $('rmf-run-status').hidden = !text; $('rmf-run-status').textContent = text || ''; $('rmf-run-status').dataset.tone = tone;
+  }
+  function clearRun() {
+    runResult = null;
+    $('rmf-run').hidden = true; $('rmf-run-result').hidden = true; $('rmf-run-command').hidden = true;
+    clear($('rmf-run-params')); clear($('rmf-run-table')); runStatus('');
+  }
+  const quoteShell = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+  /** The "Executar" block: parameter fields from the sentence in the RM; production only shows the terminal command. */
+  function renderRun() {
+    clearRun();
+    const server = featureServers?.servers.find((item) => item.name === featureServer());
+    if (!server || view.remote === null) return;
+    $('rmf-run').hidden = false;
+    const params = view.params || [];
+    if (server.prod) {
+      $('rmf-run-form').hidden = true;
+      $('rmf-run-command').textContent = `fluigctl sentence run ${quoteShell(view.codigo)} --rm ${quoteShell(server.name)} --coligada ${view.coligada} --application ${quoteShell(view.aplicacao)}${params.map((p) => ` --param ${p.nome}=VALOR`).join('')}`;
+      $('rmf-run-command').hidden = false;
+      runStatus('RM de produção: a tela não executa. Rode o comando acima no terminal, que pede a senha.', 'info');
+      return;
+    }
+    $('rmf-run-form').hidden = false;
+    for (const p of params) {
+      const label = document.createElement('label'), name = document.createElement('span'), type = document.createElement('small'), input = document.createElement('input');
+      name.textContent = p.nome; type.textContent = String(p.tipo || '').replace('System.', '');
+      input.dataset.param = p.nome; input.maxLength = 10000; input.spellcheck = false; input.setAttribute('aria-label', `Valor de ${p.nome}`);
+      label.append(name, type, input); $('rmf-run-params').appendChild(label);
+    }
+  }
+  function renderRunResult() {
+    const r = runResult, table = $('rmf-run-table');
+    clear(table);
+    const head = document.createElement('thead'), headRow = document.createElement('tr');
+    for (const column of r.columns) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = column; headRow.appendChild(th); }
+    head.appendChild(headRow);
+    const body = document.createElement('tbody');
+    for (const row of r.rows.slice(0, RUN_ON_SCREEN)) {
+      const tr = document.createElement('tr');
+      for (const column of r.columns) { const td = document.createElement('td'); const text = celula(row[column]); td.textContent = text; td.title = text; tr.appendChild(td); }
+      body.appendChild(tr);
+    }
+    table.append(head, body);
+    const shown = Math.min(r.rows.length, RUN_ON_SCREEN);
+    $('rmf-run-summary').textContent = `${r.total} linha(s) em ${r.executionTime} ms` + (shown < r.rows.length ? ` · ${shown} na tela` : '') + (r.truncated ? ` · o RM devolveu ${r.total}; guardo as primeiras ${r.rows.length}` : '');
+    $('rmf-run-result').hidden = false;
+    runStatus(r.total === 0 ? 'A consulta não retornou registros.' : '', 'info');
+    $('rmf-run-csv').disabled = $('rmf-run-json').disabled = r.columns.length === 0;
+  }
+  /** A download without a server round trip: the rows are already here and nothing else leaves the page. */
+  function download(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  function downloadName(extension) {
+    return `${runResult.codigo}-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-')}.${extension}`;
+  }
+  async function runSentence(event) {
+    event.preventDefault();
+    if (featureBusy || unresolved || rmBusy || !contextReady() || !view || !featureServer() || view.remote === null) return;
+    const captured = scope(), codigo = view.codigo;
+    const params = [...$('rmf-run-params').querySelectorAll('input[data-param]')].map((input) => ({ nome: input.dataset.param, valor: input.value }));
+    activity(true); runResult = null; $('rmf-run-result').hidden = true; runStatus('Executando no RM…', 'busy');
+    try {
+      const result = await api('/api/rm/sentences/run', { method: 'POST', body: { server: captured.server, revision: captured.revision, codigo, coligada: view.coligada, aplicacao: view.aplicacao, params }, timeout: 70000 });
+      if (!current(captured) || !view || view.codigo !== codigo) return;
+      if (result.blocked) { runStatus(result.message, 'error'); $('rmf-run-command').textContent = result.command; $('rmf-run-command').hidden = false; return; }
+      runResult = result; renderRunResult();
+    } catch (error) { if (current(captured)) runStatus(error.message, 'error'); }
+    finally { if (current(captured)) activity(false); }
+  }
   function renderDetail() {
     invalidatePlan();
     setRmTask('detail');
@@ -344,6 +424,7 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     $('rmf-prepare').hidden = !(featureServer() && hasLocal && !view.localError && view.equal !== true);
     $('rmf-prepare').textContent = view.remote === null ? 'Preparar criação…' : 'Preparar atualização…';
     $('rmf-prepare').title = server?.prod ? 'RM de produção: a web mostra o comando do terminal.' : '';
+    renderRun();
   }
   async function openSentence(codigo, coligada, aplicacao) {
     if (featureBusy || unresolved || rmBusy || !contextReady()) return;
@@ -361,8 +442,8 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
       }
       if (!current(captured)) return;
       view = remote
-        ? { codigo, titulo: remote.titulo, remote: remote.remote, local: remote.local, localError: remote.localError, equal: remote.equal, differences: remote.differences ?? [] }
-        : { codigo, titulo: local.titulo, remote: null, local: local.local, localError: local.error && local.local !== null ? local.error : null, equal: null, differences: [] };
+        ? { codigo, coligada: col, aplicacao: app, params: remote.params ?? [], titulo: remote.titulo, remote: remote.remote, local: remote.local, localError: remote.localError, equal: remote.equal, differences: remote.differences ?? [] }
+        : { codigo, coligada: col, aplicacao: app, params: [], titulo: local.titulo, remote: null, local: local.local, localError: local.error && local.local !== null ? local.error : null, equal: null, differences: [] };
       renderDetail();
       tone('rmf-status', captured.server ? 'Consulta aberta. Comparação somente leitura.' : 'Arquivo local aberto. Selecione um RM e reabra a consulta para comparar.', 'success');
     } catch (error) { if (current(captured)) tone('rmf-status', error.message, 'error'); }
@@ -522,6 +603,9 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     invalidateSelection('RM alterado. Selecione uma consulta para obter uma nova comparação.'); renderEnvironment();
   });
   $('rmf-local-refresh').addEventListener('click', () => void loadLocals());
+  $('rmf-run-form').addEventListener('submit', (event) => void runSentence(event));
+  $('rmf-run-csv').addEventListener('click', () => { if (runResult) download(downloadName('csv'), paraCsv({ colunas: runResult.columns, linhas: runResult.rows }, { separador: ';', bom: true }), 'text/csv;charset=utf-8'); });
+  $('rmf-run-json').addEventListener('click', () => { if (runResult) download(downloadName('json'), paraJson({ colunas: runResult.columns, linhas: runResult.rows }), 'application/json;charset=utf-8'); });
   $('rmf-prepare').addEventListener('click', () => void prepare());
   $('rmf-execute').addEventListener('click', () => void execute());
   $('rmf-recover').addEventListener('click', () => void recover());

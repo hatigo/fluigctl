@@ -60,6 +60,7 @@ test('U5 common Operations surface: retained receipts, truthful states, presenta
           return [...stored.entries()].filter(([key]) => key.startsWith(rm.url + '|')).map(([, { sentenca: value }]) => ({ codigo: value.codigo, coligada: value.coligada, aplicacao: value.aplicacao, titulo: value.titulo }));
         },
         ler: async (_col: number, _app: string, code: string) => { rmReads++; return stored.get(rm.url + '|' + code); },
+        executar: async () => ({ colunas: [], linhas: [], tempoMs: 0 }),
         gravar: async (_col: number, _app: string, xml: string) => {
           rmWrites++;
           const value = sentencasDoXml(xml)[0]!;

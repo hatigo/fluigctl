@@ -39,6 +39,7 @@ test('RM browser: context invalidation and receipt-only recovery', { skip: proce
     sentences: { now: () => Date.now() + clockOffset, backupDirectory: join(home, 'backups'), client: (rm) => ({
       listar: async () => { lists++; return [...stored.entries()].filter(([k]) => k.startsWith(rm.url + '|')).map(([, { sentenca: s }]) => ({ codigo: s.codigo, coligada: s.coligada, aplicacao: s.aplicacao, titulo: s.titulo })); },
       ler: async (_col, _app, code) => { reads++; return stored.get(rm.url + '|' + code); },
+      executar: async () => ({ colunas: [], linhas: [], tempoMs: 0 }),
       gravar: async (_col, _app, xml) => { writes++; if (gate) { const pending = gate; gate = undefined; pending.started(); await pending.promise; } const s = sentencasDoXml(xml)[0]!; stored.set(rm.url + '|' + s.codigo, { sentenca: s, xml }); if (failAfterWrite) throw new Error('fake-rm-password'); return `0;T;${s.codigo}`; },
     }) },
   } });

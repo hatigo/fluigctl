@@ -15,6 +15,9 @@ const ARQUIVO = (sql = 'SELECT CODCCUSTO FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = 
 function fakeRm(opcoes: { deduzCampos?: boolean } = {}) {
   const guardadas = new Map<string, { sentenca: Sentenca; xml: string }>();
   const chamadas: string[] = [];
+  const execucoes: Array<{ coligada: number; aplicacao: string; codigo: string; parametros: Array<{ nome: string; valor: string }> }> = [];
+  let resultadoExecucao: { colunas: string[]; linhas: Array<Record<string, unknown>>; tempoMs: number } = { colunas: ['VALOR'], linhas: [{ VALOR: 1 }, { VALOR: 2 }], tempoMs: 12 };
+  let falhaExecucao: Error | undefined;
   const cliente: ClienteRm = {
     async listar(filtro) {
       chamadas.push('listar');
@@ -26,6 +29,12 @@ function fakeRm(opcoes: { deduzCampos?: boolean } = {}) {
       chamadas.push('ler');
       return guardadas.get(`${coligada};${aplicacao};${codigo}`);
     },
+    async executar(coligada, aplicacao, codigo, parametros) {
+      chamadas.push('executar');
+      execucoes.push({ coligada, aplicacao, codigo, parametros });
+      if (falhaExecucao) throw falhaExecucao;
+      return resultadoExecucao;
+    },
     async gravar(coligada, aplicacao, xml) {
       chamadas.push('gravar');
       const s = sentencasDoXml(xml)[0]!;
@@ -35,7 +44,11 @@ function fakeRm(opcoes: { deduzCampos?: boolean } = {}) {
       return `${coligada};${aplicacao};${s.codigo}`;
     },
   };
-  return { guardadas, chamadas, cliente };
+  return {
+    guardadas, chamadas, cliente, execucoes,
+    resultado: (valor: typeof resultadoExecucao) => { resultadoExecucao = valor; },
+    falha: (erro: Error | undefined) => { falhaExecucao = erro; },
+  };
 }
 
 async function fixture(t: test.TestContext, opcoes: { probe?: () => Promise<{ ok: boolean; consultas: number }>; now?: () => number; timeoutMs?: number; deduzCampos?: boolean } = {}) {
@@ -418,4 +431,75 @@ test('sem campos no arquivo os campos seguem o SELECT: criar e atualizar confere
   const exec2 = await (await h.post('/api/rm/sentences/execute', { operation: upd.operation }, ctx)).json();
   assert.equal(exec2.state, 'verified', JSON.stringify(exec2));
   assert.equal(h.rm.guardadas.get('0;T;00.00064.STG')!.sentenca.campos.length, 1, 'o update não apagou os campos: o RM deduziu de novo');
+});
+
+async function publicada(h: H, lista: { revision: string }, ctx: Record<string, string>) {
+  writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  assert.equal((await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json()).state, 'verified');
+}
+const corpoRun = (revision: string, extra: Record<string, unknown> = {}) => ({ server: 'cetenco-hml', revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T', ...extra });
+
+test('executar: devolve colunas e linhas, entrega os parâmetros ao RM e trunca o que passa do limite da tela', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  const ctx = await h.contexto();
+  await publicada(h, lista, ctx);
+  const r = await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'par_codcoligada', valor: '1' }] }), ctx);
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  assert.equal(typeof corpo.executionTime, 'number');
+  delete corpo.executionTime;
+  assert.deepEqual(corpo, { blocked: false, server: corpo.server, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T', columns: ['VALOR'], rows: [{ VALOR: 1 }, { VALOR: 2 }], total: 2, truncated: false });
+  assert.deepEqual(h.rm.execucoes, [{ coligada: 0, aplicacao: 'T', codigo: '00.00064.STG', parametros: [{ nome: 'PAR_CODCOLIGADA', valor: '1' }] }]);
+
+  h.rm.resultado({ colunas: ['N'], linhas: Array.from({ length: 5001 }, (_, i) => ({ N: i })), tempoMs: 1 });
+  const grande = await (await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'PAR_CODCOLIGADA', valor: '1' }] }), ctx)).json();
+  assert.equal(grande.rows.length, 5000);
+  assert.equal(grande.total, 5001);
+  assert.equal(grande.truncated, true);
+  assert.ok(!JSON.stringify(grande).includes(SENHA));
+});
+
+test('executar: sentença inexistente é 404; parâmetro faltando ou desconhecido é 400 e nada é executado; erro do RM aparece como veio', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  const ctx = await h.contexto();
+  assert.equal((await h.post('/api/rm/sentences/run', corpoRun(lista.revision), ctx)).status, 404);
+  await publicada(h, lista, ctx);
+  const falta = await h.post('/api/rm/sentences/run', corpoRun(lista.revision), ctx);
+  assert.equal(falta.status, 400);
+  assert.match((await falta.json()).error, /faltam parâmetros/);
+  const desconhecido = await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'OUTRO', valor: '1' }] }), ctx);
+  assert.equal(desconhecido.status, 400);
+  assert.equal(h.rm.execucoes.length, 0);
+
+  const { ErroExecucaoRm } = await import('../src/rm/dataserver.js');
+  h.rm.falha(new ErroExecucaoRm('o RM recusou a execução de 00.00064.STG: coluna inválida', 7));
+  const recusada = await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'PAR_CODCOLIGADA', valor: '1' }] }), ctx);
+  assert.equal(recusada.status, 422);
+  assert.match((await recusada.json()).error, /coluna inválida/);
+});
+
+test('executar: corpo inválido é 400 e a sessão e a origem são exigidas', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h);
+  const ctx = await h.contexto();
+  assert.equal((await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { codigo: '../x' }), ctx)).status, 400);
+  assert.equal((await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: 'x' }), ctx)).status, 400);
+  assert.equal((await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'A' }] }), ctx)).status, 400);
+  assert.equal((await h.post('/api/rm/sentences/run', { ...corpoRun(lista.revision), extra: 1 }, ctx)).status, 400);
+  assert.equal((await fetch(h.origin + '/api/rm/sentences/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+  assert.equal(h.rm.execucoes.length, 0);
+});
+
+test('executar em produção: a tela não executa e entrega o comando do terminal com os parâmetros entre aspas', async (t) => {
+  const h = await fixture(t);
+  const lista = await cadastrar(h, { prod: true });
+  const ctx = await h.contexto();
+  const r = await (await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'PAR_A', valor: "O'Brien" }] }), ctx)).json();
+  assert.equal(r.blocked, true);
+  assert.match(r.command, /^fluigctl sentence run '00\.00064\.STG' --rm 'cetenco-hml' --coligada 0 --application 'T' --param /);
+  assert.ok(r.command.includes(`'PAR_A=O'\\''Brien'`), r.command);
+  assert.equal(h.rm.chamadas.length, 0);
 });

@@ -195,6 +195,20 @@
               <div class="diff-toolbar"><strong id="rmf-diff-title">Diff · RM → Local</strong><span class="diff-legend">− RM / + Local · somente leitura</span><span id="rmf-diff-summary" role="status"></span></div>
               <div id="rmf-diff-lines" class="diff-lines" role="region" tabindex="0" aria-label="Código com diferenças e números de linha"></div>
             </section>
+            <section id="rmf-run" class="rmf-run" aria-labelledby="rmf-run-title" hidden>
+              <h3 id="rmf-run-title">Executar no RM</h3>
+              <p class="review-help">Executa a consulta que já está salva no RM e mostra as linhas. Só lê: a sentença precisa ser uma única consulta (SELECT ou WITH).</p>
+              <form id="rmf-run-form" autocomplete="off">
+                <div id="rmf-run-params" class="rmf-run-params"></div>
+                <button id="rmf-run-execute" type="submit" class="button-primary">Executar</button>
+              </form>
+              <pre id="rmf-run-command" tabindex="0" hidden></pre>
+              <p id="rmf-run-status" class="feedback" role="status" aria-live="polite" hidden></p>
+              <div id="rmf-run-result" hidden>
+                <div class="diff-toolbar"><strong>Resultado</strong><span id="rmf-run-summary" role="status"></span><span class="rmf-run-downloads"><button id="rmf-run-csv" type="button" class="button-small">Baixar CSV (Excel)</button><button id="rmf-run-json" type="button" class="button-small">Baixar JSON</button></span></div>
+                <div class="rmf-run-table" role="region" tabindex="0" aria-label="Linhas devolvidas pela consulta"><table id="rmf-run-table"></table></div>
+              </div>
+            </section>
             <div class="rmf-texts">
               <section><span class="eyebrow">RM · REMOTO</span><h3>No RM</h3><pre id="rmf-remote" tabindex="0" aria-label="Consulta no RM, somente leitura"></pre></section>
               <section><span class="eyebrow">WORKSPACE · SQL LOCAL</span><h3>No projeto</h3><pre id="rmf-local" tabindex="0" aria-label="Arquivo local SQL, somente leitura"></pre></section>

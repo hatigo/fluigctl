@@ -44,6 +44,7 @@ test('U4 workbench RM and connections: one central RM task, explicit return and 
       sentences: { backupDirectory: join(home, 'backups'), client: (rm: { url: string }) => ({
         listar: async () => { lists++; return [...stored.entries()].filter(([key]) => key.startsWith(rm.url + '|')).map(([, { sentenca: value }]) => ({ codigo: value.codigo, coligada: value.coligada, aplicacao: value.aplicacao, titulo: value.titulo })); },
         ler: async (_col: number, _app: string, code: string) => { reads++; return stored.get(rm.url + '|' + code); },
+        executar: async () => ({ colunas: [], linhas: [], tempoMs: 0 }),
         gravar: async (_col: number, _app: string, xml: string) => {
           writes++;
           const value = sentencasDoXml(xml)[0]!;
