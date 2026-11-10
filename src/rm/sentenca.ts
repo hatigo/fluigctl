@@ -118,9 +118,11 @@ export function validarSomenteConsulta(codigo: string, sql: string): void {
   if (/;\s*\S/.test(limpo)) {
     throw new ErroFluigctl(`${codigo}: o SQL tem mais de um comando; sentença é uma única consulta`, 2);
   }
-  const proibida = /\b(insert|update|delete|drop|alter|create|truncate|merge|exec|execute|grant|revoke)\b/i.exec(limpo);
+  // Além dos comandos de escrita: INTO (SELECT ... INTO cria tabela), FOR UPDATE e dicas de bloqueio, o consumo
+  // de sequência, e o que sai do banco ou dorme (WAITFOR, DBCC, OPENROWSET/OPENQUERY/OPENDATASOURCE, BULK).
+  const proibida = /\b(insert|update|delete|drop|alter|create|truncate|merge|exec|execute|grant|revoke|into|waitfor|dbcc|openrowset|openquery|opendatasource|bulk|backup|restore|shutdown|kill|xlock|updlock|holdlock|tablockx)\b|\b(for\s+update|next\s+value\s+for)\b/i.exec(limpo);
   if (proibida) {
-    throw new ErroFluigctl(`${codigo}: o SQL usa ${proibida[1]!.toUpperCase()}; sentença só consulta`, 2);
+    throw new ErroFluigctl(`${codigo}: o SQL usa ${(proibida[1] ?? proibida[2]!).replace(/\s+/g, ' ').toUpperCase()}; sentença só consulta`, 2);
   }
 }
 

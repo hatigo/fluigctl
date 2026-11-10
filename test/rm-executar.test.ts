@@ -45,8 +45,16 @@ test('casarParametros: nome sem diferenciar maiúsculas, na ordem declarada, e e
 
 test('só consulta: SELECT e WITH passam; escrita, vários comandos e vazio não, mas texto entre aspas não conta', () => {
   validarSomenteConsulta('X', 'SELECT 1');
+  validarSomenteConsulta('X', "SELECT 'into' AS a, 'for update' AS b, 'xlock' AS c FROM T -- into x");
   validarSomenteConsulta('X', "WITH a AS (SELECT 1 AS v) SELECT v FROM a WHERE 'delete' = 'x' -- update");
-  for (const sql of ['DELETE FROM T', 'SELECT 1; DROP TABLE T', 'EXEC sp_x', '', 'UPDATE T SET A = 1']) {
+  const escritas = [
+    'SELECT * INTO NOVA FROM FLAN', 'select a\ninto #tmp from t', 'WITH c AS (SELECT 1 AS v) SELECT v INTO X FROM c',
+    'SELECT * FROM T FOR UPDATE', 'SELECT * FROM T WITH (UPDLOCK)', 'SELECT * FROM T WITH (XLOCK, HOLDLOCK)',
+    'SELECT NEXT VALUE FOR SEQ1', 'SELECT 1 WAITFOR DELAY 0', 'SELECT * FROM OPENROWSET(\'x\',\'y\',\'z\')',
+    "SELECT * FROM OPENQUERY(SRV, 'select 1')", 'SELECT * FROM OPENDATASOURCE(\'a\',\'b\').c.d.e', 'SELECT 1 /* x */ DBCC CHECKDB',
+    'EXECUTE sp_x', 'WITH c AS (SELECT 1 AS v) DELETE FROM T',
+  ];
+  for (const sql of ['DELETE FROM T', 'SELECT 1; DROP TABLE T', 'EXEC sp_x', '', 'UPDATE T SET A = 1', ...escritas]) {
     assert.throws(() => validarSomenteConsulta('X', sql), (e) => e instanceof ErroFluigctl && e.codigo === 2, sql);
   }
 });
