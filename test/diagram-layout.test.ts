@@ -183,3 +183,35 @@ test('toda ligação sai pela direita e entra pela esquerda, ou por cima no reto
   }
   assert.deepEqual(fora, []);
 });
+
+test('anotação ligada a um nó acompanha o nó no Organizar, na mesma distância em que estava', () => {
+  const xml = fixture('processoFase1.process');
+  const antes = lerDiagrama(xml);
+  const depois = lerDiagrama(organizarNoXml(xml).xml);
+  const ca = antes.caixas.get('annotationtask16')!, ct = antes.caixas.get('task8')!;
+  const da = depois.caixas.get('annotationtask16')!, dt = depois.caixas.get('task8')!;
+  assert.notDeepEqual([dt.absX, dt.absY], [ct.absX, ct.absY], 'o teste só vale se o nó mudou de lugar');
+  assert.deepEqual([da.absX - dt.absX, da.absY - dt.absY], [ca.absX - ct.absX, ca.absY - ct.absY]);
+});
+
+test('o desvio de uma ligação não fica preso à pool quando as pontas estão fora dela (gateway que pula a tarefa)', async () => {
+  const { refinarRotas } = await import('../src/diagram/rotas.js');
+  const { cruzaCards, rotaOrtogonal } = await import('../src/diagram/route.js');
+  const caixa = (absX: number, absY: number, largura: number, altura: number) => ({ x: absX, y: absY, absX, absY, largura, altura });
+  const objetos = [
+    { tipo: 'BpmnPool', attrs: { id: 'pool' } },
+    { tipo: 'BpmnGateway', attrs: { id: 'g1', type: '120' } },
+    { tipo: 'BpmnTask', attrs: { id: 't', type: '82' } },
+    { tipo: 'BpmnGateway', attrs: { id: 'g2', type: '120' } },
+    { tipo: 'SequenceFlow', attrs: { id: 'sim', sourceRef: 'g1', targetRef: 't' } },
+    { tipo: 'SequenceFlow', attrs: { id: 'depois', sourceRef: 't', targetRef: 'g2' } },
+    { tipo: 'SequenceFlow', attrs: { id: 'nao', sourceRef: 'g1', targetRef: 'g2' } },
+  ];
+  // Como no pagamento-pix do sebraern: a pool num canto e os nós soltos fora dela, a tarefa entre os dois gateways.
+  const caixas = new Map([['pool', caixa(1130, 48, 754, 2670)], ['g1', caixa(370, 484, 60, 99)], ['t', caixa(547, 481, 106, 67)], ['g2', caixa(770, 484, 60, 99)]]);
+  const d = { objetos, caixas, dobras: new Map(objetos.filter((o) => o.tipo === 'SequenceFlow').map((o) => [o.attrs.id!, []])), icones: new Map() };
+  const rotas = new Map(['sim', 'depois', 'nao'].map((id) => [id, rotaOrtogonal(d, id)]));
+  refinarRotas(d, rotas);
+  assert.equal(cruzaCards(d, 'nao', rotas.get('nao')!), false, JSON.stringify(rotas.get('nao')));
+  assert.ok(rotas.get('nao')![0]!.x > 430, 'sai pela direita do gateway, não por cima');
+});

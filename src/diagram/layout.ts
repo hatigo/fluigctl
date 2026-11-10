@@ -21,7 +21,8 @@ import { refinarRotas } from './rotas.js';
  * 5. todas as ligações traçadas pela rota da receita (com desvio de cards).
  *
  * Mexe só em geometria: x/y das formas soltas, tamanho da pool e das raias e as
- * dobras. Anotações e outros artefatos ficam onde estão.
+ * dobras. Uma anotação ligada a uma forma acompanha a forma, na mesma distância
+ * em que estava; as soltas e os outros artefatos ficam onde estão.
  */
 
 const NOS = new Set(['BpmnTask', 'BpmnGateway', 'BpmnStartEvent', 'BpmnEndEvent', 'BpmnIntermediateEvent', 'BpmnSubProcess']);
@@ -272,6 +273,22 @@ function organizarCom(xml: string, ordemDasSaidas: OrdemDasSaidas, refinar: bool
         posicoes.set(n.par.tratamento, { x: Math.round(fx + n.f.largura / 2 - t.largura / 2), y: fy + n.f.altura + GAP_PAR });
       }
     }
+  }
+
+  // Anotação ligada a um nó acompanha o nó, com o deslocamento que o autor deixou.
+  // Parada no lugar antigo, a ligação dela atravessava o diagrama reorganizado
+  // (12 diagramas do sebraern no acervo, 15 das ligações por cima de forma).
+  for (const a of d.objetos.filter((o) => o.tipo === 'BpmnAnnotation')) {
+    const id = a.attrs['id'];
+    if (!id || posicoes.has(id)) continue;
+    const ligada = fluxos.find((f) => f.attrs['sourceRef'] === id && posicoes.has(f.attrs['targetRef'] ?? ''))
+      ?? fluxos.find((f) => f.attrs['targetRef'] === id && posicoes.has(f.attrs['sourceRef'] ?? ''));
+    if (!ligada) continue;
+    const alvo = ligada.attrs['sourceRef'] === id ? ligada.attrs['targetRef']! : ligada.attrs['sourceRef']!;
+    const ca = d.caixas.get(id), ct = d.caixas.get(alvo), nova = posicoes.get(alvo)!;
+    if (!ca || !ct) continue;
+    // Não sai para coordenada negativa no próprio contêiner (o Studio só aceita x/y não negativos).
+    posicoes.set(id, { x: Math.max(ca.absX - ca.x, nova.x + ca.absX - ct.absX), y: Math.max(ca.absY - ca.y, nova.y + ca.absY - ct.absY) });
   }
 
   // Texto: formas soltas, raias e pool.

@@ -128,6 +128,10 @@ export function refinarRotas(d: Diagrama, dobrasPorFluxo: Map<string, Ponto[]>, 
   const cp = pool ? d.caixas.get(pool.attrs['id']!)! : undefined;
   const naPool = (y: number) => !cp || (y > cp.absY + 10 && y < cp.absY + cp.altura - 10);
   const naPoolX = (x: number) => !cp || (x > cp.absX + 10 && x < cp.absX + cp.largura - 10);
+  // Só prende à pool quem está dentro dela: em diagrama com a pool num canto e os
+  // nós soltos fora (pagamento-pix do sebraern), a regra descartava todo desvio.
+  const dentroDaPool = (c: { absX: number; absY: number; largura: number; altura: number }) =>
+    !!cp && c.absX >= cp.absX && c.absX + c.largura <= cp.absX + cp.largura && c.absY >= cp.absY && c.absY + c.altura <= cp.absY + cp.altura;
   const comprimento = (r: Rota, dobras: Ponto[]) => segmentos(r, dobras).reduce((t, [p, q]) => t + Math.abs(q.x - p.x) + Math.abs(q.y - p.y), 0);
   // A volta do tratamento para a service task logo acima é a vertical do padrão
   // de recuperação (fluig-patterns), como a diagonal curta do evento de erro:
@@ -156,7 +160,8 @@ export function refinarRotas(d: Diagrama, dobrasPorFluxo: Map<string, Ponto[]>, 
         continue;
       }
       const foraEmX = (x: number) => [fa, fb].every((c) => x < c.absX - 5 || x > c.absX + c.largura + 5);
-      const foraEmY = (y: number) => y >= 0 && naPool(y) && [fa, fb].every((c) => y < c.absY - 5 || y > c.absY + c.altura + 5);
+      const presa = !cp || (dentroDaPool(fa) && dentroDaPool(fb));
+      const foraEmY = (y: number) => y >= 0 && (!presa || naPool(y)) && [fa, fb].every((c) => y < c.absY - 5 || y > c.absY + c.altura + 5);
       const candidatas: Ponto[][] = [];
       const [x0, x1] = [Math.min(r.a.x, r.b.x), Math.max(r.a.x, r.b.x)];
       // O degrau só tem sentido com desnível; alinhadas, a reta já é a rota.
@@ -176,7 +181,7 @@ export function refinarRotas(d: Diagrama, dobrasPorFluxo: Map<string, Ponto[]>, 
       // desce/sobe pela direita e entra no destino pela lateral direita.
       const direita = fa.absX + fa.largura;
       for (const xr of [20, 30, 40, 50, 60, 80, 100, 120].map((m) => Math.round((direita + m) / 10) * 10)) {
-        if (!foraEmX(xr) || !naPoolX(xr)) continue;
+        if (!foraEmX(xr) || (presa && !naPoolX(xr))) continue;
         for (let y = Math.floor((topo - 120) / 10) * 10; y <= fundo + 120; y += 10) {
           if (foraEmY(y)) candidatas.push([{ x: xr, y: Math.round(r.a.y) }, { x: xr, y }, { x: Math.round(r.b.x), y }]);
         }
@@ -187,9 +192,9 @@ export function refinarRotas(d: Diagrama, dobrasPorFluxo: Map<string, Ponto[]>, 
       // altura dele e entra pela esquerda (quatro dobras).
       const esquerdaDoDestino = fb.absX;
       for (const xr of [20, 40, 60, 100].map((m) => Math.round((direita + m) / 10) * 10)) {
-        if (!foraEmX(xr) || !naPoolX(xr)) continue;
+        if (!foraEmX(xr) || (presa && !naPoolX(xr))) continue;
         for (const xl of [20, 40, 60].map((m) => Math.round((esquerdaDoDestino - m) / 10) * 10)) {
-          if (xl < 0 || !naPoolX(xl) || !foraEmX(xl) || xl >= xr) continue;
+          if (xl < 0 || (presa && !naPoolX(xl)) || !foraEmX(xl) || xl >= xr) continue;
           for (let y = Math.floor((topo - 120) / 20) * 20; y <= fundo + 120; y += 20) {
             if (foraEmY(y)) candidatas.push([{ x: xr, y: Math.round(r.a.y) }, { x: xr, y }, { x: xl, y }, { x: xl, y: Math.round(r.b.y) }]);
           }

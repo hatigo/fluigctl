@@ -146,6 +146,18 @@ function desviar(diagrama: Diagrama, fluxoId: string, pontos: Ponto[]): Ponto[] 
     ...[...xs].map((x) => [{ x, y: a.y }, { x, y: b.y }]),
     ...[...ys].filter((y) => y >= 0).map((y) => [{ x: a.x, y }, { x: b.x, y }]),
   ];
+  // Alvo à direita com nó no caminho (um gateway que pula a tarefa do "sim" até o
+  // próximo gateway): contorna só o que está no trecho. Sai pela direita, sobe ou
+  // desce logo depois da origem, passa por cima ou por baixo e volta logo antes do
+  // destino. Os corredores de cima e de baixo da receita olham a coluna inteira e,
+  // com outras linhas empilhadas, ficam sem saída livre.
+  if (fb.absX > fa.absX + fa.largura + 2 * CORREDOR) {
+    const x1 = encaixar(fa.absX + fa.largura + CORREDOR), x2 = encaixar(fb.absX - CORREDOR);
+    const noCaminho = obs.filter((c) => c.absX < x2 && c.absX + c.largura > x1);
+    const yContorno = new Set<number>();
+    for (const c of noCaminho) for (const y of [c.absY - CORREDOR, c.absY + c.altura + CORREDOR]) yContorno.add(Math.round(y));
+    for (const y of [...yContorno].filter((y) => y >= 0)) candidatas.push([{ x: x1, y: a.y }, { x: x1, y }, { x: x2, y }, { x: x2, y: b.y }]);
+  }
   const comprimento = (pts: Ponto[]) => {
     const linha = [a, ...pts, b];
     let total = 0;
