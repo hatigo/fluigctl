@@ -152,13 +152,14 @@ test('o Organizar no acervo: quase nenhuma ligação por cima de forma, poucas s
     total.cruzamentos += m.cruzamentos;
   }
   assert.ok(total.diagramas > 50);
-  // 2026-11-05, acervo desta máquina com 197 diagramas organizáveis: 4, 22 e
-  // 1.096. Os limites acompanham essa medição com margem pequena; o acervo
-  // cresceu em relação aos 94 diagramas usados na calibragem original.
+  // 2026-11-10, acervo desta máquina com 253 diagramas organizáveis (o sebraern
+  // clonado de novo trouxe ~58): 2, 10 e 1.559. Os limites acompanham essa
+  // medição com margem pequena, como nas calibragens anteriores (94 e depois 197
+  // diagramas; em 05/11 eram 4, 22 e 1.096). "Por cima de forma" segue apertado.
   assert.ok(total.cards <= 5, `por cima de forma: ${total.cards}`);
-  assert.ok(total.sobrepostas <= 25, `sobrepostas: ${total.sobrepostas}`);
-  // Retornos agora entram por cima, mesmo quando a entrada pela esquerda teria menos cruzamentos.
-  assert.ok(total.cruzamentos <= 1200, `cruzamentos: ${total.cruzamentos}`);
+  assert.ok(total.sobrepostas <= 15, `sobrepostas: ${total.sobrepostas}`);
+  // Retornos entram por cima e desvios contornam formas, mesmo quando cruzar outra ligação seria mais curto.
+  assert.ok(total.cruzamentos <= 1600, `cruzamentos: ${total.cruzamentos}`);
 });
 
 test('toda ligação sai pela direita e entra pela esquerda, ou por cima no retorno, fora o padrão de recuperação', async () => {
