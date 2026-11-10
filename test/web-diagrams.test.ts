@@ -6,7 +6,7 @@ import test from 'node:test';
 import { startWebApp } from '../src/web/server.js';
 import type { ResultadoPushDiagram } from '../src/commands/push-diagram.js';
 
-async function fixture(t: test.TestContext, prod = false, existing = true) {
+async function fixture(t: test.TestContext, prod = false, existing = true, exported?: () => Promise<Buffer>, generatedXml = '') {
   const home = mkdtempSync(join(tmpdir(), 'web-diagrams-'));
   const root = join(home, 'project');
   mkdirSync(join(root, 'workflow/diagrams'), { recursive: true });
@@ -17,10 +17,10 @@ async function fixture(t: test.TestContext, prod = false, existing = true) {
   const calls: { dryRun?: boolean; criar?: boolean; liberar?: boolean }[] = [];
   const publish = async (options: { dryRun?: boolean; criar?: boolean; liberar?: boolean }) => {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.criar === undefined ? {} : { criar: options.criar }), ...(options.liberar === undefined ? {} : { liberar: options.liberar }) });
-    const base = { xml: '', cardIndex: '1', subprocessos: [], avisos: ['synthetic warning'], imagem: { origem: 'gerada', nome: 'flow.processimage.svg', bytes: 1 }, publicado: false, criado: false, liberado: null } as unknown as ResultadoPushDiagram;
+    const base = { xml: generatedXml, cardIndex: '1', subprocessos: [], avisos: ['synthetic warning'], imagem: { origem: 'gerada', nome: 'flow.processimage.svg', bytes: 1 }, publicado: false, criado: false, liberado: null } as unknown as ResultadoPushDiagram;
     return options.dryRun ? base : { ...base, publicado: true, criado: !!options.criar, liberado: options.liberar === false ? null : true };
   };
-  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, diagrams: { publish, processIds: async () => existing ? ['processoTeste'] : [] } });
+  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, diagrams: { publish, processIds: async () => existing ? ['processoTeste'] : [], exportProcess: exported ?? (async () => { throw new Error('sem exportação no teste'); }) } });
   const url = new URL(app.url);
   const headers: Record<string, string> = { authorization: `Bearer ${url.hash.slice(1)}`, origin: url.origin, 'content-type': 'application/json' };
   let context = await (await fetch(url.origin + '/api/context', { headers })).json() as { revision: string; serversRevision: string };
@@ -84,4 +84,23 @@ test('diagram publication blocks production and changed local files', async (t) 
   assert.equal(changed.status, 200);
   assert.equal((await changed.json() as { state: string }).state, 'failed');
   assert.equal(h.calls.length, 1);
+});
+
+test('diagram update returns a review against the version exported from the server', async (t) => {
+  const remote = '<?xml version="1.0" encoding="UTF-8"?><list><ProcessState><processStatePK><sequence>1</sequence></processStatePK><stateName>Antes</stateName></ProcessState><WorkflowProcessEvent><workflowProcessEventPK><eventId>beforeTaskSave</eventId></workflowProcessEventPK><eventDescription>old</eventDescription></WorkflowProcessEvent></list>';
+  const local = '<list><ProcessState><processStatePK><sequence>1</sequence></processStatePK><stateName>Depois</stateName></ProcessState><WorkflowProcessEvent><workflowProcessEventPK><eventId>beforeTaskSave</eventId></workflowProcessEventPK><eventDescription>new</eventDescription></WorkflowProcessEvent></list>';
+  const h = await fixture(t, false, true, async () => Buffer.from(remote), local);
+  const plan = await (await h.post('/api/diagrams/prepare', { path: 'workflow/diagrams/flow.process' })).json() as { review: { states: { renamed: unknown[] }; scripts: { changed: { id: string }[] } } };
+  assert.deepEqual(plan.review.states.renamed, [{ from: 'Antes (#1)', to: 'Depois (#1)' }]);
+  assert.deepEqual(plan.review.scripts.changed.map((c) => c.id), ['beforeTaskSave']);
+});
+
+test('diagram review failure does not block the publication and explains why', async (t) => {
+  const h = await fixture(t);
+  const prepared = await h.post('/api/diagrams/prepare', { path: 'workflow/diagrams/flow.process' });
+  assert.equal(prepared.status, 200);
+  const plan = await prepared.json() as { review?: unknown; reviewError?: string; operation: string };
+  assert.equal(plan.review, undefined);
+  assert.match(plan.reviewError ?? '', /Não foi possível exportar/);
+  assert.equal((await h.post('/api/diagrams/execute', { operation: plan.operation })).status, 200);
 });

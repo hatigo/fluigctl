@@ -63,6 +63,8 @@ export interface ResultadoPushForm {
   criacao?: { pasta: number; dataset: string; persistencia: 'form' | 'list' };
   /** Num update: os campos do HTML local que o formulário publicado não tem. */
   camposNovos?: string[];
+  /** Num update: o arquivo principal como está publicado (bytes crus), para revisar a mudança. */
+  principalPublicado?: { nome: string; conteudo: Buffer };
 }
 
 /**
@@ -201,14 +203,19 @@ export async function pushForm(opcoes: OpcoesPushForm): Promise<ResultadoPushFor
   // versão alterada"). Compara com o publicado, não com o git: é o que o
   // servidor tem que decide. Sem campo novo, manter a versão é o normal.
   let camposNovos: string[] | undefined;
+  let principalPublicado: ResultadoPushForm['principalPublicado'];
   if (decisao.acao === 'update') {
     const principal = fonte.anexos.find((a) => a.principal);
+    const nomePublicado = noServidor?.arquivoPrincipal ?? principal?.fileName;
+    let bytesPublicados: Buffer | undefined;
     const publicado = await (opcoes.htmlPublicado ?? (async () => {
       const url = serverUrl(server);
       const versao = await versaoAtiva(url, await login(url, server.username, senha), decisao.documentId);
-      const nome = noServidor?.arquivoPrincipal ?? principal?.fileName;
-      return nome ? (await cliente.attachmentContent(decisao.documentId, versao, nome)).toString('latin1') : undefined;
+      if (!nomePublicado) return undefined;
+      bytesPublicados = await cliente.attachmentContent(decisao.documentId, versao, nomePublicado);
+      return bytesPublicados.toString('latin1');
     }))().catch(() => undefined);
+    if (publicado !== undefined && nomePublicado) principalPublicado = { nome: nomePublicado, conteudo: bytesPublicados ?? Buffer.from(publicado, 'latin1') };
     if (publicado === undefined || !principal) {
       base.avisos.push('não deu para ler o formulário publicado e comparar os campos: com campo novo, use --new-version');
     } else {
@@ -233,6 +240,7 @@ export async function pushForm(opcoes: OpcoesPushForm): Promise<ResultadoPushFor
           nomeEnviado: nomeEnviado!,
           descritorEnviado: descritorEnviado!,
           ...(camposNovos === undefined ? {} : { camposNovos }),
+          ...(principalPublicado === undefined ? {} : { principalPublicado }),
         }
       : { ...base, acao: 'create', criacao: criacao! };
   }

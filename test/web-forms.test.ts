@@ -14,7 +14,7 @@ async function fixture(t: test.TestContext, prod = false) {
   writeFileSync(join(home, 'config/servers.json'), JSON.stringify({ version: 1, servers: { fixture: { host: 'example.invalid', port: 443, ssl: true, username: 'synthetic', companyId: 1, userCode: 'fixture', passwordEnv: 'FIXTURE_PASSWORD', ...(prod ? { prod: true } : {}) } } }), { mode: 0o600 });
   writeFileSync(join(home, 'config/env'), "export FIXTURE_PASSWORD='synthetic-password'\n", { mode: 0o600 });
   const calls: { dryRun?: boolean; versionOption?: string; pasta: string }[] = [];
-  let camposNovos: string[] = [], missing = false, creates = 0;
+  let camposNovos: string[] = [], missing = false, creates = 0, published: Buffer | undefined;
   const publish = async (options: { dryRun?: boolean; create?: boolean; versionOption?: string; pasta: string; parentId?: number; datasetName?: string; persistenceType?: 'form' | 'list' }) => {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.versionOption === undefined ? {} : { versionOption: options.versionOption }), pasta: options.pasta });
     if (!options.create && missing) throw new Error('o formulário "formTeste" não existe neste servidor.');
@@ -24,7 +24,7 @@ async function fixture(t: test.TestContext, prod = false) {
       creates++;
       return { nome: 'formTeste', acao: 'create' as const, documentId: 99, anexos: 1, eventos: 0, avisos: [], criacao };
     }
-    return { nome: 'formTeste', acao: 'update' as const, documentId: 42, anexos: 1, eventos: 0, avisos: [], nomeEnviado: 'formTeste', descritorEnviado: '', camposNovos };
+    return { nome: 'formTeste', acao: 'update' as const, documentId: 42, anexos: 1, eventos: 0, avisos: [], nomeEnviado: 'formTeste', descritorEnviado: '', camposNovos, ...(published ? { principalPublicado: { nome: 'index.html', conteudo: published } } : {}) };
   };
   const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, forms: { publish } });
   const url = new URL(app.url);
@@ -33,7 +33,7 @@ async function fixture(t: test.TestContext, prod = false) {
   context = await (await fetch(url.origin + '/api/context', { method: 'POST', headers, body: JSON.stringify({ revision: context.revision, kind: 'server', value: 'fixture', serversRevision: context.serversRevision }) })).json() as typeof context;
   t.after(async () => { await app.close(); rmSync(home, { recursive: true, force: true }); });
   const post = (path: string, body: unknown) => fetch(url.origin + path, { method: 'POST', headers: { ...headers, 'x-fluigctl-context': context.revision }, body: JSON.stringify(body) });
-  return { root, calls, setCampos: (value: string[]) => { camposNovos = value; }, setMissing: (value: boolean) => { missing = value; }, creates: () => creates, post };
+  return { root, calls, setPublished: (value: Buffer | undefined) => { published = value; }, setCampos: (value: string[]) => { camposNovos = value; }, setMissing: (value: boolean) => { missing = value; }, creates: () => creates, post };
 }
 
 test('form update keeps the active version when there are no new fields', async (t) => {
@@ -96,4 +96,33 @@ test('form preparation blocks production, and rejects a changed folder', async (
   assert.equal(changed.status, 200);
   assert.equal((await changed.json() as { state: string }).state, 'failed');
   assert.equal(h.calls.length, 1);
+});
+
+test('form update returns a review of the main HTML against the published version', async (t) => {
+  const h = await fixture(t);
+  mkdirSync(join(h.root, 'forms/formTeste/events'));
+  writeFileSync(join(h.root, 'forms/formTeste/events/validateForm.js'), 'function validateForm(form) {}\n');
+  h.setPublished(Buffer.from('<form name="form"><input name="antigo"></form>\n', 'latin1'));
+  const plan = await (await h.post('/api/forms/prepare', { path: 'forms/formTeste' })).json() as { review: { file: string; equal: boolean; limited: boolean; local: string; remote: string; localEncoding: string; remoteEncoding: string; events: string[] } };
+  assert.equal(plan.review.file, 'index.html');
+  assert.equal(plan.review.limited, false);
+  assert.equal(plan.review.equal, false);
+  assert.equal(plan.review.local, '<form name="form"><input name="campo"></form>\n');
+  assert.equal(plan.review.remote, '<form name="form"><input name="antigo"></form>\n');
+  assert.deepEqual(plan.review.events, ['validateForm']);
+
+  h.setPublished(Buffer.from('<form name="form"><input name="campo"></form>\n'));
+  const same = await (await h.post('/api/forms/prepare', { path: 'forms/formTeste' })).json() as { review: { equal: boolean } };
+  assert.equal(same.review.equal, true);
+
+  h.setPublished(Buffer.from('<p>Descri\xe7\xe3o</p>', 'latin1'));
+  const latin = await (await h.post('/api/forms/prepare', { path: 'forms/formTeste' })).json() as { review: { remote: string; remoteEncoding: string } };
+  assert.equal(latin.review.remoteEncoding, 'Latin-1');
+  assert.equal(latin.review.remote, '<p>Descrição</p>');
+});
+
+test('form update without a readable published version has no review', async (t) => {
+  const h = await fixture(t);
+  const plan = await (await h.post('/api/forms/prepare', { path: 'forms/formTeste' })).json() as Record<string, unknown>;
+  assert.equal('review' in plan, false);
 });

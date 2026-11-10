@@ -38,6 +38,21 @@ function command(root: string, path: string, server: string): string {
   return `cd ${quote(root)} && fluigctl push form ${quote(path)} --server ${quote(server)} --keep-version`;
 }
 const clean = (root: string, error: unknown) => String(error instanceof Error ? error.message : error).replaceAll(root, '<projeto>');
+const REVIEW_LIMIT = 512 * 1024;
+/** Text for the review only: UTF-8 when valid, otherwise Latin-1, saying which one was used. */
+function decode(bytes: Buffer): { text: string; encoding: 'UTF-8' | 'Latin-1' } {
+  try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'UTF-8' }; }
+  catch { return { text: bytes.toString('latin1'), encoding: 'Latin-1' }; }
+}
+type Review = { file: string; events: string[]; limited: boolean; equal?: boolean; local?: string; remote?: string; localEncoding?: string; remoteEncoding?: string };
+/** What an update will change in the main HTML, compared with the published version. Events are listed, not compared. */
+function review(local: { main?: { name: string; bytes: Buffer }; events: string[] }, published: ResultadoPushForm['principalPublicado']): Review | undefined {
+  if (!local.main || !published) return undefined;
+  const base = { file: local.main.name, events: local.events };
+  if (local.main.bytes.length > REVIEW_LIMIT || published.conteudo.length > REVIEW_LIMIT) return { ...base, limited: true };
+  const a = decode(local.main.bytes), b = decode(published.conteudo);
+  return { ...base, limited: false, equal: local.main.bytes.equals(published.conteudo), local: a.text, remote: b.text, localEncoding: a.encoding, remoteEncoding: b.encoding };
+}
 
 /** Create/update publication for a form folder. Creation uses the same defaults as the CLI. */
 export function formExports(settings: ReturnType<typeof serverSettings>, options: FormOptions = {}) {
@@ -73,7 +88,8 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
   async function fingerprint(project: Project, folder: string) {
     try {
       const source = await readForm(folder);
-      return { hash: digest(JSON.stringify({ nome: source.nome, documentIdDaPasta: source.documentIdDaPasta, anexos: source.anexos, eventos: source.eventos })), attachments: source.anexos.length, events: source.eventos.length, name: source.nome };
+      const main = source.anexos.find((a) => a.principal);
+      return { hash: digest(JSON.stringify({ nome: source.nome, documentIdDaPasta: source.documentIdDaPasta, anexos: source.anexos, eventos: source.eventos })), attachments: source.anexos.length, events: source.eventos.length, name: source.nome, main: main ? { name: main.fileName, bytes: Buffer.from(main.filecontent, 'base64') } : undefined, eventNames: source.eventos.map((e) => e.eventId).sort() };
     } catch (error) {
       return fail(422, `Não foi possível ler a pasta do formulário: ${clean(project.root, error)}`);
     }
@@ -118,7 +134,8 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
         const version: '0' | '2' | undefined = action === 'update' ? (result.camposNovos!.length ? '2' : '0') : undefined;
         const operation = randomBytes(16).toString('hex'), expiresAt = now() + 5 * 60_000;
         plan = { operation, project, selection: { ...selection }, path, folder, id: local.name, fingerprint: local.hash, action, ...(result.documentId === undefined ? {} : { documentId: result.documentId }), ...(version === undefined ? {} : { version }), camposNovos: result.camposNovos ?? [], avisos: result.avisos, ...(result.criacao ? { criacao: result.criacao } : {}), target, expiresAt, attachments: local.attachments, events: local.events };
-        return { blocked: false as const, operation, type: 'form', id: local.name, path, project: project.root, server: target, action, ...(result.documentId === undefined ? {} : { documentId: result.documentId }), ...(version === undefined ? {} : { version }), camposNovos: result.camposNovos ?? [], avisos: result.avisos, ...(result.criacao ? { criacao: result.criacao } : {}), attachments: local.attachments, events: local.events, expiresAt };
+        const changes = action === 'update' ? review({ ...(local.main ? { main: local.main } : {}), events: local.eventNames }, result.principalPublicado) : undefined;
+        return { blocked: false as const, operation, type: 'form', id: local.name, path, project: project.root, server: target, action, ...(result.documentId === undefined ? {} : { documentId: result.documentId }), ...(version === undefined ? {} : { version }), camposNovos: result.camposNovos ?? [], avisos: result.avisos, ...(result.criacao ? { criacao: result.criacao } : {}), attachments: local.attachments, events: local.events, ...(changes ? { review: changes } : {}), expiresAt };
       });
     },
     execute(project: Project, selection: FormSelection, body: unknown) {

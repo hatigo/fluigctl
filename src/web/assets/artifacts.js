@@ -1,3 +1,5 @@
+import { lineDiff } from '/diff.js';
+
 /**
  * Publication review for file-based artifacts that already have a CLI service
  * (global events and attribution mechanisms). Preparation is read-only; the
@@ -131,6 +133,11 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
       show('O servidor já contém exatamente este código. Nada a publicar.', 'success');
       return;
     }
+    if ((plan.review || plan.reviewError) && !(await reviewChanges(plan))) {
+      await api(`${base}/discard`, { method: 'POST', body: { operation: plan.operation } }).catch(() => {});
+      if ($('artifact-status')?.hidden === false) show('Publicação cancelada. Nenhum envio foi realizado.', 'info');
+      return;
+    }
     const allow = await askConfirmation({
       title: plan.type === 'event' ? 'Publicar evento global?' : plan.type === 'mechanism' ? 'Publicar mecanismo?' : plan.type === 'diagram' ? (plan.action === 'create' ? 'Criar processo?' : 'Publicar processo?') : plan.type === 'widget' ? 'Publicar widget?' : plan.type === 'layout' ? 'Publicar layout?' : plan.action === 'create' ? 'Criar formulário?' : 'Publicar formulário?',
       message: plan.type === 'event'
@@ -180,6 +187,106 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
     if (operation) await recover(operation, endpoint);
   }
   $('artifact-publish')?.addEventListener('click', () => { const path = $('file-path')?.textContent || ''; if (path) void open(path); });
+  // Review step before the confirmation: what a form update changes in the main
+  // HTML, or a process update in activities, links and scripts. Server version
+  // (−) against local (+); nothing is sent until Publicar and the confirmation.
+  let pendingReview = null;
+  const CONTEXT = 3, MAX_ROWS = 800;
+  function renderReviewLines(remote, local, fragment = document.createDocumentFragment(), replace = true) {
+    const diff = lineDiff(remote, local), box = $('artifact-review-lines');
+    if (diff.limited) return { diff, rendered: false };
+    const changed = diff.rows.map((row) => row.kind !== 'equal');
+    const keep = diff.rows.map((_, i) => changed.slice(Math.max(0, i - CONTEXT), i + CONTEXT + 1).some(Boolean));
+    let rendered = 0, gap = false, truncated = false;
+    for (const [i, row] of diff.rows.entries()) {
+      if (!keep[i]) { gap = true; continue; }
+      if (rendered >= MAX_ROWS) { truncated = true; break; }
+      if (gap && rendered) { const g = document.createElement('div'); g.className = 'diff-gap'; g.textContent = '…'; fragment.appendChild(g); }
+      gap = false;
+      const line = document.createElement('div');
+      line.className = `diff-line diff-${row.kind}`;
+      for (const [className, text] of [['diff-number', row.oldLine ?? ''], ['diff-number', row.newLine ?? ''], ['diff-sign', { equal: ' ', delete: '−', insert: '+' }[row.kind]], ['diff-text', row.text]]) {
+        const part = document.createElement('span'); part.className = className; part.textContent = String(text); line.appendChild(part);
+      }
+      fragment.appendChild(line); rendered++;
+    }
+    if (replace) box.replaceChildren(fragment);
+    return { diff, rendered: true, truncated };
+  }
+  function heading(text) { const h = document.createElement('div'); h.className = 'diff-gap'; h.textContent = text; return h; }
+  /** Process: activity and link changes as a list, then one diff per changed script. */
+  function renderProcessReview(plan) {
+    const r = plan.review, fragment = document.createDocumentFragment(), parts = [], notes = [];
+    const s = r.states, sc = r.scripts;
+    if (s.added.length) parts.push(`${s.added.length} atividade(s) nova(s)`);
+    if (s.removed.length) parts.push(`${s.removed.length} removida(s)`);
+    if (s.renamed.length) parts.push(`${s.renamed.length} renomeada(s)`);
+    if (r.links.added || r.links.removed) parts.push(`ligações +${r.links.added} / −${r.links.removed}`);
+    if (sc.changed.length) parts.push(`${sc.changed.length} script(s) alterado(s)`);
+    if (sc.added.length) parts.push(`${sc.added.length} script(s) novo(s)`);
+    if (sc.removed.length) parts.push(`${sc.removed.length} script(s) removido(s)`);
+    for (const name of s.added) fragment.appendChild(heading(`+ atividade ${name}`));
+    for (const name of s.removed) fragment.appendChild(heading(`− atividade ${name}`));
+    for (const { from, to } of s.renamed) fragment.appendChild(heading(`atividade renomeada: ${from} → ${to}`));
+    for (const id of sc.added) fragment.appendChild(heading(`+ script ${id} (novo no servidor)`));
+    for (const id of sc.removed) fragment.appendChild(heading(`− script ${id} (sai do servidor)`));
+    for (const change of sc.changed) {
+      fragment.appendChild(heading(`script ${change.id}`));
+      // The server text is normalized without a final newline: add one to both so the last line is not a false change.
+      const shown = renderReviewLines(`${change.remote}\n`, `${change.local}\n`, fragment, false);
+      if (!shown.rendered) fragment.appendChild(heading('diff grande demais para mostrar; revise pelo terminal'));
+      if (shown.truncated) notes.push(`Script ${change.id}: mostrando as primeiras ${MAX_ROWS} linhas de mudanças.`);
+    }
+    $('artifact-review-lines').replaceChildren(fragment);
+    notes.push(`${sc.unchanged} script(s) sem mudança. Propriedades de atividades, prazos e atribuições não entram neste resumo.`);
+    return { summary: parts.length ? `Em relação à versão no servidor: ${parts.join(' · ')}.` : 'Atividades, ligações e scripts iguais aos da versão no servidor.', notes };
+  }
+  function reviewChanges(plan) {
+    const r = plan.review;
+    const notes = [];
+    let summary;
+    if (plan.type === 'diagram') {
+      $('artifact-review-target').textContent = `${plan.project} / ${plan.path} → ${plan.server.name} · ${plan.server.url}`;
+      if (r) { const out = renderProcessReview(plan); summary = out.summary; notes.push(...out.notes); }
+      else { $('artifact-review-lines').replaceChildren(); summary = plan.reviewError; }
+      return presentReview(summary, notes);
+    }
+    $('artifact-review-target').textContent = `${plan.project} / ${plan.path}/${r.file} → ${plan.server.name} · ${plan.server.url}`;
+    if (r.limited) {
+      $('artifact-review-lines').replaceChildren();
+      summary = 'Arquivo grande demais para o diff (limite de 512 KB). Revise pelo terminal antes de publicar.';
+    } else if (r.equal) {
+      $('artifact-review-lines').replaceChildren();
+      summary = `${r.file} é idêntico ao publicado, byte a byte.`;
+    } else {
+      const shown = renderReviewLines(r.remote, r.local);
+      summary = shown.rendered ? `${r.file}: −${shown.diff.removed} / +${shown.diff.added} linhas em relação ao publicado.` : 'Diff detalhada indisponível para este tamanho; revise pelo terminal antes de publicar.';
+      if (shown.truncated) notes.push(`Mostrando as primeiras ${MAX_ROWS} linhas de mudanças.`);
+    }
+    if (r.localEncoding && r.remoteEncoding && r.localEncoding !== r.remoteEncoding) notes.push(`Codificações diferentes: publicado em ${r.remoteEncoding}, local em ${r.localEncoding}.`);
+    notes.push(r.events.length ? `Eventos enviados junto, sem comparação: ${r.events.join(', ')}.` : 'Nenhum evento de formulário na pasta.');
+    if (plan.attachments > 1) notes.push(`Outros ${plan.attachments - 1} anexo(s) também são enviados e não aparecem neste diff.`);
+    return presentReview(summary, notes);
+  }
+  function presentReview(summary, notes) {
+    $('artifact-review-summary').textContent = summary;
+    $('artifact-review-note').textContent = notes.join(' ');
+    $('artifact-review-note').hidden = false;
+    $('artifact-review').hidden = false;
+    $('artifact-review-title').focus({ preventScroll: false });
+    show('Revise o que muda no servidor antes de publicar.', 'info');
+    return new Promise((resolve) => { pendingReview = resolve; });
+  }
+  function finishReview(decision) {
+    const resolve = pendingReview;
+    pendingReview = null;
+    $('artifact-review').hidden = true;
+    $('artifact-review-lines').replaceChildren();
+    resolve?.(decision);
+  }
+  $('artifact-review-publish')?.addEventListener('click', () => finishReview(true));
+  $('artifact-review-cancel')?.addEventListener('click', () => finishReview(false));
+
   function operationsSnapshot() {
     if (!retained) return null;
     const r = retained.result;
@@ -198,5 +305,5 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
     show(retained.message || message(retained.result), retained.state === 'verified' ? 'success' : ['uncertain', 'failed', 'unknown'].includes(retained.state) ? 'error' : 'busy');
     return true;
   }
-  return { open, restore, hasPending: () => !!operation, operationsSnapshot, revealReceipt, hasReceipt: () => !!retained };
+  return { open, restore, hasPending: () => !!operation, operationsSnapshot, revealReceipt, hasReceipt: () => !!retained, dismissReview: () => { if (pendingReview) finishReview(false); } };
 }

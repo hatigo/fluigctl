@@ -5,6 +5,7 @@ import { serverUrl, type Server } from '../config.js';
 import { pushDiagram, textoAscii, type OpcoesPushDiagram, type ResultadoPushDiagram } from '../commands/push-diagram.js';
 import { workflowEngineClient } from '../fluig/workflow-service.js';
 import { lerDiagrama } from '../push/diagram/modelo.js';
+import { decodeExport, reviewProcess, type ProcessReview } from './process-review.js';
 import { ProjectError, type openProject } from './project.js';
 import type { serverSettings } from './servers.js';
 
@@ -12,6 +13,8 @@ export interface DiagramSelection { context: string; server: string; revision: s
 export interface DiagramOptions {
   publish?: (options: OpcoesPushDiagram) => Promise<ResultadoPushDiagram>;
   processIds?: (server: Server, password: string) => Promise<string[]>;
+  /** Versão atual do processo no destino, para a revisão (padrão: exportProcess do Fluig). */
+  exportProcess?: (server: Server, password: string, processId: string) => Promise<Buffer>;
   timeoutMs?: number;
   now?: () => number;
 }
@@ -88,6 +91,19 @@ export function diagramExports(settings: ReturnType<typeof serverSettings>, opti
     const client = await workflowEngineClient(serverUrl(server), server.companyId, server.username, password, server.userCode);
     return (await client.listProcessIds()).includes(processId);
   }
+  /** A revisão é informativa: se a exportação falhar, a publicação segue sem ela e a tela diz por quê. */
+  async function review(server: Server, password: string, processId: string, xml: string, signal: AbortSignal): Promise<{ review?: ProcessReview; reviewError?: string }> {
+    try {
+      const bytes = await request(async () => {
+        if (options.exportProcess) return options.exportProcess(server, password, processId);
+        const client = await workflowEngineClient(serverUrl(server), server.companyId, server.username, password, server.userCode);
+        return client.exportProcess(processId);
+      }, signal);
+      return { review: reviewProcess(xml, decodeExport(bytes)) };
+    } catch {
+      return { reviewError: 'Não foi possível exportar a versão atual do processo para comparar. A publicação ainda pode ser feita; revise pelo Studio se precisar.' };
+    }
+  }
   return {
     prepare(project: Project, selection: DiagramSelection, body: unknown) {
       return run(async (signal) => {
@@ -107,12 +123,13 @@ export function diagramExports(settings: ReturnType<typeof serverSettings>, opti
           if (error instanceof ProjectError) throw error;
           return fail(422, `A preparação do diagrama foi recusada: ${clean(project.root, error)}`);
         }
+        const changes = action === 'update' ? await review(access.server, access.password, local.processId, preview.xml, signal) : {};
         access.validate();
         const after = fingerprint(project, path);
         if (after.hash !== local.hash) return fail(409, 'O diagrama ou seus scripts mudaram durante a preparação. Prepare novamente.');
         const operation = randomBytes(16).toString('hex'), expiresAt = now() + 5 * 60_000;
         plan = { operation, project, selection: { ...selection }, path, processId: local.processId, fingerprint: local.hash, action, liberar: input.liberar ?? true, target, expiresAt, avisos: preview.avisos, ...(preview.imagem ? { imagem: preview.imagem } : {}) };
-        return { blocked: false as const, operation, type: 'diagram', id: local.processId, path, project: project.root, server: target, action, liberar: input.liberar ?? true, processId: local.processId, avisos: preview.avisos, imagem: preview.imagem, expiresAt };
+        return { blocked: false as const, operation, type: 'diagram', id: local.processId, path, project: project.root, server: target, action, liberar: input.liberar ?? true, processId: local.processId, avisos: preview.avisos, imagem: preview.imagem, ...changes, expiresAt };
       });
     },
     execute(project: Project, selection: DiagramSelection, body: unknown) {

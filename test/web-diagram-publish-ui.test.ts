@@ -17,12 +17,15 @@ test('diagram publication from the file view uses explicit review and release', 
   writeFileSync(join(home, 'config/servers.json'), JSON.stringify({ version: 1, servers: { fixture: { host: 'example.invalid', port: 443, ssl: true, username: 'synthetic', companyId: 1, userCode: 'fixture', passwordEnv: 'FIXTURE_PASSWORD' } } }), { mode: 0o600 });
   writeFileSync(join(home, 'config/env'), "export FIXTURE_PASSWORD='synthetic-password'\n", { mode: 0o600 });
   const calls: { dryRun?: boolean; liberar?: boolean }[] = [];
+  const event = (code: string) => `<WorkflowProcessEvent><workflowProcessEventPK><eventId>beforeTaskSave</eventId></workflowProcessEventPK><eventDescription>${code}</eventDescription></WorkflowProcessEvent>`;
+  const generated = `<list><ProcessState><processStatePK><sequence>2</sequence></processStatePK><stateName>Aprovar pedido</stateName></ProcessState>${event('return true;')}</list>`;
+  const exported = `<list><ProcessState><processStatePK><sequence>2</sequence></processStatePK><stateName>Aprovar</stateName></ProcessState>${event('return false;')}</list>`;
   const publish = async (options: { dryRun?: boolean; liberar?: boolean }) => {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.liberar === undefined ? {} : { liberar: options.liberar }) });
-    const base = { xml: '', cardIndex: '1', subprocessos: [], avisos: ['aviso sintético'], imagem: { origem: 'gerada', nome: 'flow.processimage.svg', bytes: 1 }, publicado: false, criado: false, liberado: null } as unknown as ResultadoPushDiagram;
+    const base = { xml: generated, cardIndex: '1', subprocessos: [], avisos: ['aviso sintético'], imagem: { origem: 'gerada', nome: 'flow.processimage.svg', bytes: 1 }, publicado: false, criado: false, liberado: null } as unknown as ResultadoPushDiagram;
     return options.dryRun ? base : { ...base, publicado: true, liberado: true };
   };
-  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, diagrams: { publish, processIds: async () => ['processoTeste'] } });
+  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, diagrams: { publish, processIds: async () => ['processoTeste'], exportProcess: async () => Buffer.from(exported) } });
   let browser: Awaited<ReturnType<typeof webBrowser>> | Awaited<ReturnType<typeof braveBrowser>> | undefined;
   t.after(async () => { await browser?.close(); await app.close(); rmSync(home, { recursive: true, force: true }); });
   browser = await (process.env['FLUIGCTL_WEB_DIAGRAM_BRAVE'] === '1' ? braveBrowser : webBrowser)(t, home, app.url);
@@ -37,7 +40,14 @@ test('diagram publication from the file view uses explicit review and release', 
   await b.waitFor('document.querySelector(\'[data-file="workflow/diagrams/flow.process"]\')');
   await b.click('[data-file="workflow/diagrams/flow.process"]');
   await b.waitFor('!document.querySelector("#diagram-viewer").hidden && !document.querySelector("#artifact-publish").hidden');
-  const prompt = await b.confirmAction(() => b.click('#artifact-publish'));
+  // Review first: what this version changes against the one on the server.
+  await b.click('#artifact-publish');
+  await b.waitFor('!document.querySelector("#artifact-review").hidden');
+  assert.match(await b.evaluate<string>('document.querySelector("#artifact-review-summary").textContent'), /1 renomeada\(s\).*1 script\(s\) alterado\(s\)/);
+  const lines = await b.evaluate<string>('document.querySelector("#artifact-review-lines").textContent');
+  assert.match(lines, /Aprovar \(#2\) → Aprovar pedido \(#2\)/); assert.match(lines, /script beforeTaskSave/); assert.match(lines, /return false;/); assert.match(lines, /return true;/);
+  assert.deepEqual(calls, [{ dryRun: true, liberar: true }], 'nada enviado durante a revisão');
+  const prompt = await b.confirmAction(() => b.click('#artifact-review-publish'));
   assert.match(prompt.message, /nova versão/);
   await b.waitFor('document.querySelector("#artifact-status").textContent.includes("Processo importado e liberado")');
   assert.deepEqual(calls, [{ dryRun: true, liberar: true }, { dryRun: false, liberar: true }]);

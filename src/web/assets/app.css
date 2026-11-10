@@ -378,6 +378,13 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diff-toolbar button { scroll-margin-block: 10px; }
 .diff-legend { color: var(--warn); }
 .diff-lines { min-height: 220px; max-height: min(34vh, 260px); overflow: auto; border: 1px solid var(--line); border-radius: 7px; font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 2; background: var(--code-bg); }
+.artifact-review { display: grid; gap: 8px; margin: 8px 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.artifact-review[hidden] { display: none; }
+.artifact-review h3 { margin: 0; }
+.artifact-review .diff-lines { max-height: min(50vh, 420px); }
+.artifact-review .diff-lines:empty { display: none; }
+.artifact-review-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.diff-gap { padding: 2px 12px; color: var(--muted); background: var(--surface-2); font: 12px/1.6 system-ui, sans-serif; }
 .diff-line { display: grid; grid-template-columns: 5ch 5ch 2ch max-content max-content; width: max-content; min-width: 100%; border-left: 3px solid transparent; }
 .diff-delete { background: var(--danger-bg); border-left-color: var(--danger); }
 .diff-insert { background: var(--good-bg); border-left-color: var(--good); }

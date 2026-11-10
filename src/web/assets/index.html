@@ -70,6 +70,14 @@
               </div>
               <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
               <p id="artifact-status" class="feedback" role="status" aria-live="polite" tabindex="-1" hidden></p>
+              <section id="artifact-review" class="artifact-review" aria-labelledby="artifact-review-title" hidden>
+                <h3 id="artifact-review-title" tabindex="-1">Revisar publicação</h3>
+                <p id="artifact-review-target" class="file-path"></p>
+                <p id="artifact-review-summary" role="status"></p>
+                <div id="artifact-review-lines" class="diff-lines" tabindex="0" role="region" aria-label="O que muda no servidor"></div>
+                <p id="artifact-review-note" class="info-note" hidden></p>
+                <div class="artifact-review-actions"><button id="artifact-review-cancel" type="button">Cancelar</button><button id="artifact-review-publish" class="button-primary" type="button">Publicar…</button></div>
+              </section>
               <p id="publish-hint" class="file-meta" hidden>Publicação web disponível para datasets, eventos, mecanismos, formulários, processos, widgets e layouts.</p>
               <div id="file-state" class="empty-state">
                 <span id="file-state-icon" class="empty-icon" aria-hidden="true">◇</span>
