@@ -28,7 +28,8 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
       ...(result.type === 'diagram' ? [['Efeito', 'Importar e liberar a versão no destino']] : []),
       ...(result.type === 'widget' || result.type === 'layout' ? [['Efeito', 'Enviar WAR; instalação assíncrona no servidor']] : []),
       ...(result.aviso ? [['Aviso', result.aviso]] : []),
-      ...(result.type === 'form' ? [['Versão', result.version === '2' ? 'Nova versão' : 'Manter versão'], ['Campos novos', (result.camposNovos ?? []).join(', ') || 'nenhum']] : []),
+      ...(result.type === 'form' && result.action === 'update' ? [['Versão', result.version === '2' ? 'Nova versão' : 'Manter versão'], ['Campos novos', (result.camposNovos ?? []).join(', ') || 'nenhum']] : []),
+      ...(result.type === 'form' && result.action === 'create' && result.criacao ? [['Pasta', String(result.criacao.pasta)], ['Dataset', result.criacao.dataset], ['Persistência', result.criacao.persistencia]] : []),
       ...(result.avisos?.length ? [['Avisos', result.avisos.join(' ')] ] : []),
     ];
   }
@@ -78,7 +79,7 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
       return;
     }
     const allow = await askConfirmation({
-      title: plan.type === 'event' ? 'Publicar evento global?' : plan.type === 'mechanism' ? 'Publicar mecanismo?' : plan.type === 'diagram' ? 'Publicar processo?' : plan.type === 'widget' ? 'Publicar widget?' : plan.type === 'layout' ? 'Publicar layout?' : 'Publicar formulário?',
+      title: plan.type === 'event' ? 'Publicar evento global?' : plan.type === 'mechanism' ? 'Publicar mecanismo?' : plan.type === 'diagram' ? 'Publicar processo?' : plan.type === 'widget' ? 'Publicar widget?' : plan.type === 'layout' ? 'Publicar layout?' : plan.action === 'create' ? 'Criar formulário?' : 'Publicar formulário?',
       message: plan.type === 'event'
         ? 'A lista de eventos do servidor será regravada com este evento; os demais eventos serão preservados. Nenhum código será executado.'
         : plan.type === 'mechanism'
@@ -87,9 +88,11 @@ export function initArtifactPublisher({ api, askConfirmation, notice, session, s
             ? 'O processo existente receberá uma nova versão importada e liberada. A versão anterior permanece no histórico do Fluig; nenhum código será executado pela UI.'
             : plan.type === 'widget' || plan.type === 'layout'
               ? 'O WAR será enviado e o servidor instalará/atualizará a aplicação em segundo plano. Nenhum código será executado pela UI.'
-            : plan.version === '2'
-              ? 'Há campo novo: o Fluig exige uma nova versão do formulário. A versão atual permanece no histórico; nada será executado.'
-              : 'A versão ativa do formulário será atualizada; nada será executado.',
+            : plan.action === 'create'
+              ? 'O formulário ainda não existe no destino. Ele será criado com a pasta, o dataset e a persistência revisados; nada será executado.'
+              : plan.version === '2'
+                ? 'Há campo novo: o Fluig exige uma nova versão do formulário. A versão atual permanece no histórico; nada será executado.'
+                : 'A versão ativa do formulário será atualizada; nada será executado.',
       details: details(plan),
       accept: 'Publicar',
       danger: true,
