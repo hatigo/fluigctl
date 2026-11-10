@@ -978,6 +978,27 @@ roda a consulta (só leitura), mostra as primeiras 200 linhas numa tabela e guar
 **Baixar CSV** (separador `;`, com a marca UTF-8 e a mesma proteção contra fórmula) e **Baixar JSON** geram o
 arquivo no próprio navegador. Em RM de produção o bloco mostra só o comando `fluigctl sentence run ...`.
 
+## Dicionário do banco, offline (`fluigctl db`)
+
+Consulta, sem falar com servidor nenhum, o dicionário das tabelas do banco do **Fluig** (333 tabelas, 2.809
+colunas, 568 relações, com descrição de cada uma) e do **RM** (`GDIC` e `GLINKSREL`, mais de 8 mil tabelas):
+
+```
+fluigctl db fluig search <texto> [--limit N] [--domain D] [--json]
+fluigctl db fluig table <TABELA> [--json]
+fluigctl db fluig domains
+fluigctl db rm search <texto> [--limit N] [--json]
+fluigctl db rm table <TABELA> [--json]
+```
+
+`search` procura tabelas e colunas pelo nome (exato, depois começa com, depois contém) e pela descrição, sem
+diferenciar maiúsculas nem acento. `table` mostra as colunas com o significado, a chave primária e as
+relações (no RM, as ligações mestre → filha com os campos). Os dados ficam em `data/dicionario/`; a origem,
+a licença declarada e as somas de verificação estão em `data/dicionario/ORIGEM.md`. O dicionário do Fluig é
+derivado de código decompilado: trate como referência, não como especificação. O do RM é descomprimido na
+primeira consulta para `~/.local/state/fluigctl/dicionario/` (cerca de 20 MB) e precisa do `node:sqlite`
+(Node 22.13 ou mais novo).
+
 ## O que mudou no git
 
 ```sh

@@ -7,7 +7,7 @@
     "fluigctl": "./bin/fluigctl.js"
   },
   "engines": {
-    "node": ">=22.2"
+    "node": ">=22.13"
   },
   "scripts": {
     "build": "tsc && node dist/scripts/copy-web-assets.js",
@@ -30,6 +30,7 @@
     "dist",
     "bin",
     "skills",
+    "data",
     "README.md"
   ]
 }
