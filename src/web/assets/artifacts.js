@@ -4,10 +4,24 @@
  * backend freezes the plan, revalidates local/remote code and only then writes.
  * This module never executes shell commands and never retries a dispatch.
  */
-export function initArtifactPublisher({ api, askConfirmation, askOptions, notice, session, status, hasDirty } = {}) {
+export function initArtifactPublisher({ api, askConfirmation, askOptions, notice, session, status, hasDirty, openPath, onChange } = {}) {
   const $ = (id) => document.getElementById(id);
   const key = 'fluigctl-artifact-operation';
   let operation = '', endpoint = '/api/artifacts';
+  // Last publication of this session, shown in Operações like the other domains.
+  // It is presentation only: nothing here reads the server or dispatches again.
+  let retained = null;
+  function retain(state, result, extra = {}) {
+    retained = { ...(retained || {}), ...extra, state, result: { ...(retained?.result || {}), ...result } };
+    onChange?.();
+  }
+  function label(result) {
+    const kind = { event: 'Evento global', mechanism: 'Mecanismo', diagram: 'Processo', widget: 'Widget', layout: 'Layout', form: 'Formulário' }[result?.type];
+    return kind && result?.id ? `${kind} ${result.id}` : result?.id || null;
+  }
+  function message(result) {
+    return result.message || (result.state === 'verified' ? 'Publicado e conferido.' : result.state === 'uncertain' ? 'Resultado incerto: confira o destino antes de tentar novamente.' : result.state === 'executing' ? 'Publicação em andamento.' : 'Resultado da publicação indisponível.');
+  }
 
   function show(message, tone = 'info') {
     if (status) status(message, tone);
@@ -36,6 +50,7 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
   function receipt(result) {
     const state = result.state === 'verified' ? 'Publicado e conferido.' : result.state === 'uncertain' ? 'Resultado incerto: confira o destino antes de tentar novamente.' : result.state === 'executing' ? 'Publicação em andamento.' : result.state === 'prepared' ? 'Preparação sem confirmação de envio.' : result.message;
     show(result.message || state, result.state === 'verified' ? 'success' : result.state === 'uncertain' || result.state === 'failed' ? 'error' : 'busy');
+    if (result.state) retain(result.state, result, { message: result.message || state });
   }
   async function recover(known, base = endpoint) {
     if (!known) return;
@@ -45,6 +60,7 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
     } catch (error) {
       if (error.status === 409) remember('', base);
       show(`${error.message} O resultado pode ser incerto; confira o destino no servidor.`, 'error');
+      retain('unknown', {}, { operation: known, message: `${error.message} O resultado pode ser incerto; confira o destino no servidor.` });
     }
   }
   async function open(path) {
@@ -142,6 +158,8 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
       return;
     }
     remember(plan.operation, base);
+    retained = null;
+    retain('executing', plan, { operation: plan.operation, file: path, message: 'Publicando e conferindo…' });
     show('Publicando e conferindo…', 'busy');
     try {
       const result = await api(`${base}/execute`, { method: 'POST', body: { operation: plan.operation }, timeout: 45000 });
@@ -162,5 +180,23 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
     if (operation) await recover(operation, endpoint);
   }
   $('artifact-publish')?.addEventListener('click', () => { const path = $('file-path')?.textContent || ''; if (path) void open(path); });
-  return { open, restore, hasPending: () => !!operation };
+  function operationsSnapshot() {
+    if (!retained) return null;
+    const r = retained.result;
+    return {
+      domain: 'artifact',
+      state: retained.state,
+      operation: retained.operation || null,
+      artifact: label(r),
+      target: r.server ? { from: `${r.project} / ${r.path}`, to: `Fluig / ${r.server.name} · ${r.server.url}` } : null,
+    };
+  }
+  /** "Ver resultado": reopen the published file and show the retained message again. */
+  async function revealReceipt() {
+    if (!retained) return false;
+    if (retained.file) await openPath?.(retained.file);
+    show(retained.message || message(retained.result), retained.state === 'verified' ? 'success' : ['uncertain', 'failed', 'unknown'].includes(retained.state) ? 'error' : 'busy');
+    return true;
+  }
+  return { open, restore, hasPending: () => !!operation, operationsSnapshot, revealReceipt, hasReceipt: () => !!retained };
 }

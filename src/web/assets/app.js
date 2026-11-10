@@ -1535,10 +1535,10 @@ import { initArtifactPublisher } from '/artifacts.js';
     void importArea.open(comparisonResult.id, { returnTo: 'comparison' });
   });
   function operationsSnapshot() {
-    return [exportOperationsSnapshot(), importArea?.operationsSnapshot(), rmArea?.operationsSnapshot()].filter(Boolean);
+    return [exportOperationsSnapshot(), importArea?.operationsSnapshot(), rmArea?.operationsSnapshot(), artifactArea?.operationsSnapshot()].filter(Boolean);
   }
   function focusReceipt(domain) {
-    const id = domain === 'rm' ? 'rmf-receipt-heading' : domain === 'import' ? 'import-receipt-heading' : 'review-title';
+    const id = domain === 'rm' ? 'rmf-receipt-heading' : domain === 'import' ? 'import-receipt-heading' : domain === 'artifact' ? 'artifact-status' : 'review-title';
     $(id)?.focus({ preventScroll: true });
   }
   function revealReceipt(domain) {
@@ -1557,6 +1557,11 @@ import { initArtifactPublisher } from '/artifacts.js';
     if (domain === 'export') {
       if (!presentExportReceipt()) return false;
       focusReceipt('export');
+      return true;
+    }
+    if (domain === 'artifact') {
+      if (!artifactArea?.hasReceipt()) return false;
+      void artifactArea.revealReceipt().then(() => focusReceipt('artifact'));
       return true;
     }
     return false;
@@ -1614,6 +1619,14 @@ import { initArtifactPublisher } from '/artifacts.js';
       if (!restore) return false;
       showArea('rm', { refresh: false });
       focusReceipt('rm');
+    } else if (domain === 'artifact') {
+      // The publication receipt lives on the file view: reopening that file is
+      // the whole presentation, so there is no hidden work to restore later.
+      if (!artifactArea?.hasReceipt()) return false;
+      showArea('project', { refresh: false });
+      setTask('file');
+      void artifactArea.revealReceipt().then(() => focusReceipt('artifact'));
+      return true;
     } else return false;
     receiptReturn = { ...previous, domain, restore };
     return true;
@@ -1692,6 +1705,8 @@ import { initArtifactPublisher } from '/artifacts.js';
     api, askConfirmation, notice, session: token,
     hasDirty: () => !!sourceArea?.hasDirty(),
     askOptions: askArtifactOptions,
+    openPath: (path) => openFile(path),
+    onChange: () => updateReceiptNavigation(),
     status: (message, tone) => {
       const element = $('artifact-status');
       element.hidden = false;

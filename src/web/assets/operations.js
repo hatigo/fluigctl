@@ -9,6 +9,7 @@ const DOMAIN_LABELS = {
   import: 'Importação de dataset',
   export: 'Exportação de dataset',
   rm: 'RM · sentença SQL',
+  artifact: 'Publicação',
 };
 
 // Truthful vocabulary shared by the three domains. "prepared" is a preparation

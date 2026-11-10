@@ -39,5 +39,11 @@ test('form publication reviews a new version and publishes from a form file', { 
   assert.match(prompt.message, /nova versão/);
   assert.match(await b.evaluate<string>('document.querySelector("#confirmation-dialog").textContent'), /Formulário formTeste/);
   await b.waitFor('document.querySelector("#artifact-status").textContent.includes("Formulário publicado")');
+  // The publication is also a receipt in Operações, like dataset transfers and RM.
+  await b.click('#operations-open');
+  await b.waitFor('document.querySelector("#artifact-receipt-open")');
+  assert.match(await b.evaluate<string>('document.querySelector("#operations-list").textContent'), /Publicação · Formulário formTeste[\s\S]*Conferido/);
+  await b.click('#artifact-receipt-open');
+  await b.waitFor('document.querySelector("#operations-panel").hidden && document.activeElement?.id === "artifact-status" && document.querySelector("#artifact-status").textContent.includes("Formulário publicado")');
   assert.deepEqual(calls.map((call) => [call.dryRun, call.versionOption]), [[true, undefined], [true, undefined], [false, '2']]);
 });
