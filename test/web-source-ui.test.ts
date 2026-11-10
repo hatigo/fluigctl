@@ -91,9 +91,31 @@ test('local source editing uses explicit save, revision conflict and discard con
   await b.evaluate('[...document.querySelectorAll("#files button")].find((button) => button.textContent.includes("diagrams")).click()');
   await b.waitFor('document.querySelector(\'[data-file="workflow/diagrams/flow.process"]\')');
   await b.click('[data-file="workflow/diagrams/flow.process"]');
-  await b.waitFor('!document.querySelector("#diagram-viewer").hidden && document.querySelector("#document-tabs").hidden');
-  await b.click('[data-file="datasets/other.js"]');
-  await b.waitFor('!document.querySelector("#source-editor").hidden && !document.querySelector("#document-tabs").hidden');
+  // The open diagram is one more tab; the code tabs stay visible with their drafts.
+  await b.waitFor('!document.querySelector("#diagram-viewer").hidden && !document.querySelector("#document-tabs").hidden && document.querySelector(\'#document-tabs .doc-tab[aria-selected="true"]\')?.dataset.path === "workflow/diagrams/flow.process"');
+  assert.match(await b.evaluate<string>('document.querySelector("#document-tabs").textContent'), /other\.js •/);
+  // Leaving asks the diagram editor about unsaved fields; wait until it is loaded and can answer.
+  const diagramReady = async () => {
+    // The Brave adapter has no BiDi tree to reach the editor frame; there a short settle stands in for the barrier.
+    if (!('command' in b)) { await new Promise((r) => setTimeout(r, 2000)); return; }
+    for (let i = 0; i < 100; i++) {
+      const tree = await b.command<{ contexts: { children?: { context: string; url: string }[] }[] }>('browsingContext.getTree', { root: b.context });
+      const frame = tree.contexts[0]?.children?.find((c) => /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}/.test(c.url));
+      if (frame) { await b.waitFor('document.readyState === "complete" && !/carregando/.test(document.querySelector("#status")?.textContent || "carregando")', frame.context); return; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('diagram editor frame not found');
+  };
+  await diagramReady();
+  await b.evaluate('document.querySelector(\'#document-tabs .doc-tab[data-path="datasets/other.js"]\').click()');
+  await b.waitFor('!document.querySelector("#source-editor").hidden && document.querySelector("#diagram-viewer").hidden');
+  assert.equal(await b.evaluate('document.querySelector("#source-editor").value'), 'const otherDraft = true;\n');
+  assert.equal(await b.evaluate('Boolean(document.querySelector(\'#document-tabs .doc-tab[data-path="workflow/diagrams/flow.process"]\'))'), false, 'leaving the diagram closes its tab');
+  await b.click('[data-file="workflow/diagrams/flow.process"]');
+  await b.waitFor('!document.querySelector("#diagram-viewer").hidden && document.querySelector(\'#document-tabs .doc-close[aria-label="Fechar flow.process"]\')');
+  await diagramReady();
+  await b.evaluate('document.querySelector(\'#document-tabs .doc-close[aria-label="Fechar flow.process"]\').click()');
+  await b.waitFor('document.querySelector("#diagram-viewer").hidden && !document.querySelector("#source-editor").hidden');
   assert.equal(await b.evaluate('document.querySelector("#source-editor").value'), 'const otherDraft = true;\n');
 
   await b.viewport(390, 844);

@@ -2,6 +2,15 @@ import { lineDiff } from '/diff.js';
 
 /** Área do RM: cadastro de servidores RM e consultas SQL (sentenças). Tudo vai ao DOM por textContent. */
 export function initRm({ $, api, askConfirmation, workspace, session, onActivity, contextReady, onReceiptClose }) {
+  /**
+   * The RM deduces campos from the SELECT when a sentence is created without them;
+   * an update with a file that declares none sends the empty list and clears them.
+   */
+  function camposNote(local, remote) {
+    if (!local || !remote || /^-- campo:/m.test(local)) return '';
+    const count = (remote.match(/^-- campo:/gm) || []).length;
+    return count ? `O arquivo não declara campos e o RM tem ${count}. Atualizar apaga esses campos do RM; para mantê-los, rode sentence pull (ou declare as linhas -- campo:) antes de enviar.` : '';
+  }
   const tone = (id, message, kind = 'info') => { $(id).textContent = message; $(id).dataset.tone = kind; };
   const clear = (el) => el.replaceChildren();
   const li = (child) => { const item = document.createElement('li'); item.appendChild(child); return item; };
@@ -332,7 +341,8 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     const hasLocal = view.local !== null;
     if (view.remote !== null && hasLocal) renderDiff(view.remote, view.local); else $('rmf-diff').hidden = true;
     const server = featureServers?.servers.find((item) => item.name === featureServer());
-    $('rmf-note').hidden = !view.localError; $('rmf-note').textContent = view.localError ? `Arquivo local com problema: ${view.localError}` : '';
+    const campos = camposNote(view.local, view.remote);
+    $('rmf-note').hidden = !view.localError && !campos; $('rmf-note').textContent = view.localError ? `Arquivo local com problema: ${view.localError}` : campos;
     if (!featureServer()) setBadge('Arquivo local · sem RM selecionado', 'info');
     else if (view.remote === null && hasLocal) setBadge('Só no projeto · não existe no RM', 'warning');
     else if (view.remote !== null && !hasLocal) setBadge('Só no RM · sem arquivo local', 'info');
@@ -395,8 +405,8 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
       }
       $('rmf-plan-action').textContent = result.action === 'create' ? 'Criar nova' : `Atualizar · ${result.differences.join(', ')}`; $('rmf-plan-action').dataset.tone = 'warning';
       $('rmf-plan-text').textContent = result.action === 'create'
-        ? 'A consulta ainda não existe no RM e será criada com o conteúdo do arquivo local. Só consulta: nada será executado.'
-        : 'A consulta atual do RM será substituída pelo arquivo local revisado abaixo. Uma cópia privada da versão atual é guardada antes do envio. Nada será executado.';
+        ? 'A consulta ainda não existe no RM e será criada com o conteúdo do arquivo local. Só consulta: nada será executado.' + (/^-- campo:/m.test(result.local ?? '') ? '' : ' O arquivo não declara campos: o RM os deduz do SELECT. Depois, rode sentence pull para trazê-los ao arquivo.')
+        : 'A consulta atual do RM será substituída pelo arquivo local revisado abaixo. Uma cópia privada da versão atual é guardada antes do envio. Nada será executado.' + (camposNote(result.local, result.remote) ? ` ${camposNote(result.local, result.remote)}` : '');
       $('rmf-remote').textContent = result.remote ?? 'Esta sentença não existe neste RM.';
       $('rmf-local').textContent = result.local;
       renderDiff(result.remote, result.local);

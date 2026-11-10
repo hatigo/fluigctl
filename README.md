@@ -935,7 +935,7 @@ A tela separa o que é do Fluig do que é do RM:
 - **Servidores**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,
   criar, editar, testar e salvar. O de RM é o mesmo `rm.json` do `fluigctl rm`.
 
-Arquivos de texto abrem em abas independentes; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Trocar de aba preserva o rascunho; abrir um diagrama esconde as abas sem descartá-las. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
+Arquivos de texto abrem em abas independentes; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Trocar de aba preserva o rascunho. Um diagrama aberto aparece como mais uma aba (◇); sair dele por outra aba ou pelo × confere antes se há campos não salvos no painel do diagrama. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
 
 A gaveta **Operações** também carrega, sob demanda, um histórico local somente leitura dos últimos resultados terminais; ele não reabre recibos nem repete escritas.
 

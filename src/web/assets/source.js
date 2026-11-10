@@ -4,7 +4,7 @@
  * draft while another tab is active; diagrams are handled by the existing
  * single viewer and hide the text tabs without discarding them.
  */
-export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onActivate, onEmpty } = {}) {
+export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onActivate, onEmpty, onSelect, onCloseExternal } = {}) {
   const editor = $('source-editor');
   const edit = $('source-edit');
   const save = $('source-save');
@@ -15,6 +15,11 @@ export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onA
   const tabs = $('document-tabs');
   const documents = new Map();
   let active = null, visible = false, busy = false, conflict = false, generation = 0;
+  // An open diagram is shown as one more tab. Its viewer lives outside this
+  // module, so selecting or closing it goes back to the caller.
+  let external = null;
+  // Tab clicks go through the caller (which checks the diagram editor before leaving it); without one, activate directly.
+  const select = (path) => (onSelect ? onSelect(path) : activate(path));
 
   const current = () => active ? documents.get(active) : undefined;
   const nameOf = (path) => path.split('/').at(-1) || path;
@@ -36,33 +41,35 @@ export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onA
   }
 
   function renderTabs() {
-    tabs.hidden = !visible || documents.size === 0;
+    tabs.hidden = documents.size === 0 && !external;
     tabs.replaceChildren();
-    if (!visible) return;
-    const paths = [...documents.keys()];
+    if (tabs.hidden) return;
+    const paths = [...documents.keys(), ...(external ? [external.path] : [])];
     for (const path of paths) {
       const doc = documents.get(path);
+      const isExternal = !doc;
+      const selected = isExternal ? !visible : visible && path === active;
       const wrapper = document.createElement('div');
       wrapper.className = 'document-tab';
       wrapper.setAttribute('role', 'presentation');
-      if (path === active) wrapper.setAttribute('aria-selected', 'true');
+      if (selected) wrapper.setAttribute('aria-selected', 'true');
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.className = 'doc-tab';
       tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-selected', String(path === active));
+      tab.setAttribute('aria-selected', String(selected));
       tab.setAttribute('aria-controls', 'task-file');
-      tab.tabIndex = path === active ? 0 : -1;
+      tab.tabIndex = selected ? 0 : -1;
       tab.dataset.path = path;
       tab.title = path;
-      tab.textContent = `${nameOf(path)}${doc.dirty ? ' •' : ''}`;
-      tab.addEventListener('click', () => activate(path));
+      tab.textContent = `${isExternal ? '◇ ' : ''}${nameOf(path)}${doc?.dirty ? ' •' : ''}`;
+      tab.addEventListener('click', () => { if (!selected) select(path); });
       tab.addEventListener('keydown', (event) => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
         const index = paths.indexOf(path);
         const next = event.key === 'Home' ? paths[0] : event.key === 'End' ? paths.at(-1) : paths[(index + (event.key === 'ArrowRight' ? 1 : -1) + paths.length) % paths.length];
-        if (next) { activate(next); tabs.querySelector(`[data-path="${CSS.escape(next)}"]`)?.focus(); }
+        if (next) { select(next); tabs.querySelector(`[data-path="${CSS.escape(next)}"]`)?.focus(); }
       });
       const close = document.createElement('button');
       close.type = 'button';
@@ -70,7 +77,7 @@ export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onA
       close.setAttribute('aria-label', `Fechar ${nameOf(path)}`);
       close.title = `Fechar ${nameOf(path)}`;
       close.textContent = '×';
-      close.addEventListener('click', (event) => { event.stopPropagation(); void closeTab(path); });
+      close.addEventListener('click', (event) => { event.stopPropagation(); if (isExternal) onCloseExternal?.(); else void closeTab(path); });
       wrapper.append(tab, close);
       tabs.append(wrapper);
     }
@@ -331,5 +338,6 @@ export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onA
     isBusy: () => busy,
     isEditing: () => !!current()?.editing,
     activePath: () => active,
+    setExternal(value) { external = value ? { path: value.path } : null; renderTabs(); },
   };
 }

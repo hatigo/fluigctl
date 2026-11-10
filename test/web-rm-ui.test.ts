@@ -146,6 +146,18 @@ test('RM browser: context invalidation and receipt-only recovery', { skip: proce
     assert.match(await b.evaluate<string>('document.querySelector("#rmf-receipt-backup").textContent'), /backups/);
     await b.evaluate('window.fetch=window.beforeLostRmFetch');
   });
+  await t.test('a file without campos warns that an update clears the campos the RM has', async () => {
+    const campos = join(root, 'sentencas/00.CAMPOS.sql');
+    writeFileSync(campos, sql('00.CAMPOS'));
+    await b.click('#rmf-local-refresh'); await prepare('00.CAMPOS'); await b.confirmAction(() => b.click('#rmf-execute')); await verified();
+    writeFileSync(campos, sql('00.CAMPOS').replace(/^-- campo:.*\n/m, ''));
+    await b.evaluate('[...document.querySelectorAll("button")].find((x) => /Voltar à lista/.test(x.textContent) && x.offsetParent).click()'); await b.click('#rmf-local-refresh'); await open('00.CAMPOS');
+    await b.waitFor('!document.querySelector("#rmf-note").hidden');
+    assert.match(await b.evaluate<string>('document.querySelector("#rmf-note").textContent'), /não declara campos e o RM tem 1\. Atualizar apaga/);
+    await b.click('#rmf-prepare'); await b.waitFor('!document.querySelector("#rmf-execute").hidden');
+    assert.match(await b.evaluate<string>('document.querySelector("#rmf-plan-text").textContent'), /Atualizar apaga esses campos do RM/);
+    await b.click('#rmf-plan-close'); await b.evaluate('[...document.querySelectorAll("button")].find((x) => /Voltar à lista/.test(x.textContent) && x.offsetParent).click()');
+  });
   await t.test('a failed status lookup keeps the operation pending until explicit receipt recovery', async () => {
     writeFileSync(file, sql('00.ONE', 'SELECT 5 AS VALOR')); await prepare(); const before = [writes, reads, lists];
     await b.evaluate('window.statusFailureFetch=window.fetch;window.failNextRmStatus=true;window.fetch=async(...args)=>{if(String(args[0]).includes("/api/rm/sentences/status")&&window.failNextRmStatus){window.failNextRmStatus=false;throw new TypeError("fake status outage")}const r=await window.statusFailureFetch(...args);if(args[0]==="/api/rm/sentences/execute")return{ok:true,json:async()=>{throw new TypeError("fake interrupted body")}};return r}');

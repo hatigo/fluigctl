@@ -198,7 +198,15 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('mode').textContent = 'Visualizando · Editar para alterar';
     $('mode').dataset.tone = 'info';
     $('project-tab-state').textContent = '';
+    sourceArea?.setExternal(null);
     if (old) void closeSession(old.session, keepalive).catch(() => {});
+  }
+  /** Closing the diagram tab: same guard as leaving the editor, then back to the code tabs (or the empty view). */
+  async function closeDiagramTab() {
+    const request = ++fileRequest;
+    if (!editor || !(await canLeaveEditor(request)) || request !== fileRequest) return;
+    clearEditor();
+    sourceArea?.show();
   }
 
   function showEditor(session) {
@@ -209,6 +217,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('diagram-viewer').hidden = false;
     $('file-state').hidden = true;
     $('mode').textContent = 'Diagrama editável';
+    sourceArea?.setExternal({ path: selected });
     // The original editor lives on a separate origin and cannot read our token.
     $('diagram-frame').src = url.href;
   }
@@ -1750,6 +1759,8 @@ import { initArtifactPublisher } from '/artifacts.js';
     $, api, askConfirmation, notice,
     onSaved: (result) => { $('file-info').textContent = `${result.size} bytes · UTF-8 · edição local explícita`; },
     onActivate: activateDocument,
+    onSelect: (path) => { void openFile(path); },
+    onCloseExternal: () => { void closeDiagramTab(); },
     onEmpty: emptyDocument,
   });
   artifactArea = initArtifactPublisher({
