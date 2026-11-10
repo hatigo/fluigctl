@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { serverUrl, type Server } from '../config.js';
+import { listarWidgets } from '../commands/pull.js';
 import { pushWcm, type OpcoesPushWcm, type ResultadoPushWcm } from '../commands/push-wcm.js';
 import { lerWcm, type TipoWcm } from '../push/wcm-source.js';
 import { ProjectError, type openProject } from './project.js';
@@ -9,6 +10,8 @@ import type { serverSettings } from './servers.js';
 export interface WcmSelection { context: string; server: string; revision: string }
 export interface WcmOptions {
   publish?: (options: OpcoesPushWcm) => Promise<ResultadoPushWcm>;
+  /** Códigos das widgets instaladas (padrão: lista pela widget auxiliar do Fluiggers). */
+  installed?: (server: Server, password: string) => Promise<string[]>;
   timeoutMs?: number;
   now?: () => number;
 }
@@ -48,6 +51,18 @@ export function wcmExports(settings: ReturnType<typeof serverSettings>, options:
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 60_000);
     try { return await work(signal); } finally { clearTimeout(timer); controller.abort(); busy = false; }
   }
+  /**
+   * Criar ou atualizar: o upload é o mesmo, mas a revisão precisa dizer qual dos
+   * dois acontece. Só widgets são listáveis (pela auxiliar do Fluiggers); sem
+   * ela, ou num layout, a ação fica "não conferida" em vez de um palpite.
+   */
+  async function action(server: Server, password: string, type: TipoWcm, code: string, signal: AbortSignal): Promise<'create' | 'update' | 'unknown'> {
+    if (type !== 'widget') return 'unknown';
+    try {
+      const codes = await request(async () => options.installed ? options.installed(server, password) : (await listarWidgets({ server, senha: password })).map((w) => w.code), signal);
+      return codes.includes(code) ? 'update' : 'create';
+    } catch { return 'unknown'; }
+  }
   function source(project: Project, path: string) {
     const match = /^wcm\/(widget|layout)\/[^/]+$/.exec(path);
     if (!match) return fail(400, 'Selecione uma pasta wcm/widget/<nome> ou wcm/layout/<nome>.');
@@ -84,11 +99,13 @@ export function wcmExports(settings: ReturnType<typeof serverSettings>, options:
           return fail(422, `A preparação da aplicação WCM foi recusada: ${clean(project.root, error)}`);
         }
         if (preview.codigo !== local.code || preview.tipo !== local.type) return fail(409, 'A aplicação mudou durante a preparação. Prepare novamente.');
+        const access = settings.access(selection.server, selection.revision);
+        const kind = await action(access.server, access.password, local.type, local.code, signal);
         const after = await fingerprint(project, path);
         if (after.hash !== local.hash) return fail(409, 'A pasta da aplicação mudou durante a preparação. Prepare novamente.');
         const operation = randomBytes(16).toString('hex'), expiresAt = now() + 5 * 60_000;
         plan = { operation, project, selection: { ...selection }, path, folder: join(project.root, path), type: local.type, id: local.code, fingerprint: local.hash, target, expiresAt, entries: preview.entradas, bytes: preview.bytes, ...(preview.aviso ? { aviso: preview.aviso } : {}) };
-        return { blocked: false as const, operation, type: local.type, id: local.code, path, project: project.root, server: target, action: 'update', codigo: local.code, entradas: preview.entradas, bytes: preview.bytes, aviso: preview.aviso, expiresAt };
+        return { blocked: false as const, operation, type: local.type, id: local.code, path, project: project.root, server: target, action: kind, codigo: local.code, entradas: preview.entradas, bytes: preview.bytes, aviso: preview.aviso, expiresAt };
       });
     },
     execute(project: Project, selection: WcmSelection, body: unknown) {

@@ -39,7 +39,7 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
       ['Artefato', result.type === 'event' ? `Evento global ${result.id}` : result.type === 'mechanism' ? `Mecanismo ${result.id}` : result.type === 'diagram' ? `Processo ${result.id}` : result.type === 'widget' ? `Widget ${result.id}` : result.type === 'layout' ? `Layout ${result.id}` : `Formulário ${result.id}`],
       ['Origem', `${result.project} / ${result.path}`],
       ['Destino', `${result.server.name} · ${result.server.url}`],
-      ['Ação', result.action === 'create' ? 'Criar' : 'Atualizar'],
+      ['Ação', result.action === 'create' ? 'Criar' : result.action === 'unknown' ? 'Criar ou atualizar (não foi possível conferir no servidor)' : 'Atualizar'],
       ...(result.type === 'diagram' ? [] : [['Tamanho', result.type === 'form' ? `${result.attachments} anexo(s), ${result.events} evento(s)` : result.type === 'widget' || result.type === 'layout' ? `${result.entradas} arquivo(s), ${result.bytes} bytes` : `${result.bytes} bytes`]]),
       ...(result.type === 'diagram' ? [['Efeito', result.action === 'create' ? (result.liberar === false ? 'Criar e importar; manter em edição' : 'Criar, importar e liberar o processo') : (result.liberar === false ? 'Importar; manter em edição' : 'Importar e liberar a versão no destino')]] : []),
       ...(result.type === 'widget' || result.type === 'layout' ? [['Efeito', 'Enviar WAR; instalação assíncrona no servidor']] : []),
@@ -292,7 +292,8 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
     const r = retained.result;
     return {
       domain: 'artifact',
-      state: retained.state,
+      // A WAR accepted by the server is not yet an installed application: say so instead of "Conferido".
+      state: retained.state === 'verified' && ['widget', 'layout'].includes(r.type) ? 'accepted' : retained.state,
       operation: retained.operation || null,
       artifact: label(r),
       target: r.server ? { from: `${r.project} / ${r.path}`, to: `Fluig / ${r.server.name} · ${r.server.url}` } : null,

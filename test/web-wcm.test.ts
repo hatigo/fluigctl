@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { startWebApp } from '../src/web/server.js';
 
-async function fixture(t: test.TestContext, prod = false) {
+async function fixture(t: test.TestContext, prod = false, installed: () => Promise<string[]> = async () => ['wdgTeste']) {
   const home = mkdtempSync(join(tmpdir(), 'web-wcm-'));
   const root = join(home, 'project');
   const folder = join(root, 'wcm/widget/wdgTeste');
@@ -21,7 +21,7 @@ async function fixture(t: test.TestContext, prod = false) {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.tipo === undefined ? {} : { tipo: options.tipo }) });
     return { pasta: 'wdgTeste', codigo: 'wdgTeste', tipo: 'widget' as const, entradas: 2, bytes: 20, url: 'https://example.invalid/upload' };
   };
-  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, wcm: { publish } });
+  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, wcm: { publish, installed } });
   const url = new URL(app.url);
   const headers: Record<string, string> = { authorization: `Bearer ${url.hash.slice(1)}`, origin: url.origin, 'content-type': 'application/json' };
   let context = await (await fetch(url.origin + '/api/context', { headers })).json() as { revision: string; serversRevision: string };
@@ -63,4 +63,14 @@ test('widget publication blocks production, wrong type and changed folders', asy
   assert.equal(result.status, 200);
   assert.equal((await result.json() as { state: string }).state, 'failed');
   assert.equal(changed.calls.length, 1);
+});
+
+test('widget preparation says whether the upload creates or updates, or that it could not check', async (t) => {
+  const action = async (installed: () => Promise<string[]>) => {
+    const h = await fixture(t, false, installed);
+    return (await (await h.post('/api/wcm/prepare', { path: 'wcm/widget/wdgTeste' })).json() as { action: string }).action;
+  };
+  assert.equal(await action(async () => ['wdgTeste', 'outra']), 'update');
+  assert.equal(await action(async () => ['outra']), 'create');
+  assert.equal(await action(async () => { throw new Error('sem a widget auxiliar'); }), 'unknown');
 });

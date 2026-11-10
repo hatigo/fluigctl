@@ -23,7 +23,7 @@ test('widget publication from a WCM file uses explicit review and async receipt'
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }) });
     return { pasta: 'wdgTeste', codigo: 'wdgTeste', tipo: 'widget' as const, entradas: 2, bytes: 20, url: 'https://example.invalid/upload' };
   };
-  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, wcm: { publish } });
+  const app = await startWebApp(root, { servers: { configFile: join(home, 'config/servers.json') }, wcm: { publish, installed: async () => [] } });
   let browser: Awaited<ReturnType<typeof webBrowser>> | Awaited<ReturnType<typeof braveBrowser>> | undefined;
   t.after(async () => { await browser?.close(); await app.close(); rmSync(home, { recursive: true, force: true }); });
   browser = await (process.env['FLUIGCTL_WEB_WCM_BRAVE'] === '1' ? braveBrowser : webBrowser)(t, home, app.url);
@@ -51,5 +51,11 @@ test('widget publication from a WCM file uses explicit review and async receipt'
   const prompt = await b.confirmAction(() => b.click('#artifact-publish'));
   assert.match(prompt.message, /WAR/);
   await b.waitFor('document.querySelector("#artifact-status").textContent.includes("WAR aceito")');
+  assert.match(prompt.message + await b.evaluate<string>('document.querySelector("#confirmation-dialog").textContent'), /Criar/, 'widget ainda não instalada: a confirmação diz Criar');
+  // An accepted WAR is not an installed application yet: the receipt says so instead of "Conferido".
+  await b.click('#operations-open');
+  await b.waitFor('document.querySelector("#artifact-receipt-open")');
+  const receipt = await b.evaluate<string>('document.querySelector("#operations-list").textContent');
+  assert.match(receipt, /Aceito pelo servidor/); assert.doesNotMatch(receipt, /Conferido/);
   assert.deepEqual(calls, [{ dryRun: true }, { dryRun: false }]);
 });

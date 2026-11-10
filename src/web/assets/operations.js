@@ -19,6 +19,7 @@ const STATES = {
   prepared: { label: 'Preparação sem confirmação', detail: 'Pendente: preparação retida sem confirmação de despacho. Consulte o resultado no domínio.', pending: true },
   executing: { label: 'Em andamento', detail: 'Pendente: operação despachada; aguardando confirmação do domínio.', pending: true },
   verified: { label: 'Conferido', detail: 'Resultado conferido pelo domínio.', pending: false },
+  accepted: { label: 'Aceito pelo servidor', detail: 'WAR aceito; a instalação acontece em segundo plano no Fluig. Confira a aplicação no servidor.', pending: false },
   failed: { label: 'Não enviado', detail: 'Falhou antes do efeito conhecido. Confira o domínio antes de preparar outra vez.', pending: false },
   uncertain: { label: 'Resultado incerto', detail: 'Pendente e incerto: o efeito pode ter ocorrido. Não reenvie; confira o destino original.', pending: true, uncertain: true },
   unknown: { label: 'Sem confirmação', detail: 'Pendente: resultado não consultado ou indisponível nesta sessão. Use o recibo do domínio.', pending: true },
@@ -61,7 +62,8 @@ export function initOperations({ snapshot, openReceipt, history } = {}) {
     return rows.filter((row) => row && DOMAIN_LABELS[row.domain]);
   }
 
-  function historyState(state) {
+  function historyState(state, domain) {
+    if (state === 'verified' && /WCM/.test(domain || '')) return ['Aceito pelo servidor', 'info'];
     return state === 'verified' ? ['Conferido', 'info'] : state === 'failed' ? ['Não enviado', 'info'] : state === 'uncertain' ? ['Resultado incerto', 'warning'] : [state || 'Estado indisponível', 'info'];
   }
   function renderHistory(entries) {
@@ -73,7 +75,7 @@ export function initOperations({ snapshot, openReceipt, history } = {}) {
       const title = document.createElement('h4');
       title.textContent = `${entry.domain}${entry.id ? ` · ${entry.id}` : ''}`;
       const state = document.createElement('p');
-      const [label, tone] = historyState(entry.state);
+      const [label, tone] = historyState(entry.state, entry.domain);
       const badge = document.createElement('span');
       badge.className = 'badge';
       badge.dataset.tone = tone;
