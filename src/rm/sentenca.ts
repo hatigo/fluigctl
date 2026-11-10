@@ -111,7 +111,7 @@ export function paramsNaOrdemDoSql(params: Parametro[], sql: string): Parametro[
  */
 export function validarSomenteConsulta(codigo: string, sql: string): void {
   if (!sql.trim()) throw new ErroFluigctl(`${codigo}: o SQL está vazio`, 2);
-  const limpo = semLiterais(semComentarios(sql));
+  const limpo = codigoSemTextos(codigo, sql);
   if (!/^\s*(select|with)\b/i.test(limpo)) {
     throw new ErroFluigctl(`${codigo}: o SQL deve começar com SELECT (ou WITH)`, 2);
   }
@@ -163,8 +163,55 @@ export function validarSentenca(s: Sentenca): void {
   if (naoUsado) throw new ErroFluigctl(`${s.codigo}: o parâmetro ${naoUsado} está declarado, mas o SQL não o usa`, 2);
 }
 
-function semComentarios(sql: string): string {
-  return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
+/**
+ * O SQL só com o que o banco executa: comentários viram espaço e o conteúdo de textos ('...') e de
+ * identificadores ("...", [...], `...`) é esvaziado. É uma leitura de uma passada só: tirar os comentários
+ * antes dos textos deixa `SELECT '--' AS A; DROP TABLE T` passar, porque o `--` dentro do texto parece
+ * comentário e esconde o resto. Recusa o que o banco leria de outro jeito: comentário ou texto que não
+ * fecha, e barra invertida dentro de texto (no MySQL ela escapa a aspa).
+ */
+export function codigoSemTextos(codigo: string, sql: string): string {
+  const recusa = (motivo: string): never => { throw new ErroFluigctl(`${codigo}: ${motivo}`, 2); };
+  let saida = '';
+  let i = 0;
+  while (i < sql.length) {
+    const c = sql[i]!;
+    if (c === '-' && sql[i + 1] === '-') {
+      while (i < sql.length && sql[i] !== '\n') i++;
+      saida += ' ';
+    } else if (c === '/' && sql[i + 1] === '*') {
+      let nivel = 1;
+      i += 2;
+      while (i < sql.length && nivel > 0) {
+        if (sql[i] === '/' && sql[i + 1] === '*') { nivel++; i += 2; }
+        else if (sql[i] === '*' && sql[i + 1] === '/') { nivel--; i += 2; }
+        else i++;
+      }
+      if (nivel > 0) recusa('o SQL tem um comentário /* sem o */ que o feche');
+      saida += ' ';
+    } else if (c === "'" || c === '"' || c === '`' || c === '[') {
+      const fecha = c === '[' ? ']' : c;
+      i++;
+      let fechou = false;
+      while (i < sql.length) {
+        const d = sql[i]!;
+        if (d === '\\') recusa('o SQL tem uma barra invertida dentro de um texto; escreva o texto sem ela');
+        if (d === fecha) {
+          if (sql[i + 1] === fecha) { i += 2; continue; } // aspa dobrada é a própria aspa
+          fechou = true;
+          i++;
+          break;
+        }
+        i++;
+      }
+      if (!fechou) recusa(`o SQL tem um texto ou identificador com ${c} que não fecha`);
+      saida += c + fecha;
+    } else {
+      saida += c;
+      i++;
+    }
+  }
+  return saida;
 }
 
 const CABECALHO = /^--\s*([a-z]+):\s*(.*?)\s*$/i;

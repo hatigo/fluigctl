@@ -59,6 +59,21 @@ test('só consulta: SELECT e WITH passam; escrita, vários comandos e vazio não
   }
 });
 
+test('só consulta: comentário e texto não se escondem um no outro, e o que o banco leria de outro jeito é recusado', () => {
+  const recusados = [
+    "SELECT '--' AS A; DROP TABLE FLAN", "SELECT '/*' AS A; DELETE FROM T; SELECT '*/'", "SELECT '--' AS A\nINTO NOVA FROM T",
+    "SELECT [a'b] FROM T WHERE X = 1; DROP TABLE T -- '", "SELECT \"a'b\" FROM T; DELETE FROM T -- '", 'SELECT `a\'b` FROM T; DELETE FROM T -- \'',
+    "SELECT 'a\\' AS A; DROP TABLE T; SELECT '", // MySQL: a barra escapa a aspa
+    "SELECT 'sem fim", 'SELECT [sem fim', 'SELECT 1 /* sem fim', "SELECT 1 /* /* so um nivel */ ; DROP TABLE T",
+  ];
+  for (const sql of recusados) assert.throws(() => validarSomenteConsulta('X', sql), (e) => e instanceof ErroFluigctl && e.codigo === 2, sql);
+  const aceitos = [
+    "SELECT 'a''b' AS X FROM T", "SELECT [into], [for update] FROM T", 'SELECT "from" FROM T', 'SELECT 1 /* a /* b */ c */ AS N',
+    "SELECT 1 -- ; drop table t\n", "SELECT '--' AS A, '/*' AS B FROM T", "SELECT 'é;ã' AS A WHERE 1 = 1",
+  ];
+  for (const sql of aceitos) validarSomenteConsulta('X', sql);
+});
+
 // ---- cliente REST, contra um servidor HTTP de verdade ------------------------------------------
 
 interface Fake { url: string; pedidos: Array<{ metodo: string; caminho: string; parametros: string | null; autorizacao: string | undefined }>; fechar(): Promise<void>; resposta: { status?: number; corpo?: string; tipo?: string } }
