@@ -59,6 +59,10 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.equal(await b.evaluate('document.activeElement.id'), 'rm-tab');
     assert.equal(await ui('rm-panel', 'hidden'), false);
     assert.equal(probes, 0);
+    await b.key('\uE014'); // The SQL console sits between RM and Connections; it reads only local dictionary files.
+    assert.equal(await b.evaluate('document.activeElement.id'), 'sql-tab');
+    assert.equal(await ui('sql-panel', 'hidden'), false);
+    assert.equal(probes, 0);
     await b.key('\uE014');
     await b.waitFor('document.querySelector("#servers-status").textContent.includes("Cadastro carregado")');
     assert.equal(await b.evaluate('document.activeElement.id'), 'servers-tab');

@@ -45,6 +45,7 @@
     <div role="tablist" aria-label="Atividades do workspace" aria-orientation="vertical">
       <button id="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel">Arquivos<span id="project-tab-state" class="tab-state"></span></button>
       <button id="rm-tab" type="button" role="tab" aria-selected="false" aria-controls="rm-panel" tabindex="-1">Integrações<span id="rm-tab-state" class="tab-state"></span></button>
+      <button id="sql-tab" type="button" role="tab" aria-selected="false" aria-controls="sql-panel" tabindex="-1">Consulta SQL</button>
       <button id="servers-tab" type="button" role="tab" aria-selected="false" aria-controls="servers-panel" tabindex="-1">Conexões<span id="server-tab-state" class="tab-state"></span></button>
     </div>
     <p class="nav-note">Conectar não envia nem publica. A Conexão Fluig e a conexão RM são independentes.</p>
@@ -223,6 +224,17 @@
           </section>
         </section>
       </div>
+    </section>
+    <section id="sql-panel" role="tabpanel" aria-labelledby="sql-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">CONSULTA SQL</span><h1>Consulta SQL</h1><p>Escreva a consulta com o dicionário de tabelas e colunas do RM ou do Fluig como autocomplete. O dicionário é local: nada é enviado a servidor enquanto você digita.</p></div></div>
+      <div class="sql-bar">
+        <label>Base<select id="sql-engine" aria-label="Base da consulta"><option value="rm">RM (GDIC)</option><option value="fluig">Fluig</option></select></label>
+      </div>
+      <div class="sql-editor-wrap">
+        <textarea id="sql-editor" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sql-suggest" aria-label="Consulta SQL" spellcheck="false" autocomplete="off" autocapitalize="off" rows="12" placeholder="SELECT ... FROM ..."></textarea>
+        <ul id="sql-suggest" role="listbox" aria-label="Sugestões do dicionário" hidden></ul>
+      </div>
+      <p id="sql-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha a base e comece a digitar.</p>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Conexões</h1><p>Gerencie as conexões Fluig e RM deste ambiente. Testar não publica nem altera artefatos.</p></div><div class="page-heading-actions"><button id="servers-return" class="button-small" type="button">Voltar ao trabalho</button><span class="badge">Credenciais no backend</span></div></div>

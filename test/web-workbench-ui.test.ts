@@ -37,8 +37,8 @@ test('persistent workbench shell, explicit connection labels, memory-only theme 
 
   await b.waitFor('document.querySelector("#files button")');
   await t.test('activities keep their IDs and roles; project and Fluig are named explicitly', async () => {
-    assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 3);
-    assert.equal(await b.evaluate('[...document.querySelectorAll(".workspace-nav [role=tab]")].map((tab) => tab.textContent.replace(/\\s+/g, " ").trim()).join("|")'), 'Arquivos|Integrações|Conexões');
+    assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 4);
+    assert.equal(await b.evaluate('[...document.querySelectorAll(".workspace-nav [role=tab]")].map((tab) => tab.textContent.replace(/\\s+/g, " ").trim()).join("|")'), 'Arquivos|Integrações|Consulta SQL|Conexões');
     assert.equal(await b.evaluate('document.querySelector("#project-tab").getAttribute("aria-controls")'), 'project-panel');
     assert.equal(await b.evaluate('document.querySelector("#rm-tab").getAttribute("aria-controls")'), 'rm-panel');
     assert.equal(await b.evaluate('document.querySelector("#servers-tab").getAttribute("aria-controls")'), 'servers-panel');

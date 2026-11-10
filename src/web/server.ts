@@ -32,6 +32,8 @@ const ASSETS = {
   '/source.js': ['source.js', 'text/javascript; charset=utf-8'],
   '/artifacts.js': ['artifacts.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
+  '/sql.js': ['sql.js', 'text/javascript; charset=utf-8'],
+  '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
 } as const;
 

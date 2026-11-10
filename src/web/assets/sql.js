@@ -1,0 +1,111 @@
+import { analisar, aplicar, sugerir } from '/sql-complete.js';
+
+/**
+ * Aba "Consulta SQL": editor de texto com autocomplete do dicionário do RM ou do Fluig. Só lê arquivos do
+ * próprio fluigctl (nada é consultado por tecla: o dicionário do Fluig e a lista de tabelas do RM vêm uma vez;
+ * as colunas de cada tabela do RM, na primeira vez que a consulta a cita). Tudo vai ao DOM por textContent.
+ */
+export function initSql({ $, api }) {
+  const editor = $('sql-editor'), list = $('sql-suggest'), engineSelect = $('sql-engine');
+  const dictionaries = { fluig: null, rm: null };
+  const rmColumns = new Map(); // tabela -> colunas | 'carregando' | 'ausente'
+  let items = [], active = -1, context = null, loadingEngine = null;
+  const engine = () => engineSelect.value;
+
+  const status = (text, tone = 'info') => { $('sql-status').textContent = text; $('sql-status').dataset.tone = tone; };
+
+  async function loadDictionary(which) {
+    if (dictionaries[which] || loadingEngine === which) return;
+    loadingEngine = which;
+    status(`Carregando o dicionário do ${which === 'fluig' ? 'Fluig' : 'RM'}…`, 'busy');
+    try {
+      if (which === 'fluig') {
+        const { tables } = await api('/api/db/fluig');
+        const byName = new Map(tables.map((t) => [t.n, t.c.map(([nome, tipo, descricao]) => ({ nome, tipo, descricao }))]));
+        dictionaries.fluig = { tabelas: tables.map((t) => ({ nome: t.n, descricao: t.d })), colunas: (nome) => byName.get(nome) };
+      } else {
+        const { tables } = await api('/api/db/rm/tables');
+        dictionaries.rm = { tabelas: tables, colunas: (nome) => { const c = rmColumns.get(nome); return Array.isArray(c) ? c : undefined; } };
+      }
+      status(`Dicionário do ${which === 'fluig' ? 'Fluig' : 'RM'} carregado: ${dictionaries[which].tabelas.length} tabelas. Digite depois de FROM ou use Ctrl+Espaço.`, 'info');
+    } catch (error) {
+      status(error.message, 'error');
+    } finally {
+      loadingEngine = null;
+      if (document.activeElement === editor) refresh();
+    }
+  }
+
+  /** As colunas de uma tabela do RM vêm da primeira vez que a consulta a cita. */
+  async function ensureRmColumns(names) {
+    for (const name of names) {
+      if (rmColumns.has(name)) continue;
+      rmColumns.set(name, 'carregando');
+      try {
+        const r = await api(`/api/db/rm/table?name=${encodeURIComponent(name)}`);
+        rmColumns.set(name, r.columns.map(([nome, descricao]) => ({ nome, descricao })));
+      } catch { rmColumns.set(name, 'ausente'); }
+      if (document.activeElement === editor) refresh();
+    }
+  }
+
+  function close() { items = []; active = -1; list.hidden = true; list.replaceChildren(); editor.setAttribute('aria-expanded', 'false'); editor.removeAttribute('aria-activedescendant'); }
+  function highlight(index) {
+    active = index;
+    [...list.children].forEach((child, i) => { child.setAttribute('aria-selected', String(i === index)); if (i === index) child.scrollIntoView({ block: 'nearest' }); });
+    if (index >= 0) editor.setAttribute('aria-activedescendant', `sql-suggest-${index}`); else editor.removeAttribute('aria-activedescendant');
+  }
+  function render() {
+    list.replaceChildren();
+    items.forEach((item, index) => {
+      const row = document.createElement('li'), name = document.createElement('strong'), detail = document.createElement('span'), kind = document.createElement('small');
+      row.id = `sql-suggest-${index}`; row.setAttribute('role', 'option'); row.dataset.index = String(index);
+      kind.textContent = item.tipo === 'tabela' ? 'tabela' : item.tipo === 'coluna' ? 'coluna' : 'SQL';
+      name.textContent = item.texto; detail.textContent = item.detalhe;
+      row.append(kind, name, detail);
+      row.addEventListener('mousedown', (event) => { event.preventDefault(); accept(index); });
+      list.appendChild(row);
+    });
+    list.hidden = items.length === 0;
+    editor.setAttribute('aria-expanded', String(items.length > 0));
+    highlight(items.length ? 0 : -1);
+  }
+  function refresh(force = false) {
+    const dictionary = dictionaries[engine()];
+    if (!dictionary) { close(); void loadDictionary(engine()); return; }
+    const cursor = editor.selectionStart;
+    context = analisar(editor.value, cursor);
+    if (engine() === 'rm') void ensureRmColumns([...new Set(context.tabelas.map((t) => t.tabela))].filter((n) => dictionary.tabelas.some((t) => t.nome === n)));
+    if (context.tipo === 'nenhum' || (!force && context.prefixo === '' && context.tipo === 'palavra')) { close(); return; }
+    // Sem prefixo só abre depois de FROM/JOIN/ponto ou a pedido (Ctrl+Espaço); letra digitada abre sempre.
+    items = sugerir(context, { tabelas: () => dictionary.tabelas, colunas: dictionary.colunas });
+    render();
+  }
+  function accept(index) {
+    const item = items[index];
+    if (!item || !context) return;
+    const result = aplicar(editor.value, editor.selectionStart, context, item);
+    editor.value = result.texto;
+    editor.setSelectionRange(result.cursor, result.cursor);
+    close();
+    editor.focus();
+  }
+
+  editor.addEventListener('input', () => refresh());
+  editor.addEventListener('click', close);
+  editor.addEventListener('blur', () => setTimeout(close, 100));
+  editor.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.code === 'Space') { event.preventDefault(); refresh(true); return; }
+    if (list.hidden) return;
+    if (event.key === 'ArrowDown') { event.preventDefault(); highlight((active + 1) % items.length); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); highlight((active - 1 + items.length) % items.length); }
+    else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); accept(active); }
+    else if (event.key === 'Escape') { event.preventDefault(); close(); }
+  });
+  engineSelect.addEventListener('change', () => { close(); void loadDictionary(engine()); });
+
+  return {
+    /** Chamado ao abrir a aba: carrega o dicionário da base escolhida. */
+    show() { void loadDictionary(engine()); },
+  };
+}

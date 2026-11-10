@@ -57,7 +57,7 @@ test('project dataset comparison in Firefox: contextual action, no catalog tab o
 
   await t.test('Project/RM/Servers areas; dataset comparison stays contextual in Project', async () => {
     await b.waitFor('document.querySelector("#files button")');
-    assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 3);
+    assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 4);
     assert.equal(await b.evaluate('Boolean(document.querySelector("#catalog-tab, #catalog-panel, #catalog-items"))'), false);
     await b.evaluate('document.querySelector("#project-tab").focus()'); await b.key('\uE010');
     assert.equal(await b.evaluate('document.activeElement.id'), 'servers-tab');
