@@ -14,6 +14,7 @@ import type { FormOptions } from './form-export.js';
 import type { DiagramOptions } from './diagram-export.js';
 import type { WcmOptions } from './wcm-export.js';
 import type { OperationHistoryOptions } from './operation-history.js';
+import { consultasSalvas, sqlHistory, type BaseSql, type SqlHistoryOptions } from './sql-library.js';
 import type { FormPreviewOptions } from './form-preview.js';
 import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
@@ -93,7 +94,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -105,6 +106,24 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const rmSent = rmSentences(rmServers, options.rm?.sentences);
   const dictionary = dicionarioDaTela();
   const fluigSqlArea = fluigSql(settings, options.fluigSql);
+  const sqlHist = sqlHistory(options.sqlHistory);
+  const salvas = consultasSalvas();
+  /** Anota no histórico a execução que o servidor local acabou de fazer (o que bloqueou ou pediu instalação não executou). */
+  async function registrarSql<T>(base: BaseSql, body: unknown, trabalho: () => Promise<T>): Promise<T> {
+    const inicio = Date.now();
+    const b = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+    const sql = typeof b['sql'] === 'string' ? b['sql'] : '', server = typeof b['server'] === 'string' ? b['server'] : '';
+    try {
+      const r = await trabalho();
+      const x = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+      if (x['blocked'] === true || x['needsInstall'] === true) return r;
+      sqlHist.record({ base, server, sql, ok: true, ...(typeof x['total'] === 'number' ? { rows: x['total'] } : {}), ms: typeof x['executionTime'] === 'number' ? x['executionTime'] : Date.now() - inicio });
+      return r;
+    } catch (erro) {
+      sqlHist.record({ base, server, sql, ok: false, ms: Date.now() - inicio, message: erro instanceof Error ? erro.message : String(erro) });
+      throw erro;
+    }
+  }
   const context = workspaceContext(root, settings, () => origin, options, rmSent);
   const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     res.setHeader('cache-control', 'no-store');
@@ -206,7 +225,23 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         const contextHeader = req.headers['x-fluigctl-context'];
-        return reply(res, 200, await context.run(contextHeader, async () => url.pathname.endsWith('/run') ? fluigSqlArea.run(await jsonBody(req, 128 * 1024)) : fluigSqlArea.install(await jsonBody(req))));
+        if (url.pathname.endsWith('/run')) {
+          const body = await jsonBody(req, 128 * 1024);
+          return reply(res, 200, await context.run(contextHeader, async () => registrarSql('fluig', body, () => fluigSqlArea.run(body))));
+        }
+        return reply(res, 200, await context.run(contextHeader, async () => fluigSqlArea.install(await jsonBody(req))));
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/sql/')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const contextHeader = req.headers['x-fluigctl-context'];
+        if (url.pathname === '/api/sql/history') { await jsonBody(req, 1024); return reply(res, 200, { entries: sqlHist.list() }); }
+        if (url.pathname === '/api/sql/history/clear') { await jsonBody(req, 1024); sqlHist.clear(); return reply(res, 200, { entries: [] }); }
+        if (url.pathname === '/api/sql/saved/list') { await jsonBody(req, 1024); return reply(res, 200, await context.run(contextHeader, async ({ project }) => salvas.list(project))); }
+        if (url.pathname === '/api/sql/saved/read') return reply(res, 200, await context.run(contextHeader, async ({ project }) => salvas.read(project, await jsonBody(req, 4096))));
+        if (url.pathname === '/api/sql/saved/save') return reply(res, 200, await context.run(contextHeader, async ({ project }) => salvas.save(project, await jsonBody(req, 256 * 1024))));
+        return reply(res, 404, { error: 'Recurso não disponível.' });
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/rm/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -220,7 +255,10 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/rm/sentences/list') return reply(res, 200, await context.run(contextHeader, async () => rmSent.list(await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/read') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.read(project, await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/run') return reply(res, 200, await context.run(contextHeader, async () => rmSent.run(await jsonBody(req))));
-        if (url.pathname === '/api/rm/sql/run') return reply(res, 200, await context.run(contextHeader, async () => rmSent.runSql(await jsonBody(req, 128 * 1024))));
+        if (url.pathname === '/api/rm/sql/run') {
+          const body = await jsonBody(req, 128 * 1024);
+          return reply(res, 200, await context.run(contextHeader, async () => registrarSql('rm', body, () => rmSent.runSql(body))));
+        }
         if (url.pathname === '/api/rm/sentences/local') return reply(res, 200, await context.run(contextHeader, async ({ project }) => rmSent.local(project, await jsonBody(req))));
         if (url.pathname === '/api/rm/sentences/prepare' || url.pathname === '/api/rm/sentences/execute') {
           return reply(res, 200, await context.rmPublication(contextHeader, url.pathname.endsWith('/prepare') ? 'prepare' : 'execute', () => jsonBody(req)));

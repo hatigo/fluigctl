@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -20,6 +20,7 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
   const fluigChamadas: string[] = [];
   let instalado = false;
   const app = await startWebApp(root, {
+    sqlHistory: { directory: join(home, 'sql-history') },
     servers: { configFile: join(home, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     fluigSql: {
       query: async (o) => {
@@ -120,6 +121,65 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     assert.equal(gravacoes.length, 1);
   });
 
+  await t.test('biblioteca: o histórico mostra o que foi executado, salvar cria o arquivo no projeto, abrir tira o cabeçalho e o texto não salvo pede confirmação', async () => {
+    const texto = (sel: string) => b.evaluate<string>(`document.querySelector(${JSON.stringify(sel)}).textContent`);
+    const abrirCaixa = (id: string) => b.evaluate(`(()=>{const d=document.getElementById(${JSON.stringify(id)});d.open=true;d.dispatchEvent(new Event("toggle"))})()`);
+    // histórico: a execução do teste anterior (select 1 as n) já está lá, e a que foi recusada também
+    await abrirCaixa('sql-history-box');
+    await b.waitFor('document.querySelectorAll("#sql-history .sql-history-item").length >= 1');
+    assert.match(await texto('#sql-history .sql-history-item .sql-history-sql'), /select \* into x from y|select 1 as n/);
+    const itens = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sql-history .sql-history-item")].map(e=>[e.querySelector(".sql-history-sql").textContent,e.dataset.ok,e.querySelector(".sql-history-meta").textContent]))')) as string[][];
+    assert.deepEqual(itens.map((i) => [i[0], i[1]]), [['select * into x from y', 'false'], ['select 1 as n', 'true']], 'do mais novo ao mais antigo, com a que falhou marcada');
+    assert.match(itens[1]![2]!, /RM · alpha · 2 linha\(s\) · \d+ ms/);
+    assert.match(itens[0]![2]!, /falhou: .*INTO/);
+    assert.equal(await texto('#sql-history-count'), '2');
+    const execucoes = gravacoes.length;
+    // texto digitado e não executado nem salvo: abrir do histórico pergunta antes; cancelar não troca
+    await digitar('select 99 as pendente|');
+    await b.click('#sql-history li:last-child .sql-history-item');
+    await b.waitFor('document.querySelector("#confirmation-dialog")?.open');
+    assert.match(await texto('#confirmation-dialog'), /Substituir o que está no editor/);
+    await b.click('#confirmation-cancel');
+    assert.equal(await valor(), 'select 99 as pendente');
+    await b.click('#sql-history li:last-child .sql-history-item');
+    await b.waitFor('document.querySelector("#confirmation-dialog")?.open');
+    await b.click('#confirmation-accept');
+    await b.waitFor('document.getElementById("sql-editor").value === "select 1 as n"');
+    assert.equal(gravacoes.length, execucoes, 'abrir do histórico não executa nada');
+    // salvar como nova, em uma pasta
+    await abrirCaixa('sql-saved-box');
+    await b.evaluate('(()=>{const n=document.getElementById("sql-save-name");n.value="Minha consulta";const f=document.getElementById("sql-save-folder");f.value="Pasta A"})()');
+    await b.click('#sql-save-new');
+    await b.waitFor('/Consulta salva em consultas\\/Pasta A\\/Minha consulta\\.sql/.test(document.getElementById("sql-status").textContent)');
+    const arquivo = join(root, 'consultas', 'Pasta A', 'Minha consulta.sql');
+    assert.equal(readFileSync(arquivo, 'utf8'), '-- base: rm\n\nselect 1 as n\n');
+    assert.equal(await texto('#sql-saved-count'), '1');
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sql-saved optgroup")].map(g=>[g.label,[...g.children].map(o=>o.textContent)]))')), [['Pasta A', ['Minha consulta']]]);
+    // nome repetido: recusa com a mensagem e não toca no arquivo
+    await digitar('select 2 as outro|');
+    await b.evaluate('document.getElementById("sql-saved-update").disabled = false');
+    await b.click('#sql-save-new');
+    await b.waitFor('/Já existe uma consulta com esse nome/.test(document.getElementById("sql-status").textContent)');
+    assert.match(readFileSync(arquivo, 'utf8'), /select 1 as n/);
+    // salvar por cima da que está aberta (a salva acima), com a revisão
+    await b.click('#sql-saved-update');
+    await b.waitFor('/Consulta atualizada em/.test(document.getElementById("sql-status").textContent)');
+    assert.equal(readFileSync(arquivo, 'utf8'), '-- base: rm\n\nselect 2 as outro\n');
+    // abrir: o cabeçalho não vai para o editor, e o editor sem texto pendente não pergunta
+    await digitar('|');
+    await b.evaluate('(()=>{const s=document.getElementById("sql-saved");s.value="consultas/Pasta A/Minha consulta.sql";s.dispatchEvent(new Event("change"))})()');
+    await b.click('#sql-saved-open');
+    await b.waitFor('document.getElementById("sql-editor").value === "select 2 as outro"');
+    assert.equal(existsSync(join(root, 'consultas', 'Pasta A', 'Minha consulta.sql')), true);
+    // limpar o histórico
+    await b.click('#sql-history-clear');
+    await b.waitFor('document.querySelector("#confirmation-dialog")?.open');
+    await b.click('#confirmation-accept');
+    await b.waitFor('document.getElementById("sql-history-count").textContent === "0"');
+    assert.equal(await texto('#sql-history li'), 'Nada executado ainda.');
+    assert.equal(await b.evaluate('document.getElementById("sql-history-clear").disabled'), true);
+  });
+
   await t.test('RM de produção: o botão fica desligado e a tela explica', async () => {
     await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="production";s.dispatchEvent(new Event("change"))})()');
     assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true);
@@ -166,6 +226,7 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     await b.waitFor('!document.querySelector("#sql-result").hidden && document.querySelectorAll("#sql-table tbody tr").length === 2');
     await digitar('select * from FLA|');
     await b.waitFor('document.querySelectorAll("#sql-suggest li").length > 0');
+    await b.evaluate('document.getElementById("sql-saved-box").open = true; document.getElementById("sql-history-box").open = true;');
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".rmf-run-table")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
     for (const [largura, altura] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
       await b.viewport(largura, altura);

@@ -573,4 +573,16 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 #sql-suggest li[aria-selected="true"] { background: var(--accent-soft); }
 #sql-suggest li small { color: var(--muted); }
 #sql-suggest li span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sql-library { display: grid; gap: 8px; margin: 10px 0; }
+.sql-box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--surface); min-width: 0; }
+.sql-box > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.sql-box-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 10px; }
+.sql-box-row label { display: grid; gap: 4px; font-size: 13px; min-width: 0; flex: 1 1 180px; }
+.sql-box-row select, .sql-box-row input { width: 100%; max-width: 100%; box-sizing: border-box; }
+.sql-history-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+.sql-history-item { display: grid; gap: 2px; width: 100%; min-width: 0; box-sizing: border-box; text-align: left; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.sql-history-item:disabled { cursor: not-allowed; opacity: .6; }
+.sql-history-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sql-history-item[data-ok="false"] .sql-history-meta { color: var(--danger, #b3261e); }
+.sql-history-sql { font: 12px/1.4 var(--mono, ui-monospace, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 720px) { #sql-panel { padding: 22px 16px; } .sql-bar label { flex: 1 1 140px; } .sql-bar select { width: 100%; } #sql-suggest li { grid-template-columns: 48px 1fr; } #sql-suggest li span { display: none; } }

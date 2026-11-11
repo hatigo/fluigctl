@@ -205,7 +205,7 @@ export function initSql({ $, api, askConfirmation }) {
     status(`Executando no ${label()}…`, 'busy');
     try { await execute(true); }
     catch (error) { status(error.message, 'error'); }
-    finally { running = false; syncControls(); }
+    finally { running = false; syncControls(); loadedText = editor.value; if ($('sql-history-box').open) void loadHistory(); }
   }
   $('sql-run').addEventListener('click', () => void run());
   $('sql-server').addEventListener('change', syncControls);
@@ -214,8 +214,112 @@ export function initSql({ $, api, askConfirmation }) {
   $('sql-json').addEventListener('click', () => { if (result) download(fileName('json'), paraJson({ colunas: result.columns, linhas: result.rows }), 'application/json;charset=utf-8'); });
   editor.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void run(); } });
 
+  /* ------------------------ Consultas salvas e histórico ------------------------ */
+  const HISTORY_SHOWN = 50;
+  let savedItems = [], openSaved = null, loadedText = '';
+  const post = (path, body = {}) => api(path, { method: 'POST', body });
+  const baseName = (b) => (b === 'rm' ? 'RM' : 'Fluig');
+
+  /** Põe um SQL no editor, trocando a base e o servidor se vieram junto; pergunta antes de descartar o que foi digitado e não executado nem salvo. */
+  async function putInEditor(sql, base, server) {
+    if (editor.value.trim() && editor.value !== loadedText) {
+      const ok = await askConfirmation({ title: 'Substituir o que está no editor?', message: 'O editor tem um texto que não foi executado nem salvo. Abrir esta consulta o substitui.', accept: 'Substituir', danger: true });
+      if (!ok) return false;
+    }
+    close();
+    if (base && base !== engine()) { engineSelect.value = base; void loadDictionary(base); await loadServers(); }
+    if (server && [...$('sql-server').options].some((o) => o.value === server)) $('sql-server').value = server;
+    editor.value = sql; loadedText = sql;
+    syncControls();
+    editor.focus();
+    return true;
+  }
+
+  function renderSaved() {
+    const select = $('sql-saved'), folders = $('sql-save-folders');
+    clear(select); clear(folders);
+    $('sql-saved-count').textContent = String(savedItems.length);
+    if (!savedItems.length) select.append(new Option('Nenhuma consulta salva', ''));
+    else {
+      select.append(new Option('Escolha uma consulta…', ''));
+      const groups = new Map();
+      for (const item of savedItems) { if (!groups.has(item.folder)) groups.set(item.folder, []); groups.get(item.folder).push(item); }
+      for (const [folder, list] of groups) {
+        const parent = folder ? Object.assign(document.createElement('optgroup'), { label: folder }) : select;
+        for (const item of list) parent.append(new Option(item.name, item.path));
+        if (folder) { select.append(parent); folders.append(new Option(folder)); }
+      }
+    }
+    if (openSaved && savedItems.some((i) => i.path === openSaved.path)) select.value = openSaved.path;
+    $('sql-saved-open').disabled = !savedItems.length;
+    $('sql-saved-update').disabled = !openSaved;
+  }
+  async function loadSaved() {
+    try { savedItems = (await post('/api/sql/saved/list')).items; } catch (error) { status(error.message, 'error'); return; }
+    renderSaved();
+  }
+  async function openFromSaved() {
+    const path = $('sql-saved').value;
+    if (!path) { status('Escolha uma consulta salva.', 'error'); return; }
+    try {
+      const r = await post('/api/sql/saved/read', { path });
+      if (!(await putInEditor(r.sql, r.base, null))) return;
+      openSaved = { path: r.path, revision: r.revision };
+      const item = savedItems.find((i) => i.path === r.path);
+      $('sql-save-name').value = item?.name ?? ''; $('sql-save-folder').value = item?.folder ?? '';
+      renderSaved();
+      status(`Aberta ${r.path}${r.base ? ` (base ${baseName(r.base)})` : ''}.`, 'info');
+    } catch (error) { status(error.message, 'error'); }
+  }
+  async function saveQuery(update) {
+    const sql = editor.value;
+    if (!sql.trim()) { status('Escreva a consulta antes de salvar.', 'error'); return; }
+    try {
+      const body = update ? { path: openSaved.path, revision: openSaved.revision, base: engine(), sql } : { name: $('sql-save-name').value.trim(), base: engine(), sql, ...($('sql-save-folder').value.trim() ? { folder: $('sql-save-folder').value.trim() } : {}) };
+      const r = await post('/api/sql/saved/save', body);
+      openSaved = { path: r.path, revision: r.revision }; loadedText = sql;
+      await loadSaved();
+      status(r.created ? `Consulta salva em ${r.path}.` : `Consulta atualizada em ${r.path}.`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+  }
+
+  function renderHistory(entries) {
+    const list = $('sql-history');
+    clear(list);
+    $('sql-history-count').textContent = String(entries.length);
+    $('sql-history-clear').disabled = !entries.length;
+    if (!entries.length) { const li = document.createElement('li'); li.className = 'directory-note'; li.textContent = 'Nada executado ainda.'; list.append(li); return; }
+    for (const entry of entries.slice(0, HISTORY_SHOWN)) {
+      const li = document.createElement('li'), button = document.createElement('button'), meta = document.createElement('span'), code = document.createElement('code');
+      button.type = 'button'; button.className = 'sql-history-item'; button.dataset.ok = String(entry.ok);
+      const when = new Date(entry.at);
+      meta.className = 'sql-history-meta';
+      meta.textContent = [when.toLocaleString(), baseName(entry.base), entry.server, entry.ok ? `${entry.rows ?? 0} linha(s)` : `falhou: ${entry.message ?? 'erro'}`, entry.ms === undefined ? '' : `${entry.ms} ms`].filter(Boolean).join(' · ');
+      code.className = 'sql-history-sql'; code.textContent = entry.sql.replace(/\s+/g, ' ').trim();
+      button.title = entry.truncated ? 'O SQL passou de 20 mil caracteres e foi guardado cortado: não dá para reexecutar daqui.' : entry.sql;
+      button.disabled = !!entry.truncated;
+      button.addEventListener('click', () => void putInEditor(entry.sql, entry.base, entry.server).then((done) => { if (done) status('SQL do histórico no editor. Nada foi executado.', 'info'); }));
+      button.append(meta, code); li.append(button); list.append(li);
+    }
+  }
+  async function loadHistory() {
+    try { renderHistory((await post('/api/sql/history')).entries); } catch (error) { status(error.message, 'error'); }
+  }
+  async function clearHistory() {
+    const ok = await askConfirmation({ title: 'Limpar o histórico?', message: 'Apaga o histórico de execuções desta máquina. As consultas salvas não são afetadas.', accept: 'Limpar', danger: true });
+    if (!ok) return;
+    try { renderHistory((await post('/api/sql/history/clear')).entries); status('Histórico limpo.', 'info'); } catch (error) { status(error.message, 'error'); }
+  }
+
+  $('sql-saved-open').addEventListener('click', () => void openFromSaved());
+  $('sql-saved-update').addEventListener('click', () => { if (openSaved) void saveQuery(true); });
+  $('sql-save-new').addEventListener('click', () => void saveQuery(false));
+  $('sql-saved').addEventListener('change', () => { $('sql-saved-open').disabled = !$('sql-saved').value; });
+  $('sql-history-clear').addEventListener('click', () => void clearHistory());
+  $('sql-history-box').addEventListener('toggle', () => { if ($('sql-history-box').open) void loadHistory(); });
+
   return {
-    /** Chamado ao abrir a aba: carrega o dicionário da base escolhida. */
-    show() { void loadDictionary(engine()); void loadServers(); },
+    /** Chamado ao abrir a aba: carrega o dicionário da base escolhida, os servidores, as consultas salvas e o histórico. */
+    show() { void loadDictionary(engine()); void loadServers(); void loadSaved(); void loadHistory(); },
   };
 }

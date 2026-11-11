@@ -346,6 +346,61 @@ export function openProject(input: string, options: ProjectOptions = {}) {
     diagramFile(path: string): ProjectFile {
       return readFile(path, false, PROJECT_LIMITS.diagramBytes);
     },
+    /**
+     * Create one new `consultas/[pasta/]nome.sql` (saved SQL queries). It never overwrites: the file is linked into place, which is
+     * an atomic create-if-absent, so an existing query (or one that appeared meanwhile) is refused. Same hardening as
+     * `importDataset`: no symlinks, the parent directory is pinned and rechecked, content is bounded UTF-8 text.
+     */
+    createQuery(path: string, content: string): { path: string; size: number; revision: string } {
+      if (!/^consultas\/(?:[^/]+\/)?[^/]+\.sql$/.test(path)) throw new ProjectError(422, 'Consulta salva só vai em consultas/<pasta>/<nome>.sql.');
+      parts(path);
+      if (typeof content !== 'string' || Buffer.byteLength(content) > PROJECT_LIMITS.fileBytes || Buffer.from(content).toString('utf8') !== content || /[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) {
+        throw new ProjectError(422, 'Conteúdo inválido ou acima de 512 KiB. Nada foi gravado.');
+      }
+      const dirs = dirname(path).split('/');
+      checked('');
+      for (let i = 1; i <= dirs.length; i++) {
+        const sub = dirs.slice(0, i).join('/');
+        try { checked(sub); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          mkdirSync(join(root, sub), { mode: 0o700 });
+        }
+      }
+      try { checked(path); throw new ProjectError(409, 'Já existe uma consulta com esse nome. Escolha outro nome ou abra a existente e salve por cima.'); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      const parentPath = dirname(path), directory = checked(parentPath);
+      const dir = openSync(directory, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
+      const identity = fstatSync(dir);
+      const pinned = process.platform === 'linux' ? `/proc/self/fd/${dir}` : directory;
+      const stage = join(pinned, `.fluigctl-query-${randomBytes(16).toString('hex')}`), destination = join(pinned, basename(path));
+      let staged = false;
+      const parent = () => {
+        const current = lstatSync(checked(parentPath));
+        if (!identity.isDirectory() || current.dev !== identity.dev || current.ino !== identity.ino || (process.platform === 'linux' && !inside(root, realpathSync(pinned)))) throw new ProjectError(409, 'A pasta da consulta mudou. Nada foi gravado.');
+      };
+      try {
+        parent();
+        const fd = openSync(stage, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+        staged = true;
+        try { writeFileSync(fd, content, 'utf8'); fsyncSync(fd); } finally { closeSync(fd); }
+        parent();
+        // link is an atomic create-if-absent, unlike rename which could clobber a file that appeared meanwhile.
+        try { linkSync(stage, destination); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new ProjectError(409, 'Já existe uma consulta com esse nome. Escolha outro nome ou abra a existente e salve por cima.'); throw error; }
+        unlinkSync(stage); staged = false;
+        fsyncSync(dir); parent();
+        const saved = this.file(path, true);
+        if (saved.kind !== 'text' || saved.content !== content) throw new ProjectError(409, 'Conferência local divergente. Confira a consulta salva.');
+        return { path, size: saved.size, revision: saved.revision };
+      } catch (error) {
+        if (error instanceof ProjectError) throw error;
+        throw new ProjectError(409, 'Não foi possível salvar a consulta. Confira permissões e conflitos locais.');
+      } finally {
+        try { if (staged) unlinkSync(stage); } catch { /* A private hidden staging file may remain; never remove the destination. */ }
+        try { closeSync(dir); } catch { /* The outcome was already decided above. */ }
+      }
+    },
     /** Replace one existing UTF-8 text file after checking its exact revision. */
     writeText(path: string, content: string, baseRevision: string): { path: string; size: number; revision: string } {
       if (path.toLowerCase().endsWith('.process')) throw new ProjectError(400, 'Use o editor de diagramas para alterar arquivos .process.');

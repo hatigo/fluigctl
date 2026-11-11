@@ -1067,6 +1067,23 @@ A aba **Consulta SQL** da tela (`fluigctl ui`) tem um editor com autocomplete do
 começo; Ctrl+Espaço abre a lista e Ctrl+Enter executa. Escolha a base (RM ou Fluig) e o servidor. O
 resultado mostra as primeiras 200 linhas e exporta CSV (`;`, UTF-8, com a proteção contra fórmula), Excel (.xlsx) e JSON.
 
+**Consultas salvas e histórico.** Abaixo do editor há dois painéis, recolhidos por padrão:
+
+- **Consultas salvas** são arquivos `.sql` no próprio projeto, em `consultas/<pasta opcional>/<nome>.sql`. Por isso entram no
+  git, a equipe as compartilha e elas aparecem na aba Arquivos. O arquivo tem uma linha `-- base: rm` ou `-- base: fluig`
+  e o SQL; a tela tira essa linha antes de pôr o texto no editor (senão o RM a leria como cabeçalho de sentença). *Salvar como
+  nova* recusa um nome que já existe e nunca sobrescreve; *Salvar por cima* só grava se o arquivo não mudou desde que você o
+  abriu. Abrir uma consulta troca a base do editor e pergunta antes de descartar um texto que você digitou e não executou nem
+  salvou. Um `.sql` escrito à mão em `consultas/` também abre (sem base, vale a que estiver escolhida). A tela não apaga nem
+  renomeia consulta: faça isso pelo gerenciador de arquivos. Cuidado com o que você salva: valores de dados reais no SQL
+  vão para o git.
+- **Histórico** guarda as últimas 200 execuções (base, servidor, hora, linhas, tempo e o SQL; as que falharam ficam
+  marcadas com o motivo). Abrir uma entrada põe o SQL no editor e **não executa nada**. Fica em
+  `~/.local/state/fluigctl/sql-history/`, com permissão 600, **fora do projeto**, porque o SQL executado pode ter dados
+  sensíveis. Quem grava é o servidor local, depois de executar; o que foi bloqueado (produção) ou pediu instalar o dataset
+  não entra. SQL de mais de 20 mil caracteres é guardado cortado e não pode ser reaberto. *Limpar histórico* apaga o
+  arquivo. O histórico é só da tela: o `fluigctl sql run` do terminal não grava nele.
+
 ## Conferir o código antes de publicar (`fluigctl lint`)
 
 ```sh

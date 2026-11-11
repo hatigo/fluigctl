@@ -238,6 +238,28 @@
       </div>
       <p id="sql-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha a base e comece a digitar.</p>
       <p id="sql-note" class="directory-note" hidden></p>
+      <div class="sql-library">
+        <details id="sql-saved-box" class="sql-box">
+          <summary>Consultas salvas <span id="sql-saved-count" class="count">0</span></summary>
+          <p class="directory-note">Ficam em <code>consultas/</code> no projeto, então entram no git e a equipe as compartilha.</p>
+          <div class="sql-box-row">
+            <label>Abrir<select id="sql-saved" aria-label="Consulta salva"><option value="">Nenhuma consulta salva</option></select></label>
+            <button id="sql-saved-open" type="button" class="button-small" disabled>Abrir</button>
+            <button id="sql-saved-update" type="button" class="button-small" disabled title="Grava o editor por cima da consulta que está aberta">Salvar por cima</button>
+          </div>
+          <div class="sql-box-row">
+            <label>Nome<input id="sql-save-name" type="text" maxlength="80" autocomplete="off" spellcheck="false" aria-label="Nome da consulta"></label>
+            <label>Pasta (opcional)<input id="sql-save-folder" type="text" maxlength="80" list="sql-save-folders" autocomplete="off" spellcheck="false" aria-label="Pasta da consulta"><datalist id="sql-save-folders"></datalist></label>
+            <button id="sql-save-new" type="button" class="button-small">Salvar como nova</button>
+          </div>
+        </details>
+        <details id="sql-history-box" class="sql-box">
+          <summary>Histórico <span id="sql-history-count" class="count">0</span></summary>
+          <p class="directory-note">Fica só nesta máquina, fora do projeto. Guarda o SQL que você executou, então pode ter dados sensíveis.</p>
+          <ul id="sql-history" class="sql-history-list" aria-label="Execuções anteriores"></ul>
+          <button id="sql-history-clear" type="button" class="button-small" disabled>Limpar histórico</button>
+        </details>
+      </div>
       <div id="sql-result" hidden>
         <div class="diff-toolbar"><strong>Resultado</strong><span id="sql-summary" role="status"></span><span class="rmf-run-downloads"><button id="sql-csv" type="button" class="button-small">Baixar CSV (Excel)</button><button id="sql-xlsx" type="button" class="button-small">Baixar Excel (.xlsx)</button><button id="sql-json" type="button" class="button-small">Baixar JSON</button></span></div>
         <div class="rmf-run-table" role="region" tabindex="0" aria-label="Linhas devolvidas pela consulta"><table id="sql-table"></table></div>
