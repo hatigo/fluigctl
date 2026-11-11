@@ -46,6 +46,24 @@ test('let é permitido; const é só aviso de convenção; var passa limpo', () 
   assert.deepEqual(regras('forms/formA/main.js', 'const x = 1;'), [], 'no navegador, const vale');
 });
 
+test('const dentro de laço é erro (o Rhino guarda o valor da primeira iteração); fora do laço e dentro de uma função do laço é só aviso', () => {
+  const lacos = [
+    'for (var i = 0; i < 3; i++) {\n  const x = i;\n}', 'for (var k in o) {\n  const x = k;\n}', 'while (a) {\n  const x = 1;\n}', 'do {\n  const x = 1;\n} while (a);',
+    'for (var i = 0; i < 3; i++) {\n  if (a) {\n    const x = i;\n  }\n}', 'for (const i = 0; i < 3; i++) {}', 'for (var i = 0; i < 3; i++) switch (i) {\n  case 1:\n    const x = i;\n}',
+  ];
+  for (const codigo of lacos) {
+    const achados = lintarArquivo(ds, codigo);
+    assert.ok(achados.some((a) => a.regra === 'const-em-laco' && a.severidade === 'erro'), `devia ser const-em-laco: ${codigo}`);
+    assert.ok(!achados.some((a) => a.regra === 'convencao-const'), codigo);
+  }
+  assert.match(lintarArquivo(ds, 'while (a) {\n  const x = 1;\n}')[0]!.mensagem, /const dentro de laço.*primeira iteração.*use let ou var/);
+  // Uma função no meio dá escopo próprio a cada chamada: não é o caso do laço.
+  assert.deepEqual(regras(ds, 'for (var i = 0; i < 3; i++) {\n  var f = function () {\n    const x = 1;\n  };\n}'), ['convencao-const']);
+  assert.deepEqual(regras(ds, 'const a = 1;\nfunction f() {\n  const b = 2;\n}'), ['convencao-const', 'convencao-const']);
+  assert.deepEqual(regras(ds, 'for (var i = 0; i < 3; i++) {\n  let y = i;\n}'), [], 'let em laço é o jeito certo');
+  assert.deepEqual(regras('forms/formA/main.js', 'for (var i = 0; i < 3; i++) {\n  const x = i;\n}'), [], 'no navegador, const em laço vale');
+});
+
 test('um destructuring é um achado só, não um por propriedade nem por valor padrão', () => {
   assert.equal(lintarArquivo(ds, 'var {a, b = 2} = o;').filter((a) => a.regra === 'es5-sintaxe').length, 1);
 });
@@ -123,7 +141,7 @@ test('credencial no código é aviso, e a mensagem não repete o valor', () => {
 test('todas as regras que o lint emite estão listadas em REGRAS', () => {
   const ids = new Set(REGRAS.map((r) => r.id));
   assert.equal(ids.size, REGRAS.length);
-  for (const id of ['sintaxe', 'es5-sintaxe', 'convencao-const', 'declaracao-repetida', 'convencao-forEach', 'campo-desabilitado', 'interruptor-de-teste', 'default-fixo', 'service-task-vazia', 'evento-lanca', 'credencial-no-codigo']) assert.ok(ids.has(id), id);
+  for (const id of ['sintaxe', 'es5-sintaxe', 'const-em-laco', 'convencao-const', 'declaracao-repetida', 'convencao-forEach', 'campo-desabilitado', 'interruptor-de-teste', 'default-fixo', 'service-task-vazia', 'evento-lanca', 'credencial-no-codigo']) assert.ok(ids.has(id), id);
 });
 
 test('comando lint: confere a pasta, ignora pastas ocultas, sai com 1 com erro e aceita --changed no git', () => {

@@ -1091,7 +1091,8 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 | `default-fixo` | aviso | `getConstraintValue(c, "X", "valor")`: padrão literal, possível valor de teste esquecido |
 | `service-task-vazia` | aviso | `function servicetaskN` sem comando e sem comentário |
 | `credencial-no-codigo` | aviso | `password`, `senha`, `token`, `secret` ou `apiKey` recebendo um texto fixo (a mensagem diz o nome, nunca o valor) |
-| `convencao-const` | aviso | `const` no código do servidor: prefira `let` ou `var` (o Rhino guarda o valor da primeira iteração de um `const` dentro de um laço) |
+| `const-em-laco` | erro | `const` dentro de `for`, `for-in`, `for-of`, `while` ou `do-while`: **o Rhino guarda o valor da primeira iteração e as seguintes não o trocam**. Use `let` ou `var` |
+| `convencao-const` | aviso | `const` fora de laço no código do servidor: prefira `let` ou `var`, porque dentro de um laço ele dá problema |
 | `declaracao-repetida` | aviso | `let`/`const` declarado duas vezes no mesmo escopo: é erro em JS moderno e o Rhino pode aceitar; as outras regras não rodam nesse arquivo |
 | `convencao-forEach` | aviso | `forEach` no servidor: é ES5 válido, mas a skill da equipe manda usar `for` |
 
@@ -1101,7 +1102,8 @@ extensão do Rhino que o template do Studio usa, é aceito. Pastas ocultas (`.gi
 `workflow/.resources`) e `node_modules` ficam de fora; widgets (`wcm/`) também, porque trazem bibliotecas e
 bundles de terceiros.
 
-Em código antigo ainda há muito `const`, que aparece como aviso (milhares em projetos de clientes; os erros ficam em dezenas).
+Em código antigo ainda há muito `const`, que aparece como aviso (milhares em projetos de clientes), e poucos em laço (35 nos
+11 projetos da máquina), que aparecem como erro; no todo, os erros ficam em dezenas.
 Para o dia a dia use `lint --changed`, que olha só o que você mexeu.
 
 ## Comparar dois servidores (`fluigctl compare`)

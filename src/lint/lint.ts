@@ -24,7 +24,8 @@ export interface RegraInfo { id: string; severidade: Severidade; aplica: string;
 export const REGRAS: RegraInfo[] = [
   { id: 'sintaxe', severidade: 'erro', aplica: 'todo .js', descricao: 'o arquivo não é JavaScript válido' },
   { id: 'es5-sintaxe', severidade: 'erro', aplica: 'servidor (Rhino)', descricao: 'sintaxe posterior ao ES5: arrow, template, destructuring, spread, default, for-of, class, async, ?. e ?? (let é permitido)' },
-  { id: 'convencao-const', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'const no código do servidor: prefira let ou var (o Rhino guarda o valor da primeira iteração de um const dentro de um laço)' },
+  { id: 'const-em-laco', severidade: 'erro', aplica: 'servidor (Rhino)', descricao: 'const dentro de for, for-in, for-of, while ou do-while: o Rhino guarda o valor da primeira iteração e as seguintes não o trocam' },
+  { id: 'convencao-const', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'const fora de laço no código do servidor: prefira let ou var (dentro de um laço ele dá problema)' },
   { id: 'declaracao-repetida', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'let/const declarado duas vezes no mesmo escopo: é erro em JS moderno; as outras regras não rodam no arquivo' },
   { id: 'convencao-forEach', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'forEach é ES5 válido, mas a skill da equipe manda usar for' },
   { id: 'campo-desabilitado', severidade: 'erro', aplica: 'eventos e JS de formulário, HTML', descricao: 'disabled e setEnabled(false): o Fluig apaga o valor do campo desabilitado' },
@@ -105,6 +106,18 @@ function lancamentosQueEscapam(corpo: N): N[] {
   return achados;
 }
 
+const LACOS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement']);
+const FUNCOES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+
+/** A declaração está dentro de um laço, sem uma função no meio (uma função dentro do laço tem o próprio escopo a cada chamada). */
+function dentroDeLaco(pais: readonly N[]): boolean {
+  for (let i = pais.length - 1; i >= 0; i--) {
+    if (FUNCOES.has(pais[i]!.type)) return false;
+    if (LACOS.has(pais[i]!.type)) return true;
+  }
+  return false;
+}
+
 function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): Achado[] {
   const achados: Achado[] = [];
   const add = (pos: Pos, regra: string, severidade: Severidade, mensagem: string): void => {
@@ -136,8 +149,11 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
     if (rhino) {
       switch (n.type) {
         case 'VariableDeclaration':
-          // let é permitido. const vira aviso: o Rhino guarda o valor da primeira iteração de um const declarado dentro de um laço.
-          if (n['kind'] === 'const') add(loc(n), 'convencao-const', 'aviso', 'const no código do servidor: prefira let ou var (o Rhino guarda o valor da primeira iteração de um const dentro de um laço)');
+          // let é permitido. const dá problema em laço (o Rhino guarda o valor da primeira iteração); fora dele é só preferência.
+          if (n['kind'] === 'const') {
+            if (dentroDeLaco(pais)) add(loc(n), 'const-em-laco', 'erro', 'const dentro de laço: o Rhino guarda o valor da primeira iteração e as seguintes não o trocam; use let ou var');
+            else add(loc(n), 'convencao-const', 'aviso', 'const no código do servidor: prefira let ou var (dentro de um laço ele dá problema: o Rhino guarda o valor da primeira iteração)');
+          }
           break;
         case 'ArrowFunctionExpression': es5(n, 'função de seta (=>)'); break;
         case 'TemplateLiteral': es5(n, 'template string (`...`)'); break;
