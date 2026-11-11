@@ -95,7 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
-| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `request stuck` e `request diagnose`, só leitura; produção fica de fora) | pronto; testada no navegador (as seis ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
+| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `request stuck`, `request find` e `request diagnose`, só leitura; produção fica de fora) | pronto; testada no navegador (as sete ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -233,6 +233,12 @@ pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PE
 resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
 todas as abertas, `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
 da Cetenco, 208 abertas em cerca de 4 s).
+
+**Achar solicitações.** `fluigctl request find --server <nome>` busca por `--process`, `--status` (aberta, cancelada, finalizada ou
+todas), `--solicitante` (o login de quem abriu), `--versao` e o período de abertura (`--desde` e `--ate`, com um prazo como `7d` ou
+uma data `2026-11-01`), da mais nova para a mais antiga; `--limite` (padrão 30) e `--json`. É uma consulta só: processo, situação,
+solicitante e versão são filtrados no servidor, e o **período é aplicado depois de ler**, porque a faixa por data não filtrou no
+Fluig medido (devolveu nada). O valor de um campo do formulário ainda não é filtro. Só lê.
 
 O diagnóstico **só lê**: os comandos que ele sugere são impressos, nunca executados, e todo `request move` sugerido leva `--dry-run`.
 Cancelada ou finalizada diz quem, por quê e há quanto tempo, e que não há o que destravar.
@@ -1345,7 +1351,7 @@ o `--dry-run` depois (produção pede a senha digitada).
 
 ## Aba Diagnóstico na tela (`fluigctl ui`)
 
-A aba **Diagnóstico** traz para a tela seis ferramentas que antes eram só do terminal. Tudo nela **só lê**:
+A aba **Diagnóstico** traz para a tela sete ferramentas que antes eram só do terminal. Tudo nela **só lê**:
 
 - **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de
   erros e avisos e a lista do que cada regra confere. Mostra até 500 achados na tela (o resto, pelo terminal).
@@ -1361,6 +1367,8 @@ A aba **Diagnóstico** traz para a tela seis ferramentas que antes eram só do t
   inclua as que estão com pessoa. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do
   erro, processo, marca ou atividade; por padrão, causa) e **ordenar**, sem ler o servidor de novo. Falhas com o mesmo erro, só com
   número diferente (ids, datas), caem no mesmo grupo. *Diagnosticar* numa linha abre a ferramenta seguinte já com o número.
+- **Buscar solicitações** é o `fluigctl request find`: processo, situação, solicitante, versão e período de abertura. Cada linha
+  tem o botão *Diagnosticar*. Mostra as 500 mais novas.
 - **Diagnosticar solicitação** é o `fluigctl request diagnose`: o texto em português de por que ela está parada, com a opção de
   incluir as entradas do log do servidor que citam o número. O que ele sugere rodar **não é executado**.
   Abaixo do texto a tela mostra a **linha do tempo**, os **campos do formulário** (campo com nome de senha, token ou segredo aparece

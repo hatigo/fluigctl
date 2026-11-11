@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { DadosDaFila } from '../src/commands/request-fila.js';
+import type { FiltrosDaBusca } from '../src/commands/request-find.js';
 import type { Solicitacao } from '../src/commands/request.js';
 import { ErroFluigctl } from '../src/errors.js';
 import { ErroLogFluig, type ParametrosDeLog, type ResultadoLog } from '../src/fluig/logs.js';
@@ -14,7 +15,7 @@ import { startWebApp } from '../src/web/server.js';
 
 const SENHA = 'senha-diag-123';
 
-type Seams = { ler?: (host: string) => Lido; logs?: (p: ParametrosDeLog, host: string) => Promise<ResultadoLog>; fila?: (host: string, processo?: string) => DadosDaFila; solicitacao?: (id: number) => Solicitacao | undefined };
+type Seams = { busca?: (host: string, filtros: FiltrosDaBusca) => Array<Record<string, unknown>>; ler?: (host: string) => Lido; logs?: (p: ParametrosDeLog, host: string) => Promise<ResultadoLog>; fila?: (host: string, processo?: string) => DadosDaFila; solicitacao?: (id: number) => Solicitacao | undefined };
 async function fixture(t: test.TestContext, seams: Seams = {}) {
   const home = mkdtempSync(join(tmpdir(), 'web-diag-')), root = join(home, 'project'), config = join(home, 'config');
   mkdirSync(root, { recursive: true });
@@ -27,6 +28,7 @@ async function fixture(t: test.TestContext, seams: Seams = {}) {
       ler: async (server) => { lidos.push(server.host); return (seams.ler ?? (() => ({})))(server.host); },
       fila: async (server, _s, processo) => (seams.fila ?? (() => ({ abertas: [], movimentosAtivos: [], tarefasAbertas: [], falhas: [], nomesDeEstado: async () => new Map(), versaoEmUso: async () => undefined })))(server.host, processo),
       solicitacao: async (_server, _s, id) => { const s = (seams.solicitacao ?? (() => undefined))(id); if (!s) throw new ErroFluigctl(`a solicitação ${id} não existe em http://x`, 3); return { solicitacao: s, versaoEmUso: 9 }; },
+      busca: async (server, _s, filtros) => (seams.busca ?? (() => []))(server.host, filtros),
       logs: async (o) => (seams.logs ?? (async () => ({ entradas: [], posicao: 0, tamanho: 0, rotacionado: false, pulado: 0, arquivo: 'server.log' })))(o.parametros, o.server.host),
     },
   });
@@ -136,7 +138,7 @@ test('log: devolve as entradas e a posição; sem o dataset auxiliar devolve o c
 
 test('as rotas exigem a sessão e a origem desta página', async (t) => {
   const h = await fixture(t), ctx = await h.contexto();
-  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/solicitacao']) {
+  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/busca', '/api/diag/solicitacao']) {
     assert.equal((await h.post(rota, {}, ctx, {})).status, 403, `${rota} sem origem`);
     assert.equal((await h.post(rota, {}, ctx, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
     assert.equal((await fetch(h.origin + rota, { method: 'POST', headers: { origin: h.origin, 'content-type': 'application/json', ...ctx }, body: '{}' })).status, 401, `${rota} sem sessão`);
@@ -243,4 +245,21 @@ test('solicitação: traz os campos (credencial oculta), a linha do tempo e, da 
   assert.deepEqual(r.campos.map((c: { nome: string; valor: string }) => [c.nome, c.valor.length]), [['codColigada', 1], ['obs', 501], ['senhaRm', 8]]);
   assert.deepEqual(r.linhaDoTempo.map((m: { sequencia: number; estado: string; ativo: boolean }) => [m.sequencia, m.estado, m.ativo]), [[1, 'Início', false], [2, 'Envia ao RM', false], [3, 'Tratar erro', true]]);
   assert.deepEqual(r.codigo, [{ estado: 'Envia ao RM', arquivo: 'workflow/scripts/p.servicetask7.js', datasets: [{ nome: 'dsRm', arquivo: 'datasets/dsRm.js' }, { nome: 'dsFora' }], linha: 4, trecho: 'throw "IDMOV não existe no RM";' }]);
+});
+
+test('busca: os filtros chegam ao servidor, o período é aplicado na resposta, produção é bloqueada e a entrada é validada', async (t) => {
+  const pedidos: FiltrosDaBusca[] = [];
+  const linha = (id: number, status: number, abertaHa: number) => ({ 'workflowProcessPK.processInstanceId': id, processId: 'p', version: 3, status, requesterId: 'ana', startDateProcess: AGORA - abertaHa, endDateProcess: null });
+  const h = await fixture(t, { busca: (_host, f) => { pedidos.push(f); return [linha(1, 0, D), linha(2, 0, 40 * D)]; } });
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/busca', { server: 'hml', revision: lista.revision, processo: 'p', status: 'aberta', solicitante: 'ana', versao: 3, desde: '30d' }, ctx)).json();
+  assert.deepEqual([pedidos[0]!.processId, pedidos[0]!.situacao, pedidos[0]!.solicitante, pedidos[0]!.versao], ['p', 'aberta', 'ana', 3]);
+  assert.deepEqual([r.blocked, r.total, r.truncado, r.achadas.map((a: { id: number }) => a.id)], [false, 1, false, [1]], 'a de 40 dias fica fora do período');
+  assert.ok(!JSON.stringify(r).includes(SENHA));
+  const vazio = await (await h.post('/api/diag/busca', { server: 'hml', revision: lista.revision }, ctx)).json();
+  assert.equal(vazio.total, 2, 'sem filtro, tudo');
+  const prod = await (await h.post('/api/diag/busca', { server: 'producao', revision: lista.revision, processo: 'p' }, ctx)).json();
+  assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl request find --server producao --process p']);
+  assert.equal(pedidos.length, 2, 'produção não foi lida');
+  for (const ruim of [{ status: 'x' }, { processo: '../x' }, { solicitante: 'a b' }, { versao: 0 }, { desde: 'ontem' }, { desde: '2026-11-10', ate: '2026-11-01' }, { extra: 1 }]) assert.equal((await h.post('/api/diag/busca', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
 });

@@ -28,6 +28,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
       ler: async (server): Promise<Lido> => { lidos.push(server.host); return server.host === 'hml.exemplo'
         ? { datasets: new Map([['dsA', { codigo: 'a();\nb();\nc();' }], ['dsSoHml', { codigo: 'x();' }]]), eventos: new Map(), mecanismos: new Map() }
         : { datasets: new Map([['dsA', { codigo: 'a();\nB();\nc();' }], ['dsSoOutro', { codigo: 'y();' }]]), eventos: new Map(), mecanismos: new Map() }; },
+      busca: async () => [{ 'workflowProcessPK.processInstanceId': 32, processId: 'p', version: 9, status: 0, requesterId: 'ana', startDateProcess: Date.now() - 30 * 60_000, endDateProcess: null }, { 'workflowProcessPK.processInstanceId': 20, processId: 'p', version: 8, status: 2, requesterId: 'bia', startDateProcess: Date.now() - 9 * 86_400_000, endDateProcess: Date.now() - 8 * 86_400_000 }],
       fila: async () => ({
         abertas: [{ 'workflowProcessPK.processInstanceId': 31, processId: 'p', version: 9, status: 0 }, { 'workflowProcessPK.processInstanceId': 32, processId: 'p', version: 9, status: 0 }],
         movimentosAtivos: [{ 'processHistoryPK.processInstanceId': 31, 'processHistoryPK.movementSequence': 1, stateSequence: 12, movementDatetime: Date.now() - 5 * 86_400_000 }, { 'processHistoryPK.processInstanceId': 32, 'processHistoryPK.movementSequence': 1, stateSequence: 10, movementDatetime: Date.now() - 30 * 60_000 }],
@@ -177,9 +178,28 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await escolhe('catalog-server', 'hml');
   });
 
+  await t.test('buscar solicitações: lista pelo filtro, abre o diagnóstico da linha e produção não roda', async () => {
+    await b.click('#diag-kind-busca');
+    assert.equal(await b.evaluate('document.getElementById("diag-busca-run").disabled'), false);
+    await b.fill('diag-busca-solicitante', 'ana');
+    await b.click('#diag-busca-run');
+    await b.waitFor('document.querySelectorAll("#diag-busca-list .diag-item").length === 2');
+    assert.match(await texto('#diag-busca-summary'), /^2 solicitação\(ões\) encontrada\(s\)$/);
+    const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-busca-list .diag-item")].map(li=>[li.querySelector(".diag-sev").textContent,li.querySelector(".diag-where").textContent]))')) as string[][];
+    assert.deepEqual(linhas, [['aberta', '#32  p v9'], ['finalizada', '#20  p v8']]);
+    await b.evaluate('document.querySelectorAll("#diag-busca-list .diag-item button")[0].click()');
+    await b.waitFor('!document.getElementById("diag-solicitacao").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
+    await escolhe('catalog-server', 'producao');
+    await b.click('#diag-kind-busca');
+    await b.waitFor('/produção/.test(document.getElementById("diag-conn").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("diag-busca-run").disabled'), true, 'produção não roda pela tela');
+    await escolhe('catalog-server', 'hml');
+  });
+
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".diag-diff,.diag-log,pre")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
-    for (const kind of ['lint', 'usos', 'comparar', 'log', 'fila', 'solicitacao']) {
+    for (const kind of ['lint', 'usos', 'comparar', 'log', 'fila', 'busca', 'solicitacao']) {
       await b.click(`#diag-kind-${kind}`);
       for (const [w, h] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
         await b.viewport(w, h);

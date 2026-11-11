@@ -4,6 +4,7 @@ import { lintarPasta } from '../commands/lint.js';
 import { lerProjeto } from '../commands/usages.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from '../commands/process-versions.js';
 import { carregarDados, montarFila, paraMs, type DadosDaFila } from '../commands/request-fila.js';
+import { carregarBusca, lerFiltros, montarBusca, type FiltrosDaBusca } from '../commands/request-find.js';
 import { diagnosticar, formatarDiagnostico, type Diagnostico } from '../commands/request-diagnose.js';
 import { lerSolicitacao, type Solicitacao } from '../commands/request.js';
 import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado } from '../compare/compare.js';
@@ -29,6 +30,7 @@ export interface DiagnosticoOptions {
   logs?: (o: { server: Server; nome: string; senha: string; parametros: ParametrosDeLog }) => Promise<ResultadoLog>;
   /** Só para testes: os dados em lote da fila do suporte. */
   fila?: (server: Server, senha: string, processId?: string) => Promise<DadosDaFila>;
+  busca?: (server: Server, senha: string, filtros: FiltrosDaBusca) => Promise<Array<Record<string, unknown>>>;
   /** Só para testes: a solicitação e a versão que roda do processo dela. */
   solicitacao?: (server: Server, senha: string, id: number) => Promise<{ solicitacao: Solicitacao; versaoEmUso?: number }>;
 }
@@ -41,6 +43,7 @@ const so = (body: unknown, permitidas: string[]): Record<string, unknown> => {
 };
 /** A tela agrupa, ordena e filtra no navegador, então recebe mais do que mostra de uma vez. */
 const MAX_FILA = 1000;
+const MAX_BUSCA = 500;
 const CAMPO_SECRETO = /senha|password|passwd|token|secret|apikey/i;
 const MAX_CAMPOS = 200, MAX_VALOR = 500, MAX_MOVIMENTOS = 200;
 /**
@@ -174,6 +177,30 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
           const fila = await montarFila(dados, Date.now(), { paradaHumanaMs, todas: b['todas'] === true, nomesAte: 100, ...(typeof b['processo'] === 'string' ? { processId: b['processo'] } : {}) });
           acesso.validate();
           return { blocked: false as const, ...fila, itens: fila.itens.slice(0, MAX_FILA), truncado: fila.itens.length > MAX_FILA, totalItens: fila.itens.length };
+        } catch (erro) { return falha(erro); }
+      });
+    },
+
+    /** `request find`: as solicitações por processo, situação, solicitante, versão e período. Produção é bloqueada. */
+    busca(body: unknown) {
+      const b = so(body, ['server', 'revision', 'processo', 'status', 'solicitante', 'versao', 'desde', 'ate']);
+      const texto = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+      const processo = texto(b['processo']), solicitante = texto(b['solicitante']);
+      if (b['processo'] !== undefined && processo !== undefined && !/^[\w.-]{1,100}$/.test(processo)) return fail(400, 'Processo inválido.');
+      if (solicitante !== undefined && !/^[\w.@-]{1,100}$/.test(solicitante)) return fail(400, 'Solicitante inválido.');
+      let filtros: FiltrosDaBusca;
+      try {
+        filtros = lerFiltros({ status: texto(b['status']), process: processo, solicitante, versao: b['versao'] === undefined || b['versao'] === '' ? undefined : String(b['versao']), desde: texto(b['desde']), ate: texto(b['ate']) }, Date.now());
+      } catch (erro) { return fail(400, erro instanceof ErroFluigctl ? erro.message : 'Filtro inválido.'); }
+      return guarded(async () => {
+        const acesso = settings.access(b['server'], b['revision']);
+        const nome = String(b['server']);
+        if (acesso.server.prod) return bloqueado(nome, `fluigctl request find --server ${nome}${processo ? ` --process ${processo}` : ''}`);
+        try {
+          const linhas = await (options.busca ?? carregarBusca)(acesso.server, acesso.password, filtros);
+          const r = montarBusca(linhas, MAX_BUSCA, filtros);
+          acesso.validate();
+          return { blocked: false as const, achadas: r.achadas, total: r.total, truncado: r.total > r.achadas.length };
         } catch (erro) { return falha(erro); }
       });
     },

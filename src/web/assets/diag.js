@@ -3,8 +3,8 @@
  * dos arquivos do projeto vai ao DOM por textContent, nunca como HTML.
  */
 export function initDiag({ $, api, context }) {
-  const kinds = ['lint', 'usos', 'comparar', 'log', 'fila', 'solicitacao'];
-  const usaContexto = (k) => k === 'log' || k === 'fila' || k === 'solicitacao';
+  const kinds = ['lint', 'usos', 'comparar', 'log', 'fila', 'busca', 'solicitacao'];
+  const usaContexto = (k) => k === 'log' || k === 'fila' || k === 'busca' || k === 'solicitacao';
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
   const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
@@ -22,7 +22,7 @@ export function initDiag({ $, api, context }) {
     }
     if (kind !== 'log') stopFollow();
     currentKind = kind; syncControls();
-    if (kind === 'comparar' || kind === 'log' || kind === 'fila' || kind === 'solicitacao') void loadServers();
+    if (kind === 'comparar' || kind === 'log' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
     if (kind === 'lint') void loadRules();
   }
   for (const k of kinds) {
@@ -134,6 +134,7 @@ export function initDiag({ $, api, context }) {
     $('diag-log-run').disabled = !ok;
     $('diag-log-follow').disabled = $('diag-log-run').disabled;
     $('diag-fila-run').disabled = !ok;
+    $('diag-busca-run').disabled = !ok;
     $('diag-sol-run').disabled = !ok;
   }
   for (const id of ['diag-cmp-from', 'diag-cmp-to']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
@@ -276,6 +277,33 @@ export function initDiag({ $, api, context }) {
   }
   for (const id of ['diag-fila-texto', 'diag-fila-agrupar', 'diag-fila-ordem']) for (const ev of ['input', 'change']) $(id).addEventListener(ev, renderFila);
 
+  const SITUACAO = { aberta: 'aberta', cancelada: 'cancelada', finalizada: 'finalizada' };
+  async function runBusca() {
+    $('diag-busca-run').disabled = true; status('Buscando…', 'busy');
+    const note = $('diag-busca-note'); note.hidden = true; $('diag-busca-summary').hidden = true; clear($('diag-busca-list'));
+    try {
+      const body = { server: contextServer(), revision: catalog.revision, status: $('diag-busca-status').value };
+      for (const [campo, id] of [['processo', 'diag-busca-processo'], ['solicitante', 'diag-busca-solicitante'], ['desde', 'diag-busca-desde'], ['ate', 'diag-busca-ate']]) if ($(id).value.trim()) body[campo] = $(id).value.trim();
+      if ($('diag-busca-versao').value) body.versao = Number($('diag-busca-versao').value);
+      const r = await post('/api/diag/busca', body);
+      if (r.blocked) { blockedNote(note, r); return; }
+      const resumo = $('diag-busca-summary'); resumo.hidden = false;
+      resumo.textContent = r.total ? `${r.total} solicitação(ões) encontrada(s)${r.truncado ? `; mostrando as ${r.achadas.length} mais novas (refine o filtro ou use fluigctl request find --limite)` : ''}` : 'Nenhuma solicitação encontrada.';
+      const list = $('diag-busca-list'), dia = (ms) => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+      for (const a of r.achadas) {
+        const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', SITUACAO[a.situacao] || a.situacao), body2 = el('div'), button = el('button', 'button-small', 'Diagnosticar');
+        sev.dataset.nivel = a.situacao === 'aberta' ? 'aviso' : 'info'; button.type = 'button';
+        body2.append(el('div', 'diag-where', `#${a.id}  ${a.processId} v${a.versao}`), el('div', '', `${a.solicitante || '—'} · aberta em ${dia(a.abertaEmMs)}${a.fimMs ? ` · terminou em ${dia(a.fimMs)}` : ` · há ${idade(Date.now() - a.abertaEmMs)}`}`));
+        button.addEventListener('click', () => { $('diag-sol-numero').value = String(a.id); showKind('solicitacao'); void runSolicitacao(); });
+        li.append(sev, body2, button); list.append(li);
+      }
+      status(`${r.achadas.length} solicitação(ões) listada(s).`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { syncControls(); }
+  }
+  $('diag-busca-run').addEventListener('click', () => void runBusca());
+  for (const id of ['diag-busca-processo', 'diag-busca-solicitante', 'diag-busca-versao']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
+
   async function runFila() {
     $('diag-fila-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');
     const note = $('diag-fila-note'); note.hidden = true; fila = null; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
@@ -341,6 +369,7 @@ export function initDiag({ $, api, context }) {
     contextChanged() {
       stopFollow(); position = null; entries = []; renderLog();
       clear($('diag-fila-list')); fila = null; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
       void loadServers();
     },
   };

@@ -275,6 +275,7 @@
         <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
         <button id="diag-kind-log" type="button" role="tab" aria-selected="false" aria-controls="diag-log" tabindex="-1">Log do servidor</button>
         <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
+        <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
         <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
       </div>
       <p id="diag-conn" class="directory-note" hidden></p>
@@ -338,6 +339,20 @@
         </div>
         <p id="diag-fila-summary" class="directory-note" role="status" hidden></p>
         <ul id="diag-fila-list" class="diag-list" aria-label="Solicitações que pedem o suporte"></ul>
+      </div>
+      <div id="diag-busca" role="tabpanel" aria-labelledby="diag-kind-busca" class="diag-section" hidden>
+        <div class="sql-bar">
+          <label>Processo<input id="diag-busca-processo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="todos" aria-label="Processo"></label>
+          <label>Situação<select id="diag-busca-status" aria-label="Situação"><option value="todas">Todas</option><option value="aberta">Abertas</option><option value="finalizada">Finalizadas</option><option value="cancelada">Canceladas</option></select></label>
+          <label>Solicitante<input id="diag-busca-solicitante" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="login de quem abriu" aria-label="Solicitante"></label>
+          <label>Versão<input id="diag-busca-versao" type="number" min="1" step="1" aria-label="Versão do processo"></label>
+          <label>Aberta de<input id="diag-busca-desde" type="date" aria-label="Aberta a partir de"></label>
+          <label>até<input id="diag-busca-ate" type="date" aria-label="Aberta até"></label>
+          <button id="diag-busca-run" type="button" class="button-primary" disabled>Buscar</button>
+        </div>
+        <p id="diag-busca-note" class="directory-note" hidden></p>
+        <p id="diag-busca-summary" class="directory-note" role="status" hidden></p>
+        <ul id="diag-busca-list" class="diag-list" aria-label="Solicitações encontradas"></ul>
       </div>
       <div id="diag-solicitacao" role="tabpanel" aria-labelledby="diag-kind-solicitacao" class="diag-section" hidden>
         <div class="sql-bar">
