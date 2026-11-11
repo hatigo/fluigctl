@@ -23,7 +23,9 @@ export interface RegraInfo { id: string; severidade: Severidade; aplica: string;
 
 export const REGRAS: RegraInfo[] = [
   { id: 'sintaxe', severidade: 'erro', aplica: 'todo .js', descricao: 'o arquivo não é JavaScript válido' },
-  { id: 'es5-sintaxe', severidade: 'erro', aplica: 'servidor (Rhino)', descricao: 'sintaxe posterior ao ES5: let/const, arrow, template, destructuring, spread, default, for-of, class, async, ?. e ??' },
+  { id: 'es5-sintaxe', severidade: 'erro', aplica: 'servidor (Rhino)', descricao: 'sintaxe posterior ao ES5: arrow, template, destructuring, spread, default, for-of, class, async, ?. e ?? (let é permitido)' },
+  { id: 'convencao-const', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'const no código do servidor: prefira let ou var (o Rhino guarda o valor da primeira iteração de um const dentro de um laço)' },
+  { id: 'declaracao-repetida', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'let/const declarado duas vezes no mesmo escopo: é erro em JS moderno; as outras regras não rodam no arquivo' },
   { id: 'convencao-forEach', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'forEach é ES5 válido, mas a skill da equipe manda usar for' },
   { id: 'campo-desabilitado', severidade: 'erro', aplica: 'eventos e JS de formulário, HTML', descricao: 'disabled e setEnabled(false): o Fluig apaga o valor do campo desabilitado' },
   { id: 'interruptor-de-teste', severidade: 'erro', aplica: 'todo .js', descricao: 'USAR_STUB, MODO_TESTE ou MODO_DEBUG ligado (true) no código' },
@@ -119,7 +121,7 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
     const e = erro as { message: string; loc?: Pos };
     const posicao = e.loc ?? { line: 1, column: 0 };
     if (classe === 'rhino' && /has already been declared/.test(e.message)) {
-      add(posicao, 'es5-sintaxe', 'erro', `${e.message.replace(/\s*\(\d+:\d+\)$/, '')}: let/const repetido no mesmo escopo, que o Rhino do Fluig (ES5) não tem; use var (as outras regras não rodaram neste arquivo)`);
+      add(posicao, 'declaracao-repetida', 'aviso', `${e.message.replace(/\s*\(\d+:\d+\)$/, '')}: let/const declarado duas vezes no mesmo escopo é erro em JS moderno, e o Rhino pode aceitar; use var ou outro nome (as outras regras não rodaram neste arquivo)`);
     } else {
       add(posicao, 'sintaxe', 'erro', `JavaScript inválido: ${e.message.replace(/\s*\(\d+:\d+\)$/, '')} (o lint só entende JavaScript padrão e a extensão for each do Rhino)`);
     }
@@ -133,7 +135,10 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
     const dentroDePadrao = pais.some((p) => p.type === 'ObjectPattern' || p.type === 'ArrayPattern');
     if (rhino) {
       switch (n.type) {
-        case 'VariableDeclaration': if (n['kind'] !== 'var') es5(n, n['kind'] as string); break;
+        case 'VariableDeclaration':
+          // let é permitido. const vira aviso: o Rhino guarda o valor da primeira iteração de um const declarado dentro de um laço.
+          if (n['kind'] === 'const') add(loc(n), 'convencao-const', 'aviso', 'const no código do servidor: prefira let ou var (o Rhino guarda o valor da primeira iteração de um const dentro de um laço)');
+          break;
         case 'ArrowFunctionExpression': es5(n, 'função de seta (=>)'); break;
         case 'TemplateLiteral': es5(n, 'template string (`...`)'); break;
         case 'ObjectPattern': case 'ArrayPattern': es5(n, 'destructuring'); break;

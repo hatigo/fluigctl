@@ -1083,7 +1083,7 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 
 | Regra | | O que acha |
 |---|---|---|
-| `es5-sintaxe` | erro | `let`/`const`, `=>`, template string, destructuring, spread, valor padrão, `for...of`, `class`, `async`, `?.`, `??`, `**` e propriedade abreviada no código do servidor |
+| `es5-sintaxe` | erro | `=>`, template string, destructuring, spread, valor padrão, `for...of`, `class`, `async`, `?.`, `??`, `**` e propriedade abreviada no código do servidor. **`let` é permitido** |
 | `sintaxe` | erro | arquivo que não é JavaScript (um XML com extensão `.js`, por exemplo) |
 | `campo-desabilitado` | erro | `<input|select|textarea disabled>`, `setEnabled(false)` e `.prop/.attr("disabled", …)` em formulário |
 | `interruptor-de-teste` | erro | `USAR_STUB`, `MODO_TESTE` ou `MODO_DEBUG` igual a `true` |
@@ -1091,6 +1091,8 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 | `default-fixo` | aviso | `getConstraintValue(c, "X", "valor")`: padrão literal, possível valor de teste esquecido |
 | `service-task-vazia` | aviso | `function servicetaskN` sem comando e sem comentário |
 | `credencial-no-codigo` | aviso | `password`, `senha`, `token`, `secret` ou `apiKey` recebendo um texto fixo (a mensagem diz o nome, nunca o valor) |
+| `convencao-const` | aviso | `const` no código do servidor: prefira `let` ou `var` (o Rhino guarda o valor da primeira iteração de um `const` dentro de um laço) |
+| `declaracao-repetida` | aviso | `let`/`const` declarado duas vezes no mesmo escopo: é erro em JS moderno e o Rhino pode aceitar; as outras regras não rodam nesse arquivo |
 | `convencao-forEach` | aviso | `forEach` no servidor: é ES5 válido, mas a skill da equipe manda usar `for` |
 
 O que **não** confere: comparação de `String(x)` com texto Java, comentários só em ASCII, e o que depende de
@@ -1099,8 +1101,8 @@ extensão do Rhino que o template do Studio usa, é aceito. Pastas ocultas (`.gi
 `workflow/.resources`) e `node_modules` ficam de fora; widgets (`wcm/`) também, porque trazem bibliotecas e
 bundles de terceiros.
 
-Em código antigo o número de erros é alto (milhares de `let`/`const` em projetos de clientes). Para o dia
-a dia use `lint --changed`, que olha só o que você mexeu.
+Em código antigo ainda há muito `const`, que aparece como aviso (milhares em projetos de clientes; os erros ficam em dezenas).
+Para o dia a dia use `lint --changed`, que olha só o que você mexeu.
 
 ## Comparar dois servidores (`fluigctl compare`)
 

@@ -19,7 +19,7 @@ test('classeDoArquivo: o que roda no servidor, o que roda no navegador e o que f
 
 test('ES5: cada sintaxe posterior ao ES5 vira um erro com linha e coluna, e o código ES5 passa limpo', () => {
   const moderno: Array<[string, string]> = [
-    ['let x = 1;', 'let'], ['const x = 1;', 'const'], ['var f = (a) => a;', 'função de seta'], ['var s = `a${1}`;', 'template string'],
+    ['var f = (a) => a;', 'função de seta'], ['var s = `a${1}`;', 'template string'],
     ['var {a} = o;', 'destructuring'], ['var [a] = o;', 'destructuring'], ['f(...xs);', 'spread/rest'], ['function f(a = 1) {}', 'valor padrão'],
     ['for (var x of xs) {}', 'for...of'], ['class A {}', 'class'], ['async function f() {}', 'async'], ['var o = a?.b;', 'encadeamento opcional'],
     ['var o = a ?? b;', 'coalescência nula'], ['var o = 2 ** 3;', 'operador **'], ['var o = {a};', 'propriedade abreviada'], ['var o = {[k]: 1};', 'propriedade abreviada'],
@@ -36,26 +36,36 @@ test('ES5: cada sintaxe posterior ao ES5 vira um erro com linha e coluna, e o c�
   assert.deepEqual(lintarArquivo(ds, es5), []);
 });
 
+test('let é permitido; const é só aviso de convenção; var passa limpo', () => {
+  assert.deepEqual(regras(ds, 'let x = 1;\nfor (let i = 0; i < 3; i++) { let y = i; }\n'), []);
+  const c = lintarArquivo(ds, '\n  const x = 1;\n');
+  assert.deepEqual(c.map((a) => [a.regra, a.severidade, a.linha]), [['convencao-const', 'aviso', 2]]);
+  assert.match(c[0]!.mensagem, /prefira let ou var.*laço/);
+  assert.deepEqual(regras(ds, 'const a = 1; const b = 2;'), ['convencao-const', 'convencao-const']);
+  assert.deepEqual(regras(ds, 'var x = 1;'), []);
+  assert.deepEqual(regras('forms/formA/main.js', 'const x = 1;'), [], 'no navegador, const vale');
+});
+
 test('um destructuring é um achado só, não um por propriedade nem por valor padrão', () => {
   assert.equal(lintarArquivo(ds, 'var {a, b = 2} = o;').filter((a) => a.regra === 'es5-sintaxe').length, 1);
 });
 
 test('for each é extensão do Rhino que o Fluig executa: não é erro, e as outras regras continuam valendo', () => {
   assert.deepEqual(regras(ds, 'function f(cs) {\n  for each (c in cs) { x(c); }\n}\n'), []);
-  assert.deepEqual(regras(ds, 'for each(c in cs) { let y = 1; }'), ['es5-sintaxe']);
+  assert.deepEqual(regras(ds, 'for each(c in cs) { var f = (a) => a; }'), ['es5-sintaxe']);
 });
 
-test('JavaScript inválido é erro de sintaxe; let repetido, que o Rhino não tem, é erro de ES5', () => {
+test('JavaScript inválido é erro de sintaxe; let/const repetido é aviso próprio e diz que as outras regras não rodaram', () => {
   const a = lintarArquivo(ds, '<xml><a/></xml>');
   assert.deepEqual(a.map((x) => [x.regra, x.severidade, x.linha]), [['sintaxe', 'erro', 1]]);
   const b = lintarArquivo(ds, 'let a = 1;\nlet a = 2;\n');
-  assert.deepEqual(b.map((x) => [x.regra, x.linha]), [['es5-sintaxe', 2]]);
-  assert.match(b[0]!.mensagem, /repetido no mesmo escopo/);
+  assert.deepEqual(b.map((x) => [x.regra, x.severidade, x.linha]), [['declaracao-repetida', 'aviso', 2]]);
+  assert.match(b[0]!.mensagem, /duas vezes no mesmo escopo.*as outras regras não rodaram/);
 });
 
 test('JS de formulário no navegador pode ser moderno: o ES5 vale só no servidor', () => {
   assert.deepEqual(regras('forms/formA/main.js', 'const f = (a) => `${a}`;\nlet {x} = o;\n'), []);
-  assert.deepEqual(regras('forms/formA/events/displayFields.js', 'const f = 1;\n'), ['es5-sintaxe']);
+  assert.deepEqual(regras('forms/formA/events/displayFields.js', 'var f = (a) => a;\n'), ['es5-sintaxe']);
 });
 
 test('forEach no servidor é aviso de convenção, não erro', () => {
@@ -113,7 +123,7 @@ test('credencial no código é aviso, e a mensagem não repete o valor', () => {
 test('todas as regras que o lint emite estão listadas em REGRAS', () => {
   const ids = new Set(REGRAS.map((r) => r.id));
   assert.equal(ids.size, REGRAS.length);
-  for (const id of ['sintaxe', 'es5-sintaxe', 'convencao-forEach', 'campo-desabilitado', 'interruptor-de-teste', 'default-fixo', 'service-task-vazia', 'evento-lanca', 'credencial-no-codigo']) assert.ok(ids.has(id), id);
+  for (const id of ['sintaxe', 'es5-sintaxe', 'convencao-const', 'declaracao-repetida', 'convencao-forEach', 'campo-desabilitado', 'interruptor-de-teste', 'default-fixo', 'service-task-vazia', 'evento-lanca', 'credencial-no-codigo']) assert.ok(ids.has(id), id);
 });
 
 test('comando lint: confere a pasta, ignora pastas ocultas, sai com 1 com erro e aceita --changed no git', () => {
@@ -134,14 +144,14 @@ test('comando lint: confere a pasta, ignora pastas ocultas, sai com 1 com erro e
     mkdirSync(join(pasta, 'datasets'), { recursive: true });
     mkdirSync(join(pasta, '.worktrees', 'x', 'datasets'), { recursive: true });
     mkdirSync(join(pasta, 'forms', 'formA'), { recursive: true });
-    writeFileSync(join(pasta, 'datasets', 'dsA.js'), 'function createDataset() {\n  const x = 1;\n}\n');
+    writeFileSync(join(pasta, 'datasets', 'dsA.js'), 'function createDataset() {\n  var x = (a) => a;\n}\n');
     writeFileSync(join(pasta, 'datasets', 'dsOk.js'), 'function createDataset() { try { return 1; } catch (e) { return 2; } }\n');
-    writeFileSync(join(pasta, '.worktrees', 'x', 'datasets', 'dsCopia.js'), 'const y = 2;\n');
+    writeFileSync(join(pasta, '.worktrees', 'x', 'datasets', 'dsCopia.js'), 'var y = (a) => a;\n');
     writeFileSync(join(pasta, 'forms', 'formA', 'main.js'), 'const f = () => 1;\n');
     process.chdir(pasta);
     assert.equal(rodar(), 1);
     assert.equal(saidas.length, 1);
-    assert.match(saidas[0]!, /^datasets\/dsA\.js:2:3  erro  es5-sintaxe  const /);
+    assert.match(saidas[0]!, /^datasets\/dsA\.js:2:11  erro  es5-sintaxe  função de seta /);
     assert.match(erros[0]!, /^3 arquivo\(s\) conferido\(s\): 1 erro\(s\), 0 aviso\(s\) — es5-sintaxe 1$/);
     assert.equal(rodar('datasets/dsOk.js'), undefined, 'arquivo limpo sai com 0');
     assert.equal(rodar('--json', 'datasets/dsOk.js'), undefined);
@@ -159,9 +169,9 @@ test('comando lint: confere a pasta, ignora pastas ocultas, sai com 1 com erro e
     git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'base');
     assert.equal(rodar('--changed'), undefined, 'nada alterado: nada a conferir');
     assert.match(erros[0]!, /^0 arquivo\(s\) conferido\(s\)/);
-    writeFileSync(join(pasta, 'datasets', 'dsOk.js'), 'let z = 1;\n');
+    writeFileSync(join(pasta, 'datasets', 'dsOk.js'), 'var z = (a) => a;\n');
     assert.equal(rodar('--changed'), 1);
-    assert.match(saidas[0]!, /^datasets\/dsOk\.js:1:1  erro  es5-sintaxe/);
+    assert.match(saidas[0]!, /^datasets\/dsOk\.js:1:9  erro  es5-sintaxe/);
     assert.equal(saidas.length, 1, 'dsA.js tem erro mas não mudou');
   } finally {
     process.chdir(anterior);

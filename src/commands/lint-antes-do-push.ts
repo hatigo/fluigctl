@@ -81,8 +81,10 @@ export async function lintAntesDoPush(tipo: string, argv: string[], escrever: (l
   try { c = conferir(await arquivosDoPush(tipo, argv)); } catch { return { conferidos: 0, achados: [] }; }
   if (c.achados.length === 0) return c;
   const erros = c.achados.filter((a) => a.severidade === 'erro').length;
+  // Só cabem 10 linhas: os erros vão primeiro, senão uma dezena de avisos de const os esconderia.
+  const ordenados = [...c.achados.filter((a) => a.severidade === 'erro'), ...c.achados.filter((a) => a.severidade !== 'erro')];
   escrever(`lint: ${erros} erro(s) e ${c.achados.length - erros} aviso(s) em ${c.conferidos} arquivo(s) que vão ser publicados. Não bloqueia; confira (--no-lint para não conferir):`);
-  for (const a of c.achados.slice(0, MAX_MOSTRADOS)) escrever(`  ${a.arquivo}:${a.linha}:${a.coluna}  ${a.severidade}  ${a.regra}  ${a.mensagem}`);
+  for (const a of ordenados.slice(0, MAX_MOSTRADOS)) escrever(`  ${a.arquivo}:${a.linha}:${a.coluna}  ${a.severidade}  ${a.regra}  ${a.mensagem}`);
   if (c.achados.length > MAX_MOSTRADOS) escrever(`  ... mais ${c.achados.length - MAX_MOSTRADOS}: rode fluigctl lint <arquivo> para ver todos`);
   return c;
 }

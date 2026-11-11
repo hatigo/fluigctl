@@ -8,7 +8,7 @@ import test from 'node:test';
 import { arquivosDoPush, lintAntesDoPush } from '../src/commands/lint-antes-do-push.js';
 import { lintarArquivo } from '../src/lint/lint.js';
 
-const RUIM = 'var MODO_TESTE = true;\nfunction createDataset() {\n    const ds = 1;\n}\n';
+const RUIM = 'var MODO_TESTE = true;\nfunction createDataset() {\n    var ds = (a) => a;\n}\n';
 const LIMPO = 'function createDataset() {\n    try { return 1; } catch (e) { return 2; }\n}\n';
 
 test('lintarArquivo: a classe forçada vale mesmo quando o caminho não diz o que o arquivo é', () => {
@@ -53,20 +53,35 @@ test('lintAntesDoPush: mostra no máximo 10, conta o resto, fica quieto quando e
   const anterior = process.cwd();
   try {
     process.chdir(pasta);
-    writeFileSync('muitos.js', Array.from({ length: 14 }, (_, i) => `let v${i} = ${i};`).join('\n'));
+    writeFileSync('muitos.js', Array.from({ length: 14 }, (_, i) => `var v${i} = (a) => ${i};`).join('\n'));
     writeFileSync('limpo.js', LIMPO);
     const linhas: string[] = [];
     const c = await lintAntesDoPush('dataset', ['muitos.js'], (l) => linhas.push(l));
     assert.equal(c.achados.length, 14);
     assert.match(linhas[0]!, /^lint: 14 erro\(s\) e 0 aviso\(s\) em 1 arquivo\(s\) que vão ser publicados\. Não bloqueia; confira \(--no-lint para não conferir\):$/);
     assert.equal(linhas.length, 1 + 10 + 1);
-    assert.match(linhas[1]!, /^ {2}muitos\.js:1:1 {2}erro {2}es5-sintaxe {2}let /);
+    assert.match(linhas[1]!, /^ {2}muitos\.js:1:10 {2}erro {2}es5-sintaxe {2}função de seta /);
     assert.equal(linhas.at(-1), '  ... mais 4: rode fluigctl lint <arquivo> para ver todos');
     linhas.length = 0;
     assert.deepEqual((await lintAntesDoPush('dataset', ['limpo.js'], (l) => linhas.push(l))).achados, []);
     assert.equal(linhas.length, 0);
     assert.deepEqual((await lintAntesDoPush('dataset', ['nao-existe.js'], (l) => linhas.push(l))).achados, []);
     assert.equal(linhas.length, 0);
+  } finally { process.chdir(anterior); rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('lintAntesDoPush: os erros vêm antes dos avisos, mesmo que apareçam mais adiante no arquivo', async () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'lintpush4-'));
+  const anterior = process.cwd();
+  try {
+    process.chdir(pasta);
+    writeFileSync('misto.js', `${Array.from({ length: 12 }, (_, i) => `const c${i} = ${i};`).join('\n')}\nvar MODO_TESTE = true;\n`);
+    const linhas: string[] = [];
+    await lintAntesDoPush('dataset', ['misto.js'], (l) => linhas.push(l));
+    assert.match(linhas[0]!, /^lint: 1 erro\(s\) e 12 aviso\(s\)/);
+    assert.match(linhas[1]!, /misto\.js:13:5 {2}erro {2}interruptor-de-teste/, 'o erro da linha 13 aparece antes dos 12 avisos de const');
+    assert.match(linhas[2]!, /aviso {2}convencao-const/);
+    assert.equal(linhas.at(-1), '  ... mais 3: rode fluigctl lint <arquivo> para ver todos');
   } finally { process.chdir(anterior); rmSync(pasta, { recursive: true, force: true }); }
 });
 
