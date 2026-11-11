@@ -95,6 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
+| `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
 | `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
@@ -1270,6 +1271,22 @@ Por isso a pasta tem que ser **nova ou vazia e fora de um repositório git** (`-
 as pastas saem com permissão 700 e os arquivos com 600, e no fim o comando lista os arquivos com possível
 credencial: só o caminho, a linha e o nome da variável, nunca o valor. Não coloque a pasta no git nem a
 compartilhe sem tirar isso.
+
+## Estado dos servidores (`fluigctl status`)
+
+```sh
+fluigctl status                                   # todos os cadastrados que não são produção
+fluigctl status --server cetenco-hml --server rm-cetenco-hml
+fluigctl status --producao --timeout 20           # inclui produção; espera até 20 s por servidor
+fluigctl status --sem-datasets --json
+```
+
+Uma linha por servidor Fluig e por RM: responde ou não, em quantos ms, se o cadastro (`companyId` e `userCode`) bate com
+o servidor, e a versão dos datasets auxiliares do fluigctl (`dsFluigctlSql` e `dsFluigctlLog`): **atual**,
+**desatualizado** (o fluigctl usa outra versão: rode `sql install` ou `logs install`) ou **não instalado**. No RM, se a
+leitura das consultas funciona. Só lê. Servidor **de produção fica de fora por padrão**, porque cada consulta abre uma
+sessão (que ocupa licença): ele só entra se você o nomear com `--server` ou usar `--producao`. Um servidor sem senha
+cadastrada aparece como "sem senha" e nada é tentado nele.
 
 ## O que mudou no git
 
