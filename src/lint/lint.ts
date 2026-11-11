@@ -229,9 +229,12 @@ function lintarHtml(arquivo: string, texto: string): Achado[] {
   return achados;
 }
 
-/** Confere um arquivo. `caminho` usa `/` e é relativo ao projeto; `undefined` na classe = nada a conferir. */
-export function lintarArquivo(caminho: string, texto: string): Achado[] {
-  const classe = classeDoArquivo(caminho);
+/**
+ * Confere um arquivo. `caminho` usa `/` e é relativo ao projeto; `undefined` na classe = nada a conferir. `classeForcada` vale
+ * quando quem chama já sabe o que o arquivo é (o `push dataset` sabe que é código de servidor, esteja onde estiver).
+ */
+export function lintarArquivo(caminho: string, texto: string, classeForcada?: Classe): Achado[] {
+  const classe = classeForcada ?? classeDoArquivo(caminho);
   if (!classe) return POR_ARQUIVO_VAZIO;
   if (classe === 'html') return lintarHtml(caminho, texto);
   const achados = lintarJs(caminho, texto, classe);

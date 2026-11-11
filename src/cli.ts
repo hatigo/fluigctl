@@ -66,6 +66,7 @@ import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
+import { lintAntesDoPush } from './commands/lint-antes-do-push.js';
 import { USO_PULL_ALL, comandoPullAll } from './commands/pull-all.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
@@ -238,7 +239,8 @@ Códigos de saída — nada é escrito quando o código é 2 a 6:
   6  ambíguo ou sem correspondência; a mensagem diz a flag que resolve
   7  o servidor Fluig recusou a operação
 
---dry-run existe em todo push e pull: mostra o alvo e o que mudaria, sem escrever.`;
+--dry-run existe em todo push e pull: mostra o alvo e o que mudaria, sem escrever.
+O push confere o código com o lint antes de enviar e avisa no erro padrão, sem bloquear; --no-lint desliga.`;
 
 
 async function comandoServer(argv: string[]): Promise<void> {
@@ -471,6 +473,10 @@ async function comandoPush(argv: string[]): Promise<void> {
     );
   }
   if (tipo === 'sentence') return pushSentenceCli(argv.slice(1));
+  // O lint avisa antes de publicar e nunca bloqueia; --no-lint pula. A flag sai daqui: cada push tem um parser estrito.
+  const semLint = argv.includes('--no-lint');
+  if (semLint) argv = argv.filter((a) => a !== '--no-lint');
+  if (!semLint) await lintAntesDoPush(tipo, argv.slice(1));
   if (tipo === 'process') return pushProcessCli(argv.slice(1));
   if (tipo === 'widget') return pushWcmCli(argv.slice(1), 'widget');
   if (tipo === 'layout') return pushWcmCli(argv.slice(1), 'layout');

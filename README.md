@@ -99,7 +99,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
 | `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
 | `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
-| `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor) | pronto; conferido em 11 projetos reais |
+| `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor; também avisa antes de cada `push`) | pronto; conferido em 11 projetos reais |
 | `push dataset` | pronto |
 | `push form` | pronto |
 | `push widget` | pronto (widgets sem Java) |
@@ -706,6 +706,11 @@ subprocessos, segurança e regras de anexos, campos descritores, configuração
 mobile, propriedades estendidas e componentes gráficos são reconstruídos. Se a
 definição trouxer um tipo ou uma referência incoerente que não possa ser
 representada no `.process`, ele recusa antes de gravar.
+
+**O `lint` avisa antes de publicar.** `push dataset`, `event`, `mechanism`, `process`, `diagram` e `form` conferem só os
+arquivos que vão ser enviados (o código de servidor em ES5, o formulário em `disabled` e interruptor de teste) e mostram o
+que acharam no erro padrão, antes de falar com o servidor. **Não bloqueia**: o código antigo tem milhares de erros de
+ES5, e bloquear tornaria o `push` inutilizável. Fica quieto quando não há nada. `--no-lint` desliga.
 
 Formulário exige escolher a versão: `--keep-version` sobrescreve a ativa (só
 mudou JS, CSS, texto), `--new-version` cria a próxima (ganhou campo — o servidor
