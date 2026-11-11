@@ -226,6 +226,14 @@ como está, a partir do histórico, das tarefas e das observações que o Fluig 
 - **`--log`** acrescenta as entradas do `server.log` que citam o número, no período que cobre os movimentos (precisa do dataset de
   log; em produção use `fluigctl logs`, que pede a senha digitada). `--json` dá a estrutura.
 
+**A fila do suporte.** `fluigctl request stuck --server <nome>` lista **todas** as solicitações abertas com problema, da mais antiga
+para a mais nova, com o número para levar ao `request diagnose`. As marcas: **PARADA** (service task esperando o job há mais de
+10 min), **FALHOU** (já está na tarefa de tratamento depois de uma falha de service task, com a tentativa), **SEM-DONO** (tarefa de
+pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PESSOA** (tarefa com uma pessoa há mais que isso). O
+resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
+todas as abertas, `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
+da Cetenco, 208 abertas em cerca de 4 s).
+
 O diagnóstico **só lê**: os comandos que ele sugere são impressos, nunca executados, e todo `request move` sugerido leva `--dry-run`.
 Cancelada ou finalizada diz quem, por quê e há quanto tempo, e que não há o que destravar.
 

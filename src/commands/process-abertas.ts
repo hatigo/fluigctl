@@ -5,7 +5,7 @@ import { ErroFluigctl } from '../errors.js';
 import { consultarDataset } from '../fluig/dataset-rest.js';
 import { login } from '../fluig/session.js';
 import { semControle } from '../saida-segura.js';
-import { versoesDoProcesso } from './process-versions.js';
+import { carregarTodasAsVersoes, versoesDoProcesso } from './process-versions.js';
 
 export const USO_ABERTAS = `  fluigctl process open-requests [<processId>] --server <nome> [--lista] [--json]
       as solicitações ABERTAS de cada processo (ou de um), contadas por versão do processo, marcando as que estão numa versão
@@ -25,6 +25,7 @@ export interface FontesAbertas {
 export function fontesDoServidor(server: Server, senha: string): FontesAbertas {
   const url = serverUrl(server);
   let cookie: string | undefined;
+  let versoes: Record<string, unknown>[] | undefined;
   return {
     async abertas(processId) {
       cookie ??= await login(url, server.username, senha);
@@ -32,7 +33,8 @@ export function fontesDoServidor(server: Server, senha: string): FontesAbertas {
       return (await consultarDataset(url, cookie, { nome: 'workflowProcess', restricoes }))?.linhas ?? [];
     },
     async versaoEmUso(processId) {
-      try { return (await versoesDoProcesso({ server, senha, prompt: async () => '' }, processId)).find((v) => v.emUso)?.versao; } catch { return undefined; }
+      // Todas as versões de uma vez (uma consulta), em vez de um login e uma consulta por processo.
+      try { return (await versoesDoProcesso({ server, senha, prompt: async () => '', linhas: (versoes ??= await carregarTodasAsVersoes(server, senha)) }, processId)).find((v) => v.emUso)?.versao; } catch { return undefined; }
     },
   };
 }

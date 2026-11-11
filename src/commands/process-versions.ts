@@ -40,9 +40,20 @@ async function linhasDoDataset(o: OpcoesVersoes, processId: string): Promise<Rec
   const cookie = await login(url, o.server.username, o.senha);
   const r = await consultarDataset(url, cookie, {
     nome: 'processDefinitionVersion',
+    campos: COLUNAS_DE_VERSAO,
     restricoes: [{ campo: 'processDefinitionVersionPK.processId', inicial: processId, final: processId, tipo: 1 }],
   });
   return r?.linhas ?? [];
+}
+
+/** As linhas de `processDefinitionVersion` de TODOS os processos, de uma vez (uma consulta); `versoesDoProcesso` aceita isso em `linhas` e calcula por processo sem voltar ao servidor. */
+/** Só estas colunas: o dataset traz também o diagrama e o formulário, e pedir tudo leva 3 s por processo (31 s para todos) contra 150 ms. */
+const COLUNAS_DE_VERSAO = ['processDefinitionVersionPK.processId', 'processDefinitionVersionPK.version', 'active', 'editionMode', 'blockedVersion'];
+
+export async function carregarTodasAsVersoes(server: Server, senha: string): Promise<Record<string, unknown>[]> {
+  const url = serverUrl(server);
+  const cookie = await login(url, server.username, senha);
+  return (await consultarDataset(url, cookie, { nome: 'processDefinitionVersion', campos: COLUNAS_DE_VERSAO }))?.linhas ?? [];
 }
 
 export async function versoesDoProcesso(o: OpcoesVersoes, processId: string): Promise<VersaoProcesso[]> {
