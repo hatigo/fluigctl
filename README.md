@@ -94,6 +94,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram check` (confere um `.process` editado fora do Studio: referências do Graphiti, fluxos × formas, textos sem fonte, losangos sem pontos e formas sem o visual do Studio (`--fix` acrescenta), elementos sem saída ou sem entrada e o padrão das service tasks; `--fix` também devolve ao canto da tarefa a bolinha de erro que o Studio deixou solta) | pronto; os 96 `.process` salvos pelo Studio nos workspaces passam sem erro de estrutura |
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
+| `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
 | `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor) | pronto; conferido em 11 projetos reais |
 | `push dataset` | pronto |
 | `push form` | pronto |
@@ -1079,6 +1080,28 @@ bundles de terceiros.
 
 Em código antigo o número de erros é alto (milhares de `let`/`const` em projetos de clientes). Para o dia
 a dia use `lint --changed`, que olha só o que você mexeu.
+
+## Comparar dois servidores (`fluigctl compare`)
+
+```sh
+fluigctl compare --from cetenco-hml --to cetenco-prod             # datasets, eventos e mecanismos
+fluigctl compare --from cetenco-hml --to cetenco-prod --only processos
+fluigctl compare --from cetenco-hml --to cetenco-prod --show datasets:dsSTGReembolsoObterNaturezas
+fluigctl compare --from cetenco-hml --to cetenco-prod --json
+```
+
+Responde "o que falta subir para produção?". Lê dos dois servidores (só lê, produção inclusive, como o `pull`)
+e agrupa cada tipo em: **iguais**, **diferentes** (o código muda), **só a descrição**, **só na origem** (falta no
+destino: candidato a subir), **só no destino** e **ilegíveis** (o servidor listou, mas não deu para ler: nada se
+afirma sobre ele, e o motivo das primeiras falhas vai para o erro padrão). Fim de linha, espaço no fim e o
+latin1 do Studio não contam como diferença. `--show [tipo:]nome` mostra a diferença de um item no estilo do git
+(`-` na origem, `+` no destino); o código mostrado pode ter dados sensíveis.
+
+- **Compara:** datasets custom (código e descrição), eventos globais, mecanismos de atribuição e, com
+  `--only processos`, os scripts de cada processo. **Não compara** diagramas, formulários nem widgets.
+- **Velocidade:** datasets e mecanismos vêm em poucos segundos (180 datasets, cerca de 5 s). Os processos
+  são lidos um por vez, porque duas exportações ao mesmo tempo falham ou se misturam; 16 processos levam
+  cerca de 10 s por servidor.
 
 ## O que mudou no git
 
