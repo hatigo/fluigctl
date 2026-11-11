@@ -273,7 +273,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|fluig\/sql|diag)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -1084,6 +1084,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     workspace = next;
     catalogServers = { servers: next.servers, revision: next.serversRevision };
     rmArea?.contextChanged(previous, next);
+    if (previous && previous.server !== next.server) diagArea?.contextChanged();
     if (previous && previous.revision !== next.revision) closeFormPreview();
     if (previous && previous.revision !== next.revision) {
       importArea?.contextChanged();
@@ -1575,7 +1576,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   $('export-recover').addEventListener('click', () => void recoverExport());
 
   sqlArea = initSql({ $, api, askConfirmation });
-  diagArea = initDiag({ $, api });
+  diagArea = initDiag({ $, api, context: () => workspace?.server });
   rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });
   importArea = initDatasetImport({ $, api, askConfirmation, workspace: () => workspace, session: token,
     ready: () => !!workspace && !contextBusy && !fileBusy && !catalogBusy && !serverBusy && !exportBusy && !exportUnresolved && !rmArea?.blocksContext(),

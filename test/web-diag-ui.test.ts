@@ -114,8 +114,11 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
 
   await t.test('log: lê, acompanha só o que veio depois, avisa quando o dataset falta e não instala', async () => {
     await b.click('#diag-kind-log');
-    await b.waitFor('document.querySelectorAll("#diag-log-server option").length === 4');
-    await escolhe('diag-log-server', 'hml');
+    await b.waitFor('/Escolha uma Conexão Fluig no cabeçalho/.test(document.getElementById("diag-conn").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("diag-log-run").disabled'), true, 'sem conexão no cabeçalho não lê');
+    assert.equal(await b.evaluate('document.getElementById("diag-log-server") === null'), true, 'não há outro seletor de servidor');
+    await escolhe('catalog-server', 'hml');
+    await b.waitFor('/Conexão Fluig: hml\\./.test(document.getElementById("diag-conn").textContent) && !document.getElementById("diag-log-run").disabled');
     await b.click('#diag-log-run');
     await b.waitFor('/primeira/.test(document.getElementById("diag-log-out").textContent)');
     assert.match(await texto('#diag-status'), /1 entrada\(s\) de C:\\fluig\\server\.log/);
@@ -134,9 +137,8 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
 
   await t.test('fila do suporte e diagnóstico: lista o que pede atenção, abre o diagnóstico a partir da linha e bloqueia produção', async () => {
     await b.click('#diag-kind-fila');
-    await b.waitFor('document.querySelectorAll("#diag-fila-server option").length === 4');
-    assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled'), true);
-    await escolhe('diag-fila-server', 'hml');
+    assert.match(await texto('#diag-conn'), /^Conexão Fluig: hml\./);
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled'), false);
     await b.click('#diag-fila-run');
     await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
     assert.match(await texto('#diag-fila-summary'), /2 aberta\(s\) · 1 PARADA · 0 FALHOU · 1 SEM-DONO · 0 COM-PESSOA · 0 em versão anterior/);
@@ -151,7 +153,11 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.evaluate('(()=>{const n=document.getElementById("diag-sol-numero");n.value="999";})()');
     await b.click('#diag-sol-run');
     await b.waitFor('/não existe/.test(document.getElementById("diag-status").textContent)');
-    assert.equal(await b.evaluate('[...document.querySelectorAll("#diag-sol-server option, #diag-fila-server option")].filter(o=>o.value==="producao").every(o=>o.disabled)'), true, 'produção não é selecionável');
+    await escolhe('catalog-server', 'producao');
+    await b.waitFor('/produção/.test(document.getElementById("diag-conn").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("diag-sol-run").disabled && document.getElementById("diag-fila-run").disabled'), true, 'produção não roda pela tela');
+    assert.equal(await b.evaluate('document.getElementById("diag-sol-out").textContent'), '', 'a troca de conexão limpa o resultado');
+    await escolhe('catalog-server', 'hml');
   });
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {

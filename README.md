@@ -1362,6 +1362,9 @@ A aba **Diagnóstico** traz para a tela seis ferramentas que antes eram só do t
 - **Diagnosticar solicitação** é o `fluigctl request diagnose`: o texto em português de por que ela está parada, com a opção de
   incluir as entradas do log do servidor que citam o número. O que ele sugere rodar **não é executado**.
 
+**O servidor de Log, Fila e Diagnosticar é a Conexão Fluig do cabeçalho**: essas ferramentas não têm seletor próprio (só o Comparar
+escolhe origem e destino). Trocar a conexão no cabeçalho limpa o que estava na tela.
+
 **Servidor de produção fica de fora**, como na Consulta SQL: aparece desabilitado na lista e o comando de terminal correspondente
 é mostrado. Não existe tela para `promote`, `status` nem `pull all`: são do terminal.
 

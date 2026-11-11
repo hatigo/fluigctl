@@ -277,6 +277,7 @@
         <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
         <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
       </div>
+      <p id="diag-conn" class="directory-note" hidden></p>
       <p id="diag-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha uma ferramenta.</p>
       <div id="diag-lint" role="tabpanel" aria-labelledby="diag-kind-lint" class="diag-section">
         <div class="sql-bar">
@@ -312,7 +313,6 @@
       </div>
       <div id="diag-log" role="tabpanel" aria-labelledby="diag-kind-log" class="diag-section" hidden>
         <div class="sql-bar">
-          <label>Servidor<select id="diag-log-server" aria-label="Servidor Fluig"></select></label>
           <label>Entradas<input id="diag-log-linhas" type="number" min="1" max="5000" value="200" aria-label="Quantas entradas"></label>
           <label>Texto<input id="diag-log-grep" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Filtrar por texto"></label>
           <label>Nível<select id="diag-log-nivel" aria-label="Nível mínimo"><option value="">Todos</option><option>WARN</option><option>ERROR</option><option>FATAL</option></select></label>
@@ -325,7 +325,6 @@
       </div>
       <div id="diag-fila" role="tabpanel" aria-labelledby="diag-kind-fila" class="diag-section" hidden>
         <div class="sql-bar">
-          <label>Servidor<select id="diag-fila-server" aria-label="Servidor Fluig"></select></label>
           <label>Processo<input id="diag-fila-processo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="todos" aria-label="Filtrar por processo"></label>
           <label>Parada há<select id="diag-fila-parada" aria-label="Tarefa humana parada há"><option value="12h">12 horas</option><option value="3d" selected>3 dias</option><option value="7d">7 dias</option></select></label>
           <label class="diag-check"><input type="checkbox" id="diag-fila-todas"> Incluir as que estão com pessoa</label>
@@ -337,7 +336,6 @@
       </div>
       <div id="diag-solicitacao" role="tabpanel" aria-labelledby="diag-kind-solicitacao" class="diag-section" hidden>
         <div class="sql-bar">
-          <label>Servidor<select id="diag-sol-server" aria-label="Servidor Fluig"></select></label>
           <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
           <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>
           <button id="diag-sol-run" type="button" class="button-primary" disabled>Diagnosticar</button>

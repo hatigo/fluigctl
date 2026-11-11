@@ -2,12 +2,17 @@
  * Aba "Diagnóstico": o lint, o "onde é usado", a comparação de servidores, o log, a fila do suporte e o diagnóstico de uma solicitação. Tudo só lê. O texto que vem do servidor, do banco ou
  * dos arquivos do projeto vai ao DOM por textContent, nunca como HTML.
  */
-export function initDiag({ $, api }) {
+export function initDiag({ $, api, context }) {
   const kinds = ['lint', 'usos', 'comparar', 'log', 'fila', 'solicitacao'];
+  const usaContexto = (k) => k === 'log' || k === 'fila' || k === 'solicitacao';
+  /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
+  const contextServer = () => context() || '';
+  const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
   const status = (text, tone = 'info') => { $('diag-status').textContent = text; $('diag-status').dataset.tone = tone; };
   const clear = (el) => el.replaceChildren();
   const el = (tag, className, text) => { const e = document.createElement(tag); if (className) e.className = className; if (text !== undefined) e.textContent = text; return e; };
 
+  let currentKind = 'lint';
   function showKind(kind) {
     for (const k of kinds) {
       const active = k === kind;
@@ -16,6 +21,7 @@ export function initDiag({ $, api }) {
       $(`diag-${k}`).hidden = !active;
     }
     if (kind !== 'log') stopFollow();
+    currentKind = kind; syncControls();
     if (kind === 'comparar' || kind === 'log' || kind === 'fila' || kind === 'solicitacao') void loadServers();
     if (kind === 'lint') void loadRules();
   }
@@ -111,7 +117,7 @@ export function initDiag({ $, api }) {
   let catalog = null;
   async function loadServers() {
     try { catalog = await api('/api/servers'); } catch (error) { status(error.message, 'error'); return; }
-    for (const id of ['diag-cmp-from', 'diag-cmp-to', 'diag-log-server', 'diag-fila-server', 'diag-sol-server']) {
+    for (const id of ['diag-cmp-from', 'diag-cmp-to']) {
       const select = $(id), previous = select.value; clear(select);
       select.append(new Option(catalog.servers.length ? 'Escolha o servidor…' : 'Nenhum servidor Fluig cadastrado', ''));
       for (const server of catalog.servers) { const o = new Option(server.name + (server.prod ? ' (produção: pelo terminal)' : ''), server.name); o.disabled = !!server.prod; select.append(o); }
@@ -122,12 +128,15 @@ export function initDiag({ $, api }) {
   function syncControls() {
     const from = $('diag-cmp-from').value, to = $('diag-cmp-to').value;
     $('diag-cmp-run').disabled = !catalog || !from || !to || from === to;
-    $('diag-log-run').disabled = !catalog || !$('diag-log-server').value;
+    const conn = $('diag-conn'), nome = contextServer(), ok = !!catalog && !!nome && !contextIsProd();
+    conn.hidden = !usaContexto(currentKind);
+    conn.textContent = !nome ? 'Escolha uma Conexão Fluig no cabeçalho para usar esta ferramenta.' : contextIsProd() ? `Conexão Fluig: ${nome} (produção). A tela não lê produção: use o terminal.` : `Conexão Fluig: ${nome}. Para trocar, use o seletor do cabeçalho.`;
+    $('diag-log-run').disabled = !ok;
     $('diag-log-follow').disabled = $('diag-log-run').disabled;
-    $('diag-fila-run').disabled = !catalog || !$('diag-fila-server').value;
-    $('diag-sol-run').disabled = !catalog || !$('diag-sol-server').value;
+    $('diag-fila-run').disabled = !ok;
+    $('diag-sol-run').disabled = !ok;
   }
-  for (const id of ['diag-cmp-from', 'diag-cmp-to', 'diag-log-server', 'diag-fila-server', 'diag-sol-server']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
+  for (const id of ['diag-cmp-from', 'diag-cmp-to']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
 
   /* ------------------------------ Comparar servidores ------------------------------ */
   let compareId = null;
@@ -175,7 +184,7 @@ export function initDiag({ $, api }) {
   let position = null, timer = null, entries = [];
   const MAX_ENTRIES = 3000;
   function logParams(extra = {}) {
-    const p = { server: $('diag-log-server').value, revision: catalog.revision, linhas: Number($('diag-log-linhas').value) || 200, ...extra };
+    const p = { server: contextServer(), revision: catalog.revision, linhas: Number($('diag-log-linhas').value) || 200, ...extra };
     if ($('diag-log-grep').value) p.grep = $('diag-log-grep').value;
     if ($('diag-log-nivel').value) p.nivel = $('diag-log-nivel').value;
     return p;
@@ -229,7 +238,7 @@ export function initDiag({ $, api }) {
     $('diag-fila-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');
     const note = $('diag-fila-note'); note.hidden = true; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
     try {
-      const body = { server: $('diag-fila-server').value, revision: catalog.revision, paradaHa: $('diag-fila-parada').value, todas: $('diag-fila-todas').checked };
+      const body = { server: contextServer(), revision: catalog.revision, paradaHa: $('diag-fila-parada').value, todas: $('diag-fila-todas').checked };
       if ($('diag-fila-processo').value.trim()) body.processo = $('diag-fila-processo').value.trim();
       const r = await post('/api/diag/fila', body);
       if (r.blocked) { blockedNote(note, r); return; }
@@ -240,7 +249,7 @@ export function initDiag({ $, api }) {
         const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', i.marcas.join(' ')), body2 = el('div'), button = el('button', 'button-small', 'Diagnosticar');
         sev.dataset.nivel = i.marcas.includes('FALHOU') || i.marcas.includes('PARADA') ? 'erro' : 'aviso'; button.type = 'button';
         body2.append(el('div', 'diag-where', `#${i.id}  ${i.processId} v${i.versao}${i.desatualizada ? ` (em uso: v${i.versaoEmUso})` : ''}  há ${idade(i.idadeMs)}`), el('div', '', `${i.estados.join(', ') || '—'} · ${i.responsaveis.join(', ') || '—'}${i.tentativaDaFalha ? ` · falhou na tentativa ${i.tentativaDaFalha}` : ''}`));
-        button.addEventListener('click', () => { $('diag-sol-server').value = $('diag-fila-server').value; $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
+        button.addEventListener('click', () => { $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
         li.append(sev, body2, button); list.append(li);
       }
       status(r.itens.length ? `${r.itens.length} solicitação(ões) pedem atenção.` : 'Nenhuma solicitação pede atenção.', 'success');
@@ -250,10 +259,9 @@ export function initDiag({ $, api }) {
   async function runSolicitacao() {
     const numero = Number($('diag-sol-numero').value), note = $('diag-sol-note'); note.hidden = true;
     if (!Number.isInteger(numero) || numero < 1) { status('Informe o número da solicitação.', 'error'); return; }
-    if (!$('diag-sol-server').value) { status('Escolha o servidor.', 'error'); return; }
     $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = '';
     try {
-      const r = await post('/api/diag/solicitacao', { server: $('diag-sol-server').value, revision: catalog.revision, numero, log: $('diag-sol-log').checked });
+      const r = await post('/api/diag/solicitacao', { server: contextServer(), revision: catalog.revision, numero, log: $('diag-sol-log').checked });
       if (r.blocked) { blockedNote(note, r); return; }
       $('diag-sol-out').textContent = r.texto; status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
     } catch (error) { status(error.message, 'error'); }
@@ -265,7 +273,13 @@ export function initDiag({ $, api }) {
   $('diag-sol-numero').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runSolicitacao(); } });
 
   return {
-    show() { void loadRules(); if (['diag-comparar', 'diag-log', 'diag-fila', 'diag-solicitacao'].some((id) => !$(id).hidden)) void loadServers(); },
+    show() { void loadRules(); void loadServers(); },
     hide() { stopFollow(); },
+    /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
+    contextChanged() {
+      stopFollow(); position = null; entries = []; renderLog();
+      clear($('diag-fila-list')); $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      void loadServers();
+    },
   };
 }
