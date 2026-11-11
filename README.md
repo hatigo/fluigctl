@@ -94,6 +94,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram check` (confere um `.process` editado fora do Studio: referências do Graphiti, fluxos × formas, textos sem fonte, losangos sem pontos e formas sem o visual do Studio (`--fix` acrescenta), elementos sem saída ou sem entrada e o padrão das service tasks; `--fix` também devolve ao canto da tarefa a bolinha de erro que o Studio deixou solta) | pronto; os 96 `.process` salvos pelo Studio nos workspaces passam sem erro de estrutura |
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
+| `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor) | pronto; conferido em 11 projetos reais |
 | `push dataset` | pronto |
 | `push form` | pronto |
 | `push widget` | pronto (widgets sem Java) |
@@ -1043,6 +1044,42 @@ A aba **Consulta SQL** da tela (`fluigctl ui`) tem um editor com autocomplete do
 começo; Ctrl+Espaço abre a lista e Ctrl+Enter executa. Escolha a base (RM ou Fluig) e o servidor. O
 resultado mostra as primeiras 200 linhas e exporta CSV (`;`, UTF-8, com a proteção contra fórmula), Excel (.xlsx) e JSON.
 
+## Conferir o código antes de publicar (`fluigctl lint`)
+
+```sh
+fluigctl lint                    # a pasta atual
+fluigctl lint datasets/ forms/formReembolso/events/displayFields.js
+fluigctl lint --changed          # só o que o git alterou (com --since <ref>, desde esse commit)
+fluigctl lint --strict --json    # aviso também faz sair com 1; saída em JSON
+fluigctl lint --regras           # as regras, o que cada uma confere e a severidade
+```
+
+Confere o código contra as regras da skill `fluig-patterns`, **sem servidor e sem rede**, e imprime
+`arquivo:linha:coluna  severidade  regra  mensagem`. Sai com **1** se achar erro (aviso só com `--strict`).
+O código do servidor (datasets, `workflow/scripts`, mecanismos, eventos globais e `forms/*/events`) roda em
+Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do formulário não leva a regra de ES5.
+
+| Regra | | O que acha |
+|---|---|---|
+| `es5-sintaxe` | erro | `let`/`const`, `=>`, template string, destructuring, spread, valor padrão, `for...of`, `class`, `async`, `?.`, `??`, `**` e propriedade abreviada no código do servidor |
+| `sintaxe` | erro | arquivo que não é JavaScript (um XML com extensão `.js`, por exemplo) |
+| `campo-desabilitado` | erro | `<input|select|textarea disabled>`, `setEnabled(false)` e `.prop/.attr("disabled", …)` em formulário |
+| `interruptor-de-teste` | erro | `USAR_STUB`, `MODO_TESTE` ou `MODO_DEBUG` igual a `true` |
+| `evento-lanca` | aviso | `throw` fora de `try/catch` em `beforeStateEntry`, `beforeTaskSave`, `afterProcessCreate` e `createDataset` (a service task lança de propósito e não entra) |
+| `default-fixo` | aviso | `getConstraintValue(c, "X", "valor")`: padrão literal, possível valor de teste esquecido |
+| `service-task-vazia` | aviso | `function servicetaskN` sem comando e sem comentário |
+| `credencial-no-codigo` | aviso | `password`, `senha`, `token`, `secret` ou `apiKey` recebendo um texto fixo (a mensagem diz o nome, nunca o valor) |
+| `convencao-forEach` | aviso | `forEach` no servidor: é ES5 válido, mas a skill da equipe manda usar `for` |
+
+O que **não** confere: comparação de `String(x)` com texto Java, comentários só em ASCII, e o que depende de
+saber o que o servidor tem (dataset que não existe, grupo `suporte_processos`). O `for each (x in y)`,
+extensão do Rhino que o template do Studio usa, é aceito. Pastas ocultas (`.git`, `.worktrees`,
+`workflow/.resources`) e `node_modules` ficam de fora; widgets (`wcm/`) também, porque trazem bibliotecas e
+bundles de terceiros.
+
+Em código antigo o número de erros é alto (milhares de `let`/`const` em projetos de clientes). Para o dia
+a dia use `lint --changed`, que olha só o que você mexeu.
+
 ## O que mudou no git
 
 ```sh
@@ -1511,6 +1548,7 @@ outra fonte (um `.ttf`, ou `arial` para as larguras embutidas do Windows).
 | | |
 |---|---|
 | 0 | sucesso |
+| 1 | `lint` achou erro (ou aviso, com `--strict`); fora dele, falha inesperada |
 | 2 | uso inválido |
 | 3 | config ou arquivo não encontrado |
 | 4 | credencial ausente ou recusada |

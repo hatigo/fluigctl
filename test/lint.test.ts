@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { comandoLint } from '../src/commands/lint.js';
+import { classeDoArquivo, lintarArquivo, REGRAS } from '../src/lint/lint.js';
+
+const regras = (caminho: string, texto: string): string[] => lintarArquivo(caminho, texto).map((a) => a.regra);
+const ds = 'datasets/dsFoo.js';
+
+test('classeDoArquivo: o que roda no servidor, o que roda no navegador e o que fica de fora', () => {
+  for (const c of ['datasets/dsA.js', 'datasets/solicitação de compras/dsA.js', 'forms/formA/events/displayFields.js', 'forms/001 - formB/events/validateForm.js', 'events/afterProcessCreate.js', 'mechanisms/MEC_STG_X.js', 'workflow/scripts/p.servicetask1.js']) assert.equal(classeDoArquivo(c), 'rhino', c);
+  assert.equal(classeDoArquivo('forms/formA/main.js'), 'cliente');
+  assert.equal(classeDoArquivo('forms/formA/formA.html'), 'html');
+  for (const c of ['wcm/widget/w/src/main/webapp/resources/js/app.js', 'forms/formA/lib.min.js', 'node_modules/x/datasets/a.js', 'README.md', 'sentencas/a.sql', 'workflow/diagrams/p.process', 'pagina.html']) assert.equal(classeDoArquivo(c), undefined, c);
+});
+
+test('ES5: cada sintaxe posterior ao ES5 vira um erro com linha e coluna, e o código ES5 passa limpo', () => {
+  const moderno: Array<[string, string]> = [
+    ['let x = 1;', 'let'], ['const x = 1;', 'const'], ['var f = (a) => a;', 'função de seta'], ['var s = `a${1}`;', 'template string'],
+    ['var {a} = o;', 'destructuring'], ['var [a] = o;', 'destructuring'], ['f(...xs);', 'spread/rest'], ['function f(a = 1) {}', 'valor padrão'],
+    ['for (var x of xs) {}', 'for...of'], ['class A {}', 'class'], ['async function f() {}', 'async'], ['var o = a?.b;', 'encadeamento opcional'],
+    ['var o = a ?? b;', 'coalescência nula'], ['var o = 2 ** 3;', 'operador **'], ['var o = {a};', 'propriedade abreviada'], ['var o = {[k]: 1};', 'propriedade abreviada'],
+    ['var o = {m() {}};', 'propriedade abreviada'], ['function* g() {}', 'generator'],
+  ];
+  for (const [codigo, trecho] of moderno) {
+    const achados = lintarArquivo(ds, `\n  ${codigo}\n`).filter((a) => a.regra === 'es5-sintaxe');
+    assert.ok(achados.length >= 1, `${codigo} devia ser recusado`);
+    assert.equal(achados[0]!.severidade, 'erro');
+    assert.equal(achados[0]!.linha, 2, codigo);
+    assert.ok(achados[0]!.mensagem.includes(trecho), `${codigo}: ${achados[0]!.mensagem}`);
+  }
+  const es5 = `function createDataset(fields, constraints) {\n  var ds = DatasetBuilder.newDataset();\n  for (var i = 0; i < 3; i++) { ds.addColumn("C" + i); }\n  var o = { a: 1, get b() { return 2; } };\n  try { return ds; } catch (e) { log.error(String(e)); return ds; }\n}\n`;
+  assert.deepEqual(lintarArquivo(ds, es5), []);
+});
+
+test('um destructuring é um achado só, não um por propriedade nem por valor padrão', () => {
+  assert.equal(lintarArquivo(ds, 'var {a, b = 2} = o;').filter((a) => a.regra === 'es5-sintaxe').length, 1);
+});
+
+test('for each é extensão do Rhino que o Fluig executa: não é erro, e as outras regras continuam valendo', () => {
+  assert.deepEqual(regras(ds, 'function f(cs) {\n  for each (c in cs) { x(c); }\n}\n'), []);
+  assert.deepEqual(regras(ds, 'for each(c in cs) { let y = 1; }'), ['es5-sintaxe']);
+});
+
+test('JavaScript inválido é erro de sintaxe; let repetido, que o Rhino não tem, é erro de ES5', () => {
+  const a = lintarArquivo(ds, '<xml><a/></xml>');
+  assert.deepEqual(a.map((x) => [x.regra, x.severidade, x.linha]), [['sintaxe', 'erro', 1]]);
+  const b = lintarArquivo(ds, 'let a = 1;\nlet a = 2;\n');
+  assert.deepEqual(b.map((x) => [x.regra, x.linha]), [['es5-sintaxe', 2]]);
+  assert.match(b[0]!.mensagem, /repetido no mesmo escopo/);
+});
+
+test('JS de formulário no navegador pode ser moderno: o ES5 vale só no servidor', () => {
+  assert.deepEqual(regras('forms/formA/main.js', 'const f = (a) => `${a}`;\nlet {x} = o;\n'), []);
+  assert.deepEqual(regras('forms/formA/events/displayFields.js', 'const f = 1;\n'), ['es5-sintaxe']);
+});
+
+test('forEach no servidor é aviso de convenção, não erro', () => {
+  const a = lintarArquivo(ds, 'xs.forEach(function (x) { f(x); });');
+  assert.deepEqual(a.map((x) => [x.regra, x.severidade]), [['convencao-forEach', 'aviso']]);
+  assert.deepEqual(regras('forms/formA/main.js', 'xs.forEach(function (x) { f(x); });'), []);
+});
+
+test('campo desabilitado: setEnabled(false), prop/attr disabled no JS do formulário e <input disabled> no HTML', () => {
+  assert.deepEqual(regras('forms/formA/events/enableFields.js', 'function enableFields(form) { form.setEnabled(false); form.setEnabled(true); }'), ['campo-desabilitado']);
+  assert.deepEqual(regras('forms/formA/main.js', '$("#a").prop("disabled", true);\n$("#b").attr("disabled", "disabled");\n$("#c").prop("disabled", false);\n$("#d").prop("readonly", true);'), ['campo-desabilitado', 'campo-desabilitado']);
+  const html = '<form name="form">\n  <input type="text" name="a" disabled>\n  <select name="b" disabled="disabled"></select>\n  <textarea disabled></textarea>\n  <input name="c" readonly>\n  <button disabled>Enviar</button>\n  <select name="d"><option disabled>-</option></select>\n</form>';
+  const a = lintarArquivo('forms/formA/formA.html', html);
+  assert.deepEqual(a.map((x) => [x.regra, x.severidade, x.linha]), [['campo-desabilitado', 'erro', 2], ['campo-desabilitado', 'erro', 3], ['campo-desabilitado', 'erro', 4]]);
+  assert.match(a[0]!.mensagem, /<input disabled>/);
+});
+
+test('interruptor de teste ligado é erro; desligado não', () => {
+  assert.deepEqual(regras(ds, 'var USAR_STUB = true;\nvar MODO_TESTE = false;\nMODO_DEBUG = true;\nvar OUTRA = true;'), ['interruptor-de-teste', 'interruptor-de-teste']);
+  assert.equal(lintarArquivo('forms/formA/main.js', 'var MODO_TESTE = true;')[0]?.regra, 'interruptor-de-teste');
+});
+
+test('getConstraintValue com valor padrão literal é aviso; sem padrão ou com padrão vazio, não', () => {
+  const a = lintarArquivo(ds, 'var a = getConstraintValue(c, "IDMOV", "459741");\nvar b = getConstraintValue(c, "IDMOV");\nvar d = getConstraintValue(c, "X", "");\nvar e = getConstraintValue(c, "Y", v);');
+  assert.deepEqual(a.map((x) => [x.regra, x.severidade, x.linha]), [['default-fixo', 'aviso', 1]]);
+});
+
+test('service task vazia: aviso só quando não tem comando nem comentário', () => {
+  const p = 'workflow/scripts/p.servicetask39.js';
+  assert.deepEqual(regras(p, 'function servicetask39(attempt, message) {}'), ['service-task-vazia']);
+  assert.deepEqual(regras(p, 'function servicetask39(attempt, message) {\n  // pendente: integrar com o RM (SC 1234)\n}'), []);
+  assert.deepEqual(regras(p, 'function servicetask39(attempt, message) { log.info("x"); }'), []);
+  assert.deepEqual(regras(p, 'function auxiliar() {}'), []);
+});
+
+test('evento que lança fora de try/catch: aviso; dentro do try, não; no catch, sim; função aninhada não conta', () => {
+  const ev = 'events/afterProcessCreate.js';
+  assert.deepEqual(regras(ev, 'function afterProcessCreate(id) {\n  throw "x";\n}'), ['evento-lanca']);
+  assert.deepEqual(regras(ev, 'function afterProcessCreate(id) {\n  try { throw "x"; } catch (e) { log.error(String(e)); }\n}'), []);
+  assert.deepEqual(regras(ev, 'function afterProcessCreate(id) {\n  try { f(); } catch (e) { throw e; }\n}'), ['evento-lanca']);
+  assert.deepEqual(regras(ev, 'function afterProcessCreate(id) {\n  try { f(); } finally { throw "x"; }\n}'), ['evento-lanca']);
+  assert.deepEqual(regras(ev, 'function afterProcessCreate(id) {\n  var g = function () { throw "x"; };\n}'), []);
+  assert.deepEqual(regras('workflow/scripts/p.servicetask1.js', 'function servicetask1(a, m) {\n  throw "mensagem para o suporte";\n}'), [], 'a service task lança de propósito');
+  const d = lintarArquivo(ds, 'function createDataset(f, c) {\n  throw "x";\n}');
+  assert.match(d[0]!.mensagem, /STATUS=ERROR e MESSAGE/);
+});
+
+test('credencial no código é aviso, e a mensagem não repete o valor', () => {
+  const segredo = 'S3gred0-Muito-Secreto';
+  const a = lintarArquivo(ds, `var password = "${segredo}";\nvar o = { token: "${segredo}" };\nvar senha = "";\nvar token = obter();\nvar nome = "${segredo}";`);
+  assert.deepEqual(a.map((x) => [x.regra, x.linha]), [['credencial-no-codigo', 1], ['credencial-no-codigo', 2]]);
+  assert.ok(a.every((x) => !x.mensagem.includes(segredo)));
+});
+
+test('todas as regras que o lint emite estão listadas em REGRAS', () => {
+  const ids = new Set(REGRAS.map((r) => r.id));
+  assert.equal(ids.size, REGRAS.length);
+  for (const id of ['sintaxe', 'es5-sintaxe', 'convencao-forEach', 'campo-desabilitado', 'interruptor-de-teste', 'default-fixo', 'service-task-vazia', 'evento-lanca', 'credencial-no-codigo']) assert.ok(ids.has(id), id);
+});
+
+test('comando lint: confere a pasta, ignora pastas ocultas, sai com 1 com erro e aceita --changed no git', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'lint-cli-'));
+  const anterior = process.cwd();
+  const saidas: string[] = [], erros: string[] = [];
+  const log = console.log, err = console.error;
+  const rodar = (...args: string[]): number | undefined => {
+    saidas.length = 0; erros.length = 0; process.exitCode = undefined;
+    console.log = (...p: unknown[]) => { saidas.push(p.join(' ')); };
+    console.error = (...p: unknown[]) => { erros.push(p.join(' ')); };
+    try { comandoLint(args); } finally { console.log = log; console.error = err; }
+    const codigo = process.exitCode as number | undefined;
+    process.exitCode = undefined;
+    return codigo;
+  };
+  try {
+    mkdirSync(join(pasta, 'datasets'), { recursive: true });
+    mkdirSync(join(pasta, '.worktrees', 'x', 'datasets'), { recursive: true });
+    mkdirSync(join(pasta, 'forms', 'formA'), { recursive: true });
+    writeFileSync(join(pasta, 'datasets', 'dsA.js'), 'function createDataset() {\n  const x = 1;\n}\n');
+    writeFileSync(join(pasta, 'datasets', 'dsOk.js'), 'function createDataset() { try { return 1; } catch (e) { return 2; } }\n');
+    writeFileSync(join(pasta, '.worktrees', 'x', 'datasets', 'dsCopia.js'), 'const y = 2;\n');
+    writeFileSync(join(pasta, 'forms', 'formA', 'main.js'), 'const f = () => 1;\n');
+    process.chdir(pasta);
+    assert.equal(rodar(), 1);
+    assert.equal(saidas.length, 1);
+    assert.match(saidas[0]!, /^datasets\/dsA\.js:2:3  erro  es5-sintaxe  const /);
+    assert.match(erros[0]!, /^3 arquivo\(s\) conferido\(s\): 1 erro\(s\), 0 aviso\(s\) — es5-sintaxe 1$/);
+    assert.equal(rodar('datasets/dsOk.js'), undefined, 'arquivo limpo sai com 0');
+    assert.equal(rodar('--json', 'datasets/dsOk.js'), undefined);
+    assert.deepEqual(JSON.parse(saidas[0]!), { conferidos: 1, erros: 0, avisos: 0, achados: [] });
+    writeFileSync(join(pasta, 'datasets', 'dsW.js'), 'xs.forEach(function (x) {});\n');
+    assert.equal(rodar('datasets/dsW.js'), undefined, 'aviso sozinho sai com 0');
+    assert.equal(rodar('--strict', 'datasets/dsW.js'), 1, 'e sai com 1 com --strict');
+    assert.throws(() => rodar('nao-existe'), /não encontrei/);
+    assert.throws(() => rodar('--since', 'HEAD'), /--since vale só com --changed/);
+    assert.throws(() => rodar('--changed', 'datasets'), /não os dois/);
+    rodar('--regras');
+    assert.equal(saidas.length, REGRAS.length);
+    // --changed: só o que o git alterou.
+    const git = (...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: pasta, encoding: 'utf8' });
+    git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'base');
+    assert.equal(rodar('--changed'), undefined, 'nada alterado: nada a conferir');
+    assert.match(erros[0]!, /^0 arquivo\(s\) conferido\(s\)/);
+    writeFileSync(join(pasta, 'datasets', 'dsOk.js'), 'let z = 1;\n');
+    assert.equal(rodar('--changed'), 1);
+    assert.match(saidas[0]!, /^datasets\/dsOk\.js:1:1  erro  es5-sintaxe/);
+    assert.equal(saidas.length, 1, 'dsA.js tem erro mas não mudou');
+  } finally {
+    process.chdir(anterior);
+    console.log = log; console.error = err;
+    rmSync(pasta, { recursive: true, force: true });
+  }
+});

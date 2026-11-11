@@ -63,6 +63,7 @@ import type { ContextoPreview, ModoPreview } from './form/frame-api.js';
 import { runWebApp } from './web/session.js';
 import { USO_DB, comandoDb } from './commands/db.js';
 import { USO_SQL, comandoSql } from './commands/sql.js';
+import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
@@ -163,6 +164,8 @@ ${USO_RM}
 ${USO_DB}
 
 ${USO_SQL}
+
+${USO_LINT}
 
   fluigctl changed [--since <ref>] [--server <nome>]
       lista o que mudou no git como artefatos do Fluig e sugere o comando de cada um; não envia nada
@@ -1624,6 +1627,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));
   if (comando === 'changed') return comandoChanged(argv.slice(1));
+  if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'push') return comandoPush(argv.slice(1));
   if (comando === 'pull') return comandoPull(argv.slice(1));
 

@@ -1,0 +1,239 @@
+import { parse as parseJs, type Node } from 'acorn';
+import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5';
+
+/**
+ * Confere o código de um projeto Fluig contra as regras mecânicas da skill fluig-patterns, sem rede.
+ * O script do servidor roda em Rhino (ES5): sintaxe moderna só falha quando o Fluig executa. Módulo puro,
+ * texto entra e achados saem; ler arquivos e imprimir é do comando.
+ */
+export type Severidade = 'erro' | 'aviso';
+/** `rhino`: roda no servidor (ES5 obrigatório). `cliente`: roda no navegador. `html`: página de formulário. */
+export type Classe = 'rhino' | 'cliente' | 'html';
+
+export interface Achado {
+  arquivo: string;
+  linha: number;
+  coluna: number;
+  regra: string;
+  severidade: Severidade;
+  mensagem: string;
+}
+
+export interface RegraInfo { id: string; severidade: Severidade; aplica: string; descricao: string }
+
+export const REGRAS: RegraInfo[] = [
+  { id: 'sintaxe', severidade: 'erro', aplica: 'todo .js', descricao: 'o arquivo não é JavaScript válido' },
+  { id: 'es5-sintaxe', severidade: 'erro', aplica: 'servidor (Rhino)', descricao: 'sintaxe posterior ao ES5: let/const, arrow, template, destructuring, spread, default, for-of, class, async, ?. e ??' },
+  { id: 'convencao-forEach', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'forEach é ES5 válido, mas a skill da equipe manda usar for' },
+  { id: 'campo-desabilitado', severidade: 'erro', aplica: 'eventos e JS de formulário, HTML', descricao: 'disabled e setEnabled(false): o Fluig apaga o valor do campo desabilitado' },
+  { id: 'interruptor-de-teste', severidade: 'erro', aplica: 'todo .js', descricao: 'USAR_STUB, MODO_TESTE ou MODO_DEBUG ligado (true) no código' },
+  { id: 'default-fixo', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'getConstraintValue com valor padrão literal: padrão de teste esquecido no código' },
+  { id: 'service-task-vazia', severidade: 'aviso', aplica: 'workflow/scripts', descricao: 'função servicetaskN sem comando e sem comentário' },
+  { id: 'evento-lanca', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'throw fora de try/catch em beforeStateEntry, beforeTaskSave, afterProcessCreate ou createDataset' },
+  { id: 'credencial-no-codigo', severidade: 'aviso', aplica: 'todo .js', descricao: 'senha, token ou segredo escrito no código' },
+];
+
+/**
+ * Decide como conferir um arquivo pelo caminho (com `/`). Nada a conferir devolve `undefined`.
+ * Servidor: datasets, scripts de workflow, mecanismos e eventos (globais e de formulário).
+ */
+export function classeDoArquivo(caminho: string): Classe | undefined {
+  const partes = caminho.split('/').filter(Boolean);
+  const nome = partes[partes.length - 1] ?? '';
+  if (/(^|\/)(node_modules|\.git|dist)\//.test(`/${caminho}`)) return undefined;
+  if (/\.html?$/i.test(nome)) return partes.includes('forms') ? 'html' : undefined;
+  if (!/\.js$/i.test(nome) || /\.min\.js$/i.test(nome)) return undefined;
+  const pai = partes[partes.length - 2];
+  const dentro = (pasta: string): boolean => partes.slice(0, -1).includes(pasta);
+  if (pai === 'events' || pai === 'mechanisms' || dentro('datasets')) return 'rhino';
+  if (pai === 'scripts' && partes[partes.length - 3] === 'workflow') return 'rhino';
+  if (dentro('forms')) return 'cliente';
+  return undefined;
+}
+
+interface Pos { line: number; column: number }
+type N = Node & { [chave: string]: unknown };
+const POR_ARQUIVO_VAZIO: Achado[] = [];
+
+function filhos(no: N): N[] {
+  const saida: N[] = [];
+  for (const [chave, valor] of Object.entries(no)) {
+    if (chave === 'loc' || chave === 'type') continue;
+    for (const v of Array.isArray(valor) ? valor : [valor]) {
+      if (v && typeof v === 'object' && typeof (v as { type?: unknown }).type === 'string') saida.push(v as N);
+    }
+  }
+  return saida;
+}
+
+function percorrer(no: N, visita: (n: N, pais: N[]) => void, pais: N[] = []): void {
+  visita(no, pais);
+  const adiante = [...pais, no];
+  for (const f of filhos(no)) percorrer(f, visita, adiante);
+}
+
+const SWITCHES = new Set(['USAR_STUB', 'MODO_TESTE', 'MODO_DEBUG']);
+const EVENTOS_QUE_NAO_LANCAM = new Set(['beforeStateEntry', 'beforeTaskSave', 'afterProcessCreate', 'createDataset']);
+const NOME_DE_CREDENCIAL = /^(senha|password|passwd|pwd|secret|segredo|token|apikey|api_key)$/i;
+
+const nomeDe = (n: N | undefined): string | undefined => {
+  if (!n) return undefined;
+  if (n.type === 'Identifier') return n['name'] as string;
+  if (n.type === 'Literal' && typeof n['value'] === 'string') return n['value'];
+  return undefined;
+};
+const ehLiteral = (n: N | undefined, valor: unknown): boolean => !!n && n.type === 'Literal' && n['value'] === valor;
+
+/** O `throw` chega a quem chamou? Dentro de um try com catch, não; no catch ou no finally, sim. */
+function lancamentosQueEscapam(corpo: N): N[] {
+  const achados: N[] = [];
+  const ande = (n: N, protegido: boolean): void => {
+    if (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression') return;
+    if (n.type === 'ThrowStatement' && !protegido) achados.push(n);
+    if (n.type === 'TryStatement') {
+      const tem = !!n['handler'];
+      ande(n['block'] as N, protegido || tem);
+      if (n['handler']) ande(n['handler'] as N, protegido);
+      if (n['finalizer']) ande(n['finalizer'] as N, protegido);
+      return;
+    }
+    for (const f of filhos(n)) ande(f, protegido);
+  };
+  ande(corpo, false);
+  return achados;
+}
+
+function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): Achado[] {
+  const achados: Achado[] = [];
+  const add = (pos: Pos, regra: string, severidade: Severidade, mensagem: string): void => {
+    achados.push({ arquivo, linha: pos.line, coluna: pos.column + 1, regra, severidade, mensagem });
+  };
+  let ast: N;
+  const comentarios: Array<[number, number]> = [];
+  // `for each (x in y)` é extensão do Rhino (o template do Studio usa) e o Fluig executa; o parser padrão a recusa.
+  // Trocar `each` por espaços mantém as posições e o for-in que sobra é o que importa para as regras.
+  const fonte = texto.replace(/\bfor\s+each\s*\(/g, (m) => m.replace('each', '    '));
+  try {
+    ast = parseJs(fonte, { ecmaVersion: 'latest', sourceType: 'script', locations: true, allowReturnOutsideFunction: true, allowHashBang: true, onComment: (_bloco, _texto, inicio, fim) => { comentarios.push([inicio, fim]); } }) as unknown as N;
+  } catch (erro) {
+    const e = erro as { message: string; loc?: Pos };
+    const posicao = e.loc ?? { line: 1, column: 0 };
+    if (classe === 'rhino' && /has already been declared/.test(e.message)) {
+      add(posicao, 'es5-sintaxe', 'erro', `${e.message.replace(/\s*\(\d+:\d+\)$/, '')}: let/const repetido no mesmo escopo, que o Rhino do Fluig (ES5) não tem; use var (as outras regras não rodaram neste arquivo)`);
+    } else {
+      add(posicao, 'sintaxe', 'erro', `JavaScript inválido: ${e.message.replace(/\s*\(\d+:\d+\)$/, '')} (o lint só entende JavaScript padrão e a extensão for each do Rhino)`);
+    }
+    return achados;
+  }
+  const loc = (n: N): Pos => (n['loc'] as { start: Pos }).start;
+  const rhino = classe === 'rhino';
+  const es5 = (n: N, o: string): void => add(loc(n), 'es5-sintaxe', 'erro', `${o} não existe no Rhino do Fluig (ES5): escreva com var e function`);
+
+  percorrer(ast, (n, pais) => {
+    const dentroDePadrao = pais.some((p) => p.type === 'ObjectPattern' || p.type === 'ArrayPattern');
+    if (rhino) {
+      switch (n.type) {
+        case 'VariableDeclaration': if (n['kind'] !== 'var') es5(n, n['kind'] as string); break;
+        case 'ArrowFunctionExpression': es5(n, 'função de seta (=>)'); break;
+        case 'TemplateLiteral': es5(n, 'template string (`...`)'); break;
+        case 'ObjectPattern': case 'ArrayPattern': es5(n, 'destructuring'); break;
+        case 'SpreadElement': case 'RestElement': es5(n, 'spread/rest (...)'); break;
+        case 'AssignmentPattern': if (!dentroDePadrao) es5(n, 'valor padrão de parâmetro'); break;
+        case 'ForOfStatement': es5(n, 'for...of'); break;
+        case 'ClassDeclaration': case 'ClassExpression': es5(n, 'class'); break;
+        case 'AwaitExpression': es5(n, 'await'); break;
+        case 'ChainExpression': es5(n, 'encadeamento opcional (?.)'); break;
+        case 'LogicalExpression': if (n['operator'] === '??') es5(n, 'coalescência nula (??)'); break;
+        case 'BinaryExpression': if (n['operator'] === '**') es5(n, 'operador **'); break;
+        case 'Property': if (!dentroDePadrao && (n['shorthand'] || n['computed'] || n['method'])) es5(n, 'propriedade abreviada, calculada ou método de objeto'); break;
+        case 'FunctionDeclaration': case 'FunctionExpression':
+          if (n['async']) es5(n, 'async');
+          if (n['generator']) es5(n, 'generator (function*)');
+          break;
+        default: break;
+      }
+      if (n.type === 'CallExpression') {
+        const c = n['callee'] as N;
+        if (c.type === 'MemberExpression' && !c['computed'] && nomeDe(c['property'] as N) === 'forEach') {
+          add(loc(n), 'convencao-forEach', 'aviso', 'a skill da equipe manda usar for em vez de forEach no código do servidor');
+        }
+      }
+    }
+
+    if (n.type === 'CallExpression') {
+      const c = n['callee'] as N;
+      const args = n['arguments'] as N[];
+      const metodo = c.type === 'MemberExpression' && !c['computed'] ? nomeDe(c['property'] as N) : undefined;
+      if (rhino && metodo === 'setEnabled' && ehLiteral(args[0], false)) {
+        add(loc(n), 'campo-desabilitado', 'erro', 'setEnabled(false) faz o Fluig apagar o valor do campo; trave com readonly ou data-readonly');
+      }
+      if (!rhino && (metodo === 'prop' || metodo === 'attr') && ehLiteral(args[0], 'disabled') && args.length > 1 && !ehLiteral(args[1], false)) {
+        add(loc(n), 'campo-desabilitado', 'erro', 'campo desabilitado não é enviado e o Fluig apaga o valor; trave com readonly ou data-readonly');
+      }
+      if (rhino && (nomeDe(c) === 'getConstraintValue' || metodo === 'getConstraintValue') && args.length >= 3 && args[2]!.type === 'Literal' && args[2]!['value'] !== '' && args[2]!['value'] !== null) {
+        add(loc(n), 'default-fixo', 'aviso', 'valor padrão literal em getConstraintValue: confira que não é um valor de teste esquecido');
+      }
+    }
+
+    // Interruptor de teste ligado: `var MODO_TESTE = true` ou `MODO_TESTE = true`.
+    if (n.type === 'VariableDeclarator' && SWITCHES.has(nomeDe(n['id'] as N) ?? '') && ehLiteral(n['init'] as N, true)) {
+      add(loc(n), 'interruptor-de-teste', 'erro', `${nomeDe(n['id'] as N)} está ligado (true): desligue antes de commitar`);
+    }
+    if (n.type === 'AssignmentExpression' && n['operator'] === '=' && SWITCHES.has(nomeDe(n['left'] as N) ?? '') && ehLiteral(n['right'] as N, true)) {
+      add(loc(n), 'interruptor-de-teste', 'erro', `${nomeDe(n['left'] as N)} está ligado (true): desligue antes de commitar`);
+    }
+
+    // Senha escrita no código: nome de credencial recebendo texto.
+    const chave = n.type === 'VariableDeclarator' ? (n['id'] as N) : n.type === 'Property' ? (n['key'] as N) : undefined;
+    const valor = n.type === 'VariableDeclarator' ? (n['init'] as N | undefined) : n.type === 'Property' ? (n['value'] as N) : undefined;
+    if (chave && valor && NOME_DE_CREDENCIAL.test(nomeDe(chave) ?? '') && valor.type === 'Literal' && typeof valor['value'] === 'string' && valor['value'] !== '') {
+      add(loc(n), 'credencial-no-codigo', 'aviso', `${nomeDe(chave)} recebe um texto fixo no código: credencial não vai para o git`);
+    }
+
+    if (rhino && n.type === 'FunctionDeclaration') {
+      const nome = nomeDe(n['id'] as N) ?? '';
+      const corpo = n['body'] as N;
+      const semComentario = !comentarios.some(([inicio, fim]) => inicio >= corpo.start && fim <= corpo.end);
+      if (/^servicetask\d+$/.test(nome) && (corpo['body'] as N[]).length === 0 && semComentario) {
+        add(loc(n), 'service-task-vazia', 'aviso', `${nome} está vazia e sem comentário: parece implementada e não faz nada; diga no comentário que está pendente e registre no log`);
+      }
+      if (EVENTOS_QUE_NAO_LANCAM.has(nome)) {
+        for (const t of lancamentosQueEscapam(n['body'] as N)) {
+          add(loc(t), 'evento-lanca', 'aviso', `${nome} lança fora de try/catch: ${nome === 'createDataset' ? 'devolva uma linha com STATUS=ERROR e MESSAGE' : 'um erro aqui trava o movimento do usuário; capture e registre com log.error'}`);
+        }
+      }
+    }
+  });
+  return achados;
+}
+
+const CAMPOS = new Set(['input', 'select', 'textarea']);
+
+function lintarHtml(arquivo: string, texto: string): Achado[] {
+  const achados: Achado[] = [];
+  const raiz = parseHtml(texto.replace(/^﻿/, ''), { sourceCodeLocationInfo: true });
+  const ande = (n: DefaultTreeAdapterTypes.ParentNode): void => {
+    for (const filho of n.childNodes) {
+      if ('tagName' in filho) {
+        const el = filho as DefaultTreeAdapterTypes.Element;
+        if (CAMPOS.has(el.tagName) && el.attrs.some((a) => a.name === 'disabled')) {
+          const l = el.sourceCodeLocation;
+          achados.push({ arquivo, linha: l?.startLine ?? 1, coluna: l?.startCol ?? 1, regra: 'campo-desabilitado', severidade: 'erro', mensagem: `<${el.tagName} disabled>: o campo não é enviado e o Fluig apaga o valor; use readonly (texto), data-readonly (select) ou pointer-events:none (radio)` });
+        }
+        if (el.tagName === 'template') ande((el as unknown as { content: DefaultTreeAdapterTypes.DocumentFragment }).content);
+        ande(el);
+      }
+    }
+  };
+  ande(raiz);
+  return achados;
+}
+
+/** Confere um arquivo. `caminho` usa `/` e é relativo ao projeto; `undefined` na classe = nada a conferir. */
+export function lintarArquivo(caminho: string, texto: string): Achado[] {
+  const classe = classeDoArquivo(caminho);
+  if (!classe) return POR_ARQUIVO_VAZIO;
+  if (classe === 'html') return lintarHtml(caminho, texto);
+  const achados = lintarJs(caminho, texto, classe);
+  return achados.sort((a, b) => a.linha - b.linha || a.coluna - b.coluna);
+}

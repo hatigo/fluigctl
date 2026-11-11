@@ -19,6 +19,7 @@
     "test": "rm -rf dist && npm run build && cp -r test/fixtures dist/test/ && FLUIGCTL_FONTE_STUDIO=arial node --import ./dist/test/helpers/isolated-state.js --test \"dist/test/**/*.test.js\""
   },
   "dependencies": {
+    "acorn": "^8.19.0",
     "parse5": "^7.3.0",
     "soap": "^1.4.0"
   },
