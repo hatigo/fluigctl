@@ -1363,6 +1363,10 @@ A aba **Diagnóstico** traz para a tela seis ferramentas que antes eram só do t
   número diferente (ids, datas), caem no mesmo grupo. *Diagnosticar* numa linha abre a ferramenta seguinte já com o número.
 - **Diagnosticar solicitação** é o `fluigctl request diagnose`: o texto em português de por que ela está parada, com a opção de
   incluir as entradas do log do servidor que citam o número. O que ele sugere rodar **não é executado**.
+  Abaixo do texto a tela mostra a **linha do tempo**, os **campos do formulário** (campo com nome de senha, token ou segredo aparece
+  como oculto) e, para cada service task que falhou, o **código envolvido**: o script dela no projeto aberto
+  (`workflow/scripts/<processo>.servicetask<N>.js`), os datasets que ele chama (e se existem no projeto) e a linha provável do erro. Sem o
+  script no projeto, a tela avisa; abra o workspace do cliente ou faça o `pull`.
 
 **O servidor de Log, Fila e Diagnosticar é a Conexão Fluig do cabeçalho**: essas ferramentas não têm seletor próprio (só o Comparar
 escolhe origem e destino). Trocar a conexão no cabeçalho limpa o que estava na tela.

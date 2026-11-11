@@ -291,14 +291,41 @@ export function initDiag({ $, api, context }) {
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
+  const quando = (ms) => (ms === undefined ? '' : new Date(ms).toLocaleString('pt-BR'));
+  /** Código das falhas, linha do tempo e campos do formulário, abaixo do texto. Tudo vai ao DOM por textContent. */
+  function renderDetalhes(r) {
+    const codigo = $('diag-sol-codigo-list'); clear(codigo);
+    for (const c of r.codigo) {
+      const li = el('li', 'diag-item'), body = el('div');
+      body.append(el('strong', '', c.estado));
+      if (!c.arquivo) body.append(el('div', 'diag-cause', 'O script desta service task não está no projeto aberto (faça o pull ou abra o workspace do cliente).'));
+      else {
+        body.append(el('div', 'diag-where', c.linha ? `${c.arquivo}:${c.linha}` : c.arquivo));
+        if (c.trecho) body.append(el('div', 'diag-cause', `linha provável do erro: ${c.trecho}`));
+        body.append(el('div', 'diag-cause', c.datasets.length ? `datasets que chama: ${c.datasets.map((d) => `${d.nome}${d.arquivo ? '' : ' (não está no projeto)'}`).join(', ')}` : 'não chama datasets'));
+      }
+      li.append(body); codigo.append(li);
+    }
+    $('diag-sol-codigo').hidden = r.codigo.length === 0;
+    const tempo = $('diag-sol-tempo-list'); clear(tempo);
+    for (const m of r.linhaDoTempo) {
+      const li = el('li', 'diag-item'), body = el('div');
+      body.append(el('div', 'diag-where', `${m.sequencia}  ${quando(m.quandoMs)}${m.ativo ? '  (atual)' : ''}`), el('div', '', `${m.estado} · ${m.tarefas.map((t) => t.responsavel).join(', ') || '—'}`));
+      li.append(body); tempo.append(li);
+    }
+    $('diag-sol-tempo').hidden = r.linhaDoTempo.length === 0;
+    const campos = $('diag-sol-campos-list'); clear(campos);
+    for (const c of r.campos) { const li = el('li', 'diag-item'), body = el('div'); body.append(el('div', 'diag-where', c.nome), el('div', '', c.valor)); li.append(body); campos.append(li); }
+    $('diag-sol-campos').hidden = r.campos.length === 0;
+  }
   async function runSolicitacao() {
     const numero = Number($('diag-sol-numero').value), note = $('diag-sol-note'); note.hidden = true;
     if (!Number.isInteger(numero) || numero < 1) { status('Informe o número da solicitação.', 'error'); return; }
-    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = '';
+    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true;
     try {
       const r = await post('/api/diag/solicitacao', { server: contextServer(), revision: catalog.revision, numero, log: $('diag-sol-log').checked });
       if (r.blocked) { blockedNote(note, r); return; }
-      $('diag-sol-out').textContent = r.texto; status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
+      $('diag-sol-out').textContent = r.texto; renderDetalhes(r); status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
@@ -313,7 +340,7 @@ export function initDiag({ $, api, context }) {
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       stopFollow(); position = null; entries = []; renderLog();
-      clear($('diag-fila-list')); fila = null; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clear($('diag-fila-list')); fila = null; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       void loadServers();
     },
   };

@@ -224,3 +224,23 @@ test('fila: a causa da falha vai junto, sem números, para a tela agrupar', asyn
   assert.equal(porId(1).causaChave, 'erro ao gravar no rm: idmov # não existe');
   assert.equal(porId(3).causa, undefined, 'sem falha registrada, sem causa');
 });
+
+test('solicitação: traz os campos (credencial oculta), a linha do tempo e, da service task que falhou, o script, os datasets e a linha do erro', async (t) => {
+  const s: Solicitacao = {
+    id: 90, processId: 'p', versao: 5, status: 0, campos: { codColigada: '1', senhaRm: 'segredo-123', obs: 'x'.repeat(600) },
+    movimentos: [
+      { sequencia: 1, estado: 4, nomeEstado: 'Início', ativo: false, thread: 0, quando: '', quandoMs: AGORA - 3 * D, tarefas: [{ responsavel: 'ana', status: 2, observacao: '' }] },
+      { sequencia: 2, estado: 7, nomeEstado: 'Envia ao RM', ativo: false, thread: 0, quando: '', quandoMs: AGORA - 2 * D, tarefas: [{ responsavel: 'System:Auto', status: 2, observacao: 'Atividade de serviço executada com falha: Tentativa: 1 - Erro java.lang.Exception: IDMOV não existe no RM - Tempo 2 s' }] },
+      { sequencia: 3, estado: 8, nomeEstado: 'Tratar erro', ativo: true, thread: 0, quando: '', quandoMs: AGORA - 2 * D, tarefas: [{ responsavel: 'Pool:Group:suporte', status: 0, observacao: '' }] },
+    ],
+  };
+  const h = await fixture(t, { solicitacao: (id) => (id === 90 ? s : undefined) });
+  h.escreve('workflow/scripts/p.servicetask7.js', 'var d = DatasetFactory.getDataset("dsRm", null, [], null);\nvar o = DatasetFactory.getDataset("dsFora", null, [], null);\nif (!d) {\n  throw "IDMOV não existe no RM";\n}\n');
+  h.escreve('datasets/dsRm.js', 'function createDataset() {}\n');
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 90 }, ctx)).json();
+  assert.ok(!JSON.stringify(r).includes('segredo-123'), 'o valor de um campo de senha não sai');
+  assert.deepEqual(r.campos.map((c: { nome: string; valor: string }) => [c.nome, c.valor.length]), [['codColigada', 1], ['obs', 501], ['senhaRm', 8]]);
+  assert.deepEqual(r.linhaDoTempo.map((m: { sequencia: number; estado: string; ativo: boolean }) => [m.sequencia, m.estado, m.ativo]), [[1, 'Início', false], [2, 'Envia ao RM', false], [3, 'Tratar erro', true]]);
+  assert.deepEqual(r.codigo, [{ estado: 'Envia ao RM', arquivo: 'workflow/scripts/p.servicetask7.js', datasets: [{ nome: 'dsRm', arquivo: 'datasets/dsRm.js' }, { nome: 'dsFora' }], linha: 4, trecho: 'throw "IDMOV não existe no RM";' }]);
+});

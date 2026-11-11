@@ -165,6 +165,8 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
     assert.match(await texto('#diag-sol-out'), /^solicitação 32 {2}p v9 \(em uso: v9\)\n\nRESUMO {2}aberta, na service task "Envia e-mail" há 30 min/);
     assert.match(await texto('#diag-status'), /Solicitação 32: aberta\./);
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify(["diag-sol-tempo","diag-sol-campos","diag-sol-codigo"].map(id=>document.getElementById(id).hidden))')), [false, true, true], 'só a linha do tempo tem conteúdo');
+    assert.match(await texto('#diag-sol-tempo-list'), /1\s+.*\(atual\)[\s\S]*Envia e-mail · System:Auto/);
     await b.evaluate('(()=>{const n=document.getElementById("diag-sol-numero");n.value="999";})()');
     await b.click('#diag-sol-run');
     await b.waitFor('/não existe/.test(document.getElementById("diag-status").textContent)');

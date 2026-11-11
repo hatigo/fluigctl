@@ -4,7 +4,7 @@ import { lintarPasta } from '../commands/lint.js';
 import { lerProjeto } from '../commands/usages.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from '../commands/process-versions.js';
 import { carregarDados, montarFila, paraMs, type DadosDaFila } from '../commands/request-fila.js';
-import { diagnosticar, formatarDiagnostico } from '../commands/request-diagnose.js';
+import { diagnosticar, formatarDiagnostico, type Diagnostico } from '../commands/request-diagnose.js';
 import { lerSolicitacao, type Solicitacao } from '../commands/request.js';
 import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado } from '../compare/compare.js';
 import { ErroFluigctl } from '../errors.js';
@@ -41,6 +41,40 @@ const so = (body: unknown, permitidas: string[]): Record<string, unknown> => {
 };
 /** A tela agrupa, ordena e filtra no navegador, então recebe mais do que mostra de uma vez. */
 const MAX_FILA = 1000;
+const CAMPO_SECRETO = /senha|password|passwd|token|secret|apikey/i;
+const MAX_CAMPOS = 200, MAX_VALOR = 500, MAX_MOVIMENTOS = 200;
+/**
+ * O que a tela mostra além do texto: os campos do formulário (valores de campo com cara de credencial não saem), a linha do tempo e,
+ * para cada service task que falhou, o script dela no projeto, os datasets que ele chama e a linha provável do erro. Só lê.
+ */
+function detalhesDaSolicitacao(project: Project, s: Solicitacao, d: Diagnostico) {
+  const campos = Object.entries(s.campos).sort(([a], [b]) => a.localeCompare(b)).slice(0, MAX_CAMPOS)
+    .map(([nome, valor]) => ({ nome, valor: CAMPO_SECRETO.test(nome) ? '(oculto)' : valor.length > MAX_VALOR ? `${valor.slice(0, MAX_VALOR)}…` : valor }));
+  const linhaDoTempo = [...s.movimentos].sort((a, b) => a.sequencia - b.sequencia).slice(0, MAX_MOVIMENTOS)
+    .map((m) => ({ sequencia: m.sequencia, estado: m.nomeEstado || `estado ${m.estado}`, ativo: m.ativo, ...(m.quandoMs === undefined ? {} : { quandoMs: m.quandoMs }), tarefas: m.tarefas.map((t) => ({ responsavel: t.responsavel, status: t.status })) }));
+  const codigo: Array<{ estado: string; arquivo?: string; datasets: Array<{ nome: string; arquivo?: string }>; linha?: number; trecho?: string }> = [];
+  if (d.falhas.length) {
+    let arquivos: ReadonlyArray<{ caminho: string; texto: string }> = [];
+    try { arquivos = lerProjeto(project.root).arquivos; } catch { /* sem projeto legível: só a lista sem o código */ }
+    const base = (c: string) => (c.split('/').pop() ?? '').replace(/\.[^.]*$/, '');
+    for (const f of d.falhas.filter((x, i, todas) => todas.findIndex((y) => y.estado === x.estado) === i)) {
+      const script = arquivos.find((a) => /(^|\/)workflow\/scripts\//.test(a.caminho) && base(a.caminho) === `${s.processId}.servicetask${f.estado}`);
+      if (!script) { codigo.push({ estado: f.nomeEstado, datasets: [] }); continue; }
+      const nomes = [...new Set([...script.texto.matchAll(/getDataset\(\s*["']([^"']+)["']/g)].map((m) => m[1]!))].slice(0, 20);
+      const datasets = nomes.map((nome) => { const a = arquivos.find((x) => /(^|\/)datasets\//.test(x.caminho) && base(x.caminho) === nome); return { nome, ...(a ? { arquivo: a.caminho } : {}) }; });
+      const msg = f.mensagem.toLowerCase();
+      let achado: { linha: number; trecho: string } | undefined;
+      script.texto.split(/\r\n|\r|\n/).some((l, i) => {
+        const achou = [...l.matchAll(/["']([^"']{12,})["']/g)].some((m) => msg.includes(m[1]!.toLowerCase()));
+        if (achou) achado = { linha: i + 1, trecho: l.trim().slice(0, 200) };
+        return achou;
+      });
+      codigo.push({ estado: f.nomeEstado, arquivo: script.caminho, datasets, ...(achado ?? {}) });
+    }
+  }
+  return { campos, linhaDoTempo, codigo };
+}
+
 const bloqueado = (nome: string, comando: string) => ({ blocked: true as const, message: `Servidor de produção: a tela não lê neste destino. Use o terminal: ${comando}`, command: comando, server: nome });
 
 const lado = (lido: Lido, tipo: Tipo): Lado | undefined => {
@@ -145,7 +179,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
     },
 
     /** O diagnóstico de uma solicitação, já escrito como no terminal, com a seção de log se pedida. */
-    solicitacao(body: unknown) {
+    solicitacao(project: Project, body: unknown) {
       const b = so(body, ['server', 'revision', 'numero', 'log']);
       if (typeof b['numero'] !== 'number' || !Number.isInteger(b['numero']) || b['numero'] < 1 || b['numero'] > 2_147_483_647) return fail(400, 'Informe o número da solicitação.');
       const numero = b['numero'];
@@ -171,7 +205,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
             catch (erro) { if (erro instanceof ErroLogFluig && erro.codigo === 3) logs = { aviso: `o dataset de log não está instalado neste servidor: rode no terminal fluigctl logs install --server ${nome}` }; else throw erro; }
           }
           acesso.validate();
-          return { blocked: false as const, diagnostico: d, texto: formatarDiagnostico(d, agora, logs) };
+          return { blocked: false as const, diagnostico: d, texto: formatarDiagnostico(d, agora, logs), ...detalhesDaSolicitacao(project, lido.solicitacao, d) };
         } catch (erro) { return falha(erro); }
       });
     },

@@ -613,3 +613,4 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diag-cause { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .diag-group > summary { cursor: pointer; font-weight: 600; padding: 6px 0; overflow-wrap: anywhere; }
 .diag-group > .diag-list { margin-left: 12px; }
+.diag-subtitle { font-size: 14px; margin: 12px 0 4px; }
