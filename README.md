@@ -94,6 +94,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram check` (confere um `.process` editado fora do Studio: referências do Graphiti, fluxos × formas, textos sem fonte, losangos sem pontos e formas sem o visual do Studio (`--fix` acrescenta), elementos sem saída ou sem entrada e o padrão das service tasks; `--fix` também devolve ao canto da tarefa a bolinha de erro que o Studio deixou solta) | pronto; os 96 `.process` salvos pelo Studio nos workspaces passam sem erro de estrutura |
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
+| `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
 | `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
 | `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
 | `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor) | pronto; conferido em 11 projetos reais |
@@ -1134,6 +1135,31 @@ caminho vem de fora), em modo leitura.
 possa consultar datasets do servidor consegue ler o `server.log`, que pode ter dados de usuários e de processos.
 O aviso está no topo do script. Produção é pelo terminal e pede a senha digitada, tanto para instalar quanto para ler.
 O fluigctl não remove o dataset do servidor.
+
+## Esqueletos de código (`dataset new`, `script new`, `mechanism new`)
+
+```sh
+fluigctl dataset new dsSTGReembolsoObterNaturezas --folder reembolso \
+  --required PAR_CODCOLIGADA --constraint PAR_CODPRJ --column CODNATUREZA --column DESCRICAO
+fluigctl script new reembolso servicetask39 --dataset dsSTGCriaMovimentoRM --marker idmov
+fluigctl script new reembolso beforeStateEntry --activity ANALISE=13 --activity NF=149
+fluigctl mechanism new MEC_STG_GESTOR --field matriculaGestor          # ou --group <grupo do pool>
+```
+
+Cada comando cria o arquivo no lugar que o `push` lê e no padrão da skill `fluig-patterns`, como o `form new` faz
+com o formulário. **Nenhum sobrescreve** um arquivo que já existe. O que o esqueleto deixa para você escrever está
+marcado com `(preencher)`, e todo esqueleto sai em ES5 e ASCII e passa no `fluigctl lint`.
+
+| Comando | Cria | O que já vem pronto |
+|---|---|---|
+| `dataset new <nome>` | `datasets/[<pasta>/]<nome>.js` | `createDataset` que nunca lança (a linha `STATUS=ERROR` e `MESSAGE` que o formulário reconhece), `--required` devolve vazio quando falta, `USAR_STUB` desligado, `getConstraintValue` sem valor padrão |
+| `script new <processId> servicetaskN` | `workflow/scripts/<prefixo>.servicetaskN.js` | chama o dataset de integração (`--dataset`), é idempotente (o campo `--marker` só é gravado depois do efeito e a task sai cedo se ele já existe), lança a mensagem do dataset para a tarefa de erro do suporte, registra com `setTaskComments` |
+| `script new <processId> beforeStateEntry` / `beforeTaskSave` / `afterProcessCreate` | o mesmo, com o nome do evento | `try/catch` com `log.error`, porque um `throw` ali bloqueia o usuário; `--activity NOME=id` gera as constantes `ATIV_NOME` |
+| `mechanism new <MEC_...>` | `mechanisms/<nome>.js` | `resolve()` que atribui ao campo do formulário (`--field`) ou ao grupo do pool (`--group`), cai no usuário de integração (`--fallback`, padrão `integracao.fluig`) quando ninguém é achado, cada `getValue` no próprio `try` |
+
+O prefixo do script é o nome do `.process` que tem aquele id (como o `push process` espera), ou o próprio id se
+não houver diagrama. O esqueleto da service task **não** inclui o padrão de recuperação no diagrama (evento de erro,
+tarefa de tratamento, retorno): isso é do `diagram add`, e o `diagram check` confere.
 
 ## O que mudou no git
 

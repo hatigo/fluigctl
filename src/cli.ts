@@ -66,6 +66,7 @@ import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
+import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
 import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
@@ -172,6 +173,8 @@ ${USO_LINT}
 ${USO_COMPARE}
 
 ${USO_LOGS}
+
+${USO_NOVO}
 
   fluigctl changed [--since <ref>] [--server <nome>]
       lista o que mudou no git como artefatos do Fluig e sugere o comando de cada um; não envia nada
@@ -1201,8 +1204,9 @@ async function comandoProcess(argv: string[]): Promise<void> {
 }
 
 async function comandoDataset(argv: string[]): Promise<void> {
+  if (argv[0] === 'new') return comandoDatasetNovo(argv.slice(1));
   const uso =
-    'uso: fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--fields a,b] [--order a,b] [--limit N] [--json]';
+    'uso: fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--fields a,b] [--order a,b] [--limit N] [--json]\n     fluigctl dataset new <nome> [--folder <pasta>] [--required NOME]... [--constraint NOME]... [--column NOME]...';
   const { values, positionals } = parseArgs({
     args: argv.slice(1),
     allowPositionals: true,
@@ -1636,6 +1640,8 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));
+  if (comando === 'script' && argv[1] === 'new') return comandoScriptNovo(argv.slice(2));
+  if (comando === 'mechanism' && argv[1] === 'new') return comandoMecanismoNovo(argv.slice(2));
   if (comando === 'push') return comandoPush(argv.slice(1));
   if (comando === 'pull') return comandoPull(argv.slice(1));
 
