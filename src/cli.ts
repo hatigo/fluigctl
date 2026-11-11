@@ -68,6 +68,7 @@ import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
 import { lintAntesDoPush } from './commands/lint-antes-do-push.js';
 import { USO_PULL_ALL, comandoPullAll } from './commands/pull-all.js';
+import { USO_PROMOTE, comandoPromote } from './commands/promote.js';
 import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
@@ -183,6 +184,8 @@ ${USO_NOVO}
 ${USO_USAGES}
 
 ${USO_STATUS}
+
+${USO_PROMOTE}
 
 ${USO_PULL_ALL}
 
@@ -1659,6 +1662,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'logs') return comandoLogs(argv.slice(1));
   if (comando === 'usages') return comandoUsages(argv.slice(1));
   if (comando === 'status') return comandoStatus(argv.slice(1));
+  if (comando === 'promote') return comandoPromote(argv.slice(1));
   if (comando === 'script' && argv[1] === 'new') return comandoScriptNovo(argv.slice(2));
   if (comando === 'mechanism' && argv[1] === 'new') return comandoMecanismoNovo(argv.slice(2));
   if (comando === 'push') return comandoPush(argv.slice(1));

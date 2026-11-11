@@ -95,6 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
+| `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
@@ -1288,6 +1289,28 @@ o servidor, e a versão dos datasets auxiliares do fluigctl (`dsFluigctlSql` e `
 leitura das consultas funciona. Só lê. Servidor **de produção fica de fora por padrão**, porque cada consulta abre uma
 sessão (que ocupa licença): ele só entra se você o nomear com `--server` ou usar `--producao`. Um servidor sem senha
 cadastrada aparece como "sem senha" e nada é tentado nele.
+
+## Promover de um servidor para outro (`fluigctl promote`)
+
+```sh
+fluigctl promote --from cetenco-hml --to cetenco-prod
+fluigctl promote --from cetenco-hml --to cetenco-prod --only datasets,mecanismos,eventos,processos
+```
+
+Responde "o que eu preciso rodar para levar da homologação para produção?". Lê os dois servidores (só lê, produção
+inclusive) e o repositório, e imprime, para cada dataset, mecanismo, evento (e, com `--only processos`, processo) que falta ou
+que difere no destino, **o arquivo local que seria enviado e o comando exato de `push`**, com `--dry-run`. **Nada é enviado**:
+produção é do humano, então você roda os comandos no terminal, um por vez, conferindo o que o `--dry-run` mostra e tirando
+o `--dry-run` depois (produção pede a senha digitada).
+
+- **O aviso mais importante.** Se o arquivo local **difere do que está na origem**, o plano avisa: você estaria promovendo
+  outra coisa que não o que foi testado. (Ao testar no repositório da Cetenco, um dataset estava assim.)
+- **Criar leva as flags certas:** dataset novo sai com `--create --description` (a descrição da origem), mecanismo novo com
+  `--create --name --description`, e processo novo com `push diagram --create`. Processo existente sai como `push process`
+  (só os scripts: se o desenho do diagrama também mudou, use `push diagram`).
+- **Fora do plano, e dito:** item sem arquivo local (com a dica de `pull` para baixar), item com o mesmo nome em mais de um
+  lugar do repositório (ambíguo, não se escolhe), item que não deu para ler, e o que existe só no destino (não se mexe).
+- **Não compara** formulários, diagramas (o desenho), widgets nem layouts: confira esses à parte.
 
 ## O que mudou no git
 
