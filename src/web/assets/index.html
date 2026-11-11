@@ -331,6 +331,11 @@
           <button id="diag-fila-run" type="button" class="button-primary" disabled>Listar</button>
         </div>
         <p id="diag-fila-note" class="directory-note" hidden></p>
+        <div class="sql-bar" id="diag-fila-view" hidden>
+          <label>Filtrar<input id="diag-fila-texto" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="número, processo, atividade, responsável ou erro" aria-label="Filtrar a lista"></label>
+          <label>Agrupar por<select id="diag-fila-agrupar" aria-label="Agrupar por"><option value="">Nada</option><option value="causa" selected>Causa do erro</option><option value="processo">Processo</option><option value="marca">Marca</option><option value="atividade">Atividade</option></select></label>
+          <label>Ordenar por<select id="diag-fila-ordem" aria-label="Ordenar por"><option value="idade">Mais antigas primeiro</option><option value="recentes">Mais recentes primeiro</option><option value="numero">Número</option><option value="processo">Processo</option></select></label>
+        </div>
         <p id="diag-fila-summary" class="directory-note" role="status" hidden></p>
         <ul id="diag-fila-list" class="diag-list" aria-label="Solicitações que pedem o suporte"></ul>
       </div>

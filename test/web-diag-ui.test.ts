@@ -145,7 +145,22 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-item")].map(li=>li.querySelector(".diag-where").textContent))')) as string[];
     assert.match(linhas[0]!, /^#31 {2}p v9 {2}há 5 d$/);
     assert.match(linhas[1]!, /^#32 {2}p v9 {2}há 30 min$/);
-    await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-item button")[1].click()');
+    // Agrupar, ordenar e filtrar acontece na tela, sem ler o servidor de novo.
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-view").hidden'), false);
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list > li > .diag-group").length'), 1, 'sem erro registrado, um grupo só');
+    await escolhe('diag-fila-agrupar', 'processo');
+    assert.match(await texto('#diag-fila-list .diag-group > summary'), /^2 · p$/);
+    await escolhe('diag-fila-agrupar', 'marca');
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-group > summary")].map(e=>e.textContent).sort())')), ['1 · PARADA', '1 · SEM-DONO']);
+    await escolhe('diag-fila-agrupar', '');
+    await escolhe('diag-fila-ordem', 'recentes');
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-where")].map(e=>e.textContent.split(" ")[0]))')), ['#32', '#31']);
+    await b.fill('diag-fila-texto', 'envia');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 1');
+    assert.match(await texto('#diag-fila-summary'), /1 no filtro/);
+    await b.fill('diag-fila-texto', '');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
+    await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-item button")[0].click()');
     await b.waitFor('!document.getElementById("diag-solicitacao").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
     assert.match(await texto('#diag-sol-out'), /^solicitação 32 {2}p v9 \(em uso: v9\)\n\nRESUMO {2}aberta, na service task "Envia e-mail" há 30 min/);

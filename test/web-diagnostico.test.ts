@@ -206,3 +206,21 @@ test('solicitação: o diagnóstico escrito como no terminal, com o log se pedid
   assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl request diagnose 77 --server producao']);
   for (const ruim of [{ numero: '77' }, { numero: 0 }, { numero: 1.5 }, { numero: 2 ** 31 }, {}, { numero: 77, extra: 1 }]) assert.equal((await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
 });
+
+test('fila: a causa da falha vai junto, sem números, para a tela agrupar', async (t) => {
+  const falha = (id: number, texto: string) => ({ 'processTaskPK.processInstanceId': id, 'processTaskPK.movementSequence': 1, taskObservation: texto });
+  const h = await fixture(t, { fila: () => ({
+    abertas: [aberta(1, 'p', 9), aberta(2, 'p', 9), aberta(3, 'p', 9)],
+    movimentosAtivos: [mov(1, 2, 12, 5 * D), mov(2, 2, 12, 4 * D), mov(3, 2, 12, 3 * D)],
+    tarefasAbertas: [tarefa(1, 2, 'Pool:Group:suporte', 5 * D), tarefa(2, 2, 'Pool:Group:suporte', 4 * D), tarefa(3, 2, 'Pool:Group:suporte', 3 * D)],
+    falhas: [falha(1, 'Atividade de serviço executada com falha: Tentativa: 2 - Erro ao gravar no RM: IDMOV 4510 não existe'), falha(2, 'Atividade de serviço executada com falha: Tentativa: 1 - Erro ao gravar no RM: IDMOV 77 não existe')],
+    nomesDeEstado: async () => new Map([[12, 'Tratar erro']]), versaoEmUso: async () => 9,
+  }) });
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/fila', { server: 'hml', revision: lista.revision }, ctx)).json();
+  const porId = (id: number) => r.itens.find((i: { id: number }) => i.id === id);
+  assert.equal(porId(1).causa, 'Erro ao gravar no RM: IDMOV 4510 não existe');
+  assert.equal(porId(1).causaChave, porId(2).causaChave, 'o mesmo erro com outro número é a mesma causa');
+  assert.equal(porId(1).causaChave, 'erro ao gravar no rm: idmov # não existe');
+  assert.equal(porId(3).causa, undefined, 'sem falha registrada, sem causa');
+});

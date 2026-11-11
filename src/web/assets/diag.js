@@ -234,9 +234,51 @@ export function initDiag({ $, api, context }) {
   /* ------------------------------ Fila do suporte e diagnóstico de uma solicitação ------------------------------ */
   const idade = (ms) => (ms >= 86_400_000 ? `${Math.floor(ms / 86_400_000)} d` : ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`);
   function blockedNote(note, r) { note.hidden = false; note.textContent = r.message; status('Servidor de produção: pelo terminal.', 'error'); }
+  let fila = null;
+  const RESTO = '(sem causa registrada)';
+  const GRUPOS = {
+    causa: (i) => (i.causa ? [i.causa] : [RESTO]),
+    processo: (i) => [i.processId],
+    marca: (i) => (i.marcas.length ? i.marcas : ['(sem marca)']),
+    atividade: (i) => (i.estados.length ? i.estados : ['(sem atividade)']),
+  };
+  const ORDENS = {
+    idade: (x, y) => y.idadeMs - x.idadeMs || x.id - y.id,
+    recentes: (x, y) => x.idadeMs - y.idadeMs || x.id - y.id,
+    numero: (x, y) => x.id - y.id,
+    processo: (x, y) => x.processId.localeCompare(y.processId) || y.idadeMs - x.idadeMs,
+  };
+  function filaRow(i) {
+    const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', i.marcas.join(' ')), body = el('div'), button = el('button', 'button-small', 'Diagnosticar');
+    sev.dataset.nivel = i.marcas.includes('FALHOU') || i.marcas.includes('PARADA') ? 'erro' : 'aviso'; button.type = 'button';
+    body.append(el('div', 'diag-where', `#${i.id}  ${i.processId} v${i.versao}${i.desatualizada ? ` (em uso: v${i.versaoEmUso})` : ''}  há ${idade(i.idadeMs)}`), el('div', '', `${i.estados.join(', ') || '—'} · ${i.responsaveis.join(', ') || '—'}${i.tentativaDaFalha ? ` · falhou na tentativa ${i.tentativaDaFalha}` : ''}`));
+    if (i.causa) body.append(el('div', 'diag-cause', i.causa));
+    button.addEventListener('click', () => { $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
+    li.append(sev, body, button); return li;
+  }
+  /** Filtra, agrupa e ordena no navegador, sem ler o servidor de novo. */
+  function renderFila() {
+    if (!fila) return;
+    const list = $('diag-fila-list'); clear(list);
+    const termo = $('diag-fila-texto').value.trim().toLowerCase();
+    const itens = fila.itens.filter((i) => !termo || [`#${i.id}`, String(i.id), i.processId, ...i.estados, ...i.responsaveis, ...i.marcas, i.causa || ''].some((t) => t.toLowerCase().includes(termo))).sort(ORDENS[$('diag-fila-ordem').value]);
+    const agrupar = GRUPOS[$('diag-fila-agrupar').value];
+    const resumo = $('diag-fila-summary'); resumo.hidden = false;
+    resumo.textContent = `${fila.abertas} aberta(s) · ${Object.entries(fila.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${fila.desatualizadas} em versão anterior${fila.truncado ? ` · lidas ${fila.itens.length} de ${fila.totalItens}` : ''}${termo ? ` · ${itens.length} no filtro` : ''}`;
+    if (!agrupar) { for (const i of itens) list.append(filaRow(i)); return; }
+    const grupos = new Map();
+    for (const i of itens) for (const g of agrupar(i)) grupos.set(g, [...(grupos.get(g) || []), i]);
+    for (const [nome, membros] of [...grupos].sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0]))) {
+      const d = el('details', 'diag-group'), sum = el('summary', '', `${membros.length} · ${nome}`), inner = el('ul', 'diag-list');
+      d.open = grupos.size <= 3; for (const i of membros) inner.append(filaRow(i));
+      d.append(sum, inner); const li = el('li'); li.append(d); list.append(li);
+    }
+  }
+  for (const id of ['diag-fila-texto', 'diag-fila-agrupar', 'diag-fila-ordem']) for (const ev of ['input', 'change']) $(id).addEventListener(ev, renderFila);
+
   async function runFila() {
     $('diag-fila-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');
-    const note = $('diag-fila-note'); note.hidden = true; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
+    const note = $('diag-fila-note'); note.hidden = true; fila = null; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
     try {
       const body = { server: contextServer(), revision: catalog.revision, paradaHa: $('diag-fila-parada').value, todas: $('diag-fila-todas').checked };
       if ($('diag-fila-processo').value.trim()) body.processo = $('diag-fila-processo').value.trim();
@@ -244,14 +286,7 @@ export function initDiag({ $, api, context }) {
       if (r.blocked) { blockedNote(note, r); return; }
       const resumo = $('diag-fila-summary'); resumo.hidden = false;
       resumo.textContent = `${r.abertas} aberta(s) · ${Object.entries(r.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${r.desatualizadas} em versão anterior${r.truncado ? ` · mostrando ${r.itens.length} de ${r.totalItens}` : ''}`;
-      const list = $('diag-fila-list');
-      for (const i of r.itens) {
-        const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', i.marcas.join(' ')), body2 = el('div'), button = el('button', 'button-small', 'Diagnosticar');
-        sev.dataset.nivel = i.marcas.includes('FALHOU') || i.marcas.includes('PARADA') ? 'erro' : 'aviso'; button.type = 'button';
-        body2.append(el('div', 'diag-where', `#${i.id}  ${i.processId} v${i.versao}${i.desatualizada ? ` (em uso: v${i.versaoEmUso})` : ''}  há ${idade(i.idadeMs)}`), el('div', '', `${i.estados.join(', ') || '—'} · ${i.responsaveis.join(', ') || '—'}${i.tentativaDaFalha ? ` · falhou na tentativa ${i.tentativaDaFalha}` : ''}`));
-        button.addEventListener('click', () => { $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
-        li.append(sev, body2, button); list.append(li);
-      }
+      fila = r; $('diag-fila-view').hidden = false; renderFila();
       status(r.itens.length ? `${r.itens.length} solicitação(ões) pedem atenção.` : 'Nenhuma solicitação pede atenção.', 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
@@ -278,7 +313,7 @@ export function initDiag({ $, api, context }) {
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       stopFollow(); position = null; entries = []; renderLog();
-      clear($('diag-fila-list')); $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clear($('diag-fila-list')); fila = null; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       void loadServers();
     },
   };

@@ -27,6 +27,8 @@ export type Marca = 'PARADA' | 'FALHOU' | 'SEM-DONO' | 'COM-PESSOA';
 export interface ItemDaFila {
   id: number; processId: string; versao: number; versaoEmUso?: number; desatualizada: boolean;
   marcas: Marca[]; idadeMs: number; estados: string[]; responsaveis: string[]; tentativaDaFalha?: number;
+  /** O erro da última falha da service task, sem a moldura do Fluig (só nas marcadas FALHOU), e a mesma coisa sem números, para agrupar. */
+  causa?: string; causaChave?: string;
 }
 export interface Fila { abertas: number; itens: ItemDaFila[]; porMarca: Record<Marca, number>; desatualizadas: number }
 
@@ -35,6 +37,14 @@ const MARCAS: Marca[] = ['PARADA', 'FALHOU', 'SEM-DONO', 'COM-PESSOA'];
 const TENTATIVA = /Tentativa:\s*(\d+)/;
 
 /** `30m`, `12h`, `3d` em milissegundos. */
+/** O erro dentro de "Atividade de serviço executada com falha: Tentativa: N - Erro …". */
+export function causaDaFalha(observacao: string): string {
+  const texto = observacao.replace(/^\s*Atividade de serviço executada com falha:?\s*/i, '').replace(/^Tentativa:\s*\d+\s*-?\s*/i, '').replace(/^Erro\s*:\s*/i, '').replace(/\s+/g, ' ').trim();
+  return texto.length > 200 ? `${texto.slice(0, 200)}…` : texto;
+}
+/** Números, datas e ids trocados por # para que "falha na solicitação 12" e "…13" sejam a mesma causa. */
+export const chaveDaCausa = (causa: string): string => causa.toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 120);
+
 export function paraMs(texto: string): number {
   const m = /^(\d+)([mhd])$/.exec(texto.trim());
   if (!m || Number(m[1]) < 1) throw new ErroFluigctl('--parada-ha é um número com a unidade m, h ou d (exemplos: 30m, 12h, 3d)', 2);
@@ -62,12 +72,12 @@ export async function montarFila(dados: DadosDaFila, agora: number, opc: { parad
     const chave = `${id}:${num(l['processTaskPK.movementSequence'])}`;
     tarefas.set(chave, [...(tarefas.get(chave) ?? []), { quem: String(l['processTaskPK.colleagueId'] ?? ''), desde: num(l['startDate']) || num(l['assignDate']) || NaN }]);
   }
-  const falhas = new Map<number, Array<{ seq: number; tentativa?: number }>>();
+  const falhas = new Map<number, Array<{ seq: number; tentativa?: number; texto: string }>>();
   for (const l of dados.falhas) {
     const id = num(l['processTaskPK.processInstanceId']);
     if (!abertas.has(id)) continue;
     const t = TENTATIVA.exec(String(l['taskObservation'] ?? ''));
-    falhas.set(id, [...(falhas.get(id) ?? []), { seq: num(l['processTaskPK.movementSequence']), ...(t ? { tentativa: Number(t[1]) } : {}) }]);
+    falhas.set(id, [...(falhas.get(id) ?? []), { seq: num(l['processTaskPK.movementSequence']), texto: String(l['taskObservation'] ?? ''), ...(t ? { tentativa: Number(t[1]) } : {}) }]);
   }
 
   const emUso = new Map<string, number | undefined>();
@@ -110,7 +120,7 @@ export async function montarFila(dados: DadosDaFila, agora: number, opc: { parad
     for (const m of marcas) porMarca[m]++;
     if (!marcas.size && !opc.todas) continue;
     estadosNum.set(id, movs.map((m) => m.estado));
-    itens.push({ id, processId: a.processId, versao: a.versao, ...(versaoEmUso === undefined ? {} : { versaoEmUso }), desatualizada, marcas: MARCAS.filter((m) => marcas.has(m)), idadeMs: Number.isFinite(desdeMin) ? agora - desdeMin : 0, estados: [], responsaveis: [...new Set(responsaveis)], ...(ultimaFalha?.tentativa !== undefined && falhouAqui ? { tentativaDaFalha: ultimaFalha.tentativa } : {}) });
+    itens.push({ id, processId: a.processId, versao: a.versao, ...(versaoEmUso === undefined ? {} : { versaoEmUso }), desatualizada, marcas: MARCAS.filter((m) => marcas.has(m)), idadeMs: Number.isFinite(desdeMin) ? agora - desdeMin : 0, estados: [], responsaveis: [...new Set(responsaveis)], ...(ultimaFalha?.tentativa !== undefined && falhouAqui ? { tentativaDaFalha: ultimaFalha.tentativa } : {}), ...(ultimaFalha && falhouAqui && causaDaFalha(ultimaFalha.texto) ? { causa: causaDaFalha(ultimaFalha.texto), causaChave: chaveDaCausa(causaDaFalha(ultimaFalha.texto)) } : {}) });
   }
   itens.sort((x, y) => y.idadeMs - x.idadeMs || x.id - y.id);
   for (const i of itens.slice(0, opc.nomesAte ?? itens.length)) i.estados = await Promise.all((estadosNum.get(i.id) ?? []).map((e) => nomeDe(i.processId, i.versao, e)));

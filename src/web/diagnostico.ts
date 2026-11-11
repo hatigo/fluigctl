@@ -39,6 +39,8 @@ const so = (body: unknown, permitidas: string[]): Record<string, unknown> => {
   if (Object.keys(body).some((k) => !permitidas.includes(k))) return fail(400, 'Campos inválidos.');
   return body as Record<string, unknown>;
 };
+/** A tela agrupa, ordena e filtra no navegador, então recebe mais do que mostra de uma vez. */
+const MAX_FILA = 1000;
 const bloqueado = (nome: string, comando: string) => ({ blocked: true as const, message: `Servidor de produção: a tela não lê neste destino. Use o terminal: ${comando}`, command: comando, server: nome });
 
 const lado = (lido: Lido, tipo: Tipo): Lado | undefined => {
@@ -137,7 +139,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
           const dados = await (options.fila ?? carregarDados)(acesso.server, acesso.password, typeof b['processo'] === 'string' ? b['processo'] : undefined);
           const fila = await montarFila(dados, Date.now(), { paradaHumanaMs, todas: b['todas'] === true, nomesAte: 100, ...(typeof b['processo'] === 'string' ? { processId: b['processo'] } : {}) });
           acesso.validate();
-          return { blocked: false as const, ...fila, itens: fila.itens.slice(0, 300), truncado: fila.itens.length > 300, totalItens: fila.itens.length };
+          return { blocked: false as const, ...fila, itens: fila.itens.slice(0, MAX_FILA), truncado: fila.itens.length > MAX_FILA, totalItens: fila.itens.length };
         } catch (erro) { return falha(erro); }
       });
     },
