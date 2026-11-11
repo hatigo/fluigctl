@@ -95,6 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
+| aba Diagnóstico da tela (`lint`, `usages`, `compare` e `logs`, só leitura; produção fica de fora) | pronto; testada no navegador (as quatro ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -1318,6 +1319,23 @@ o `--dry-run` depois (produção pede a senha digitada).
 - **Fora do plano, e dito:** item sem arquivo local (com a dica de `pull` para baixar), item com o mesmo nome em mais de um
   lugar do repositório (ambíguo, não se escolhe), item que não deu para ler, e o que existe só no destino (não se mexe).
 - **Não compara** formulários, diagramas (o desenho), widgets nem layouts: confira esses à parte.
+
+## Aba Diagnóstico na tela (`fluigctl ui`)
+
+A aba **Diagnóstico** traz para a tela quatro ferramentas que antes eram só do terminal. Tudo nela **só lê**:
+
+- **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de
+  erros e avisos e a lista do que cada regra confere. Mostra até 500 achados na tela (o resto, pelo terminal).
+- **Onde é usado** é o `fluigctl usages`: o nome de um dataset, sentença, mecanismo ou processo, com a opção de seguir quem usa os
+  datasets que o usam e a de esconder log e comentário. Mostra o aviso das chamadas `getDataset` que não dá para resolver.
+- **Comparar servidores** é o `fluigctl compare`: escolha a origem e o destino, e veja o que é igual, diferente, só de um lado
+  ou ilegível; *Ver diferença* mostra o trecho que muda. A comparação fica na memória por 10 minutos (por isso a diferença não
+  lê tudo de novo). Scripts de processo são opcionais, porque são lentos.
+- **Log do servidor** é o `fluigctl logs`: entradas, texto, nível e período; *Acompanhar* lê a cada 2 s só o que foi escrito
+  depois. **A tela não instala o dataset de log**: se faltar, ela mostra o comando `fluigctl logs install`.
+
+**Servidor de produção fica de fora**, como na Consulta SQL: aparece desabilitado na lista e o comando de terminal correspondente
+é mostrado. Não existe tela para `promote`, `status` nem `pull all`: são do terminal.
 
 ## O que mudou no git
 

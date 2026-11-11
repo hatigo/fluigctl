@@ -1,6 +1,7 @@
 import { lineDiff } from '/diff.js';
 import { initRm } from '/rm.js';
 import { initSql } from '/sql.js';
+import { initDiag } from '/diag.js';
 import { initDatasetImport } from '/import.js';
 import { initWorkbench } from '/workbench.js';
 import { initOperations } from '/operations.js';
@@ -27,7 +28,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let rmArea = null, sqlArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
+  let rmArea = null, sqlArea = null, diagArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -1574,6 +1575,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   $('export-recover').addEventListener('click', () => void recoverExport());
 
   sqlArea = initSql({ $, api, askConfirmation });
+  diagArea = initDiag({ $, api });
   rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });
   importArea = initDatasetImport({ $, api, askConfirmation, workspace: () => workspace, session: token,
     ready: () => !!workspace && !contextBusy && !fileBusy && !catalogBusy && !serverBusy && !exportBusy && !exportUnresolved && !rmArea?.blocksContext(),
@@ -1701,7 +1703,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   }
   operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt, history: async () => (await api('/api/operations/history')).entries });
   updateReceiptNavigation();
-  const areas = ['project', 'rm', 'sql', 'servers'];
+  const areas = ['project', 'rm', 'sql', 'diag', 'servers'];
   function showArea(area, options = {}) {
     if (area !== currentArea) clearStaleError();
     if (area !== 'servers') returnArea = area;
@@ -1717,6 +1719,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     // Receipt return passes refresh:false so it never re-reads RM metadata/locals.
     if (area === 'rm' && options.refresh !== false) rmArea.showFeatures();
     if (area === 'sql') sqlArea?.show();
+    if (area === 'diag') diagArea?.show(); else diagArea?.hide();
     workbench?.setArea(area);
   }
   /**

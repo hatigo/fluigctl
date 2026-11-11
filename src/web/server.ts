@@ -14,6 +14,7 @@ import type { FormOptions } from './form-export.js';
 import type { DiagramOptions } from './diagram-export.js';
 import type { WcmOptions } from './wcm-export.js';
 import type { OperationHistoryOptions } from './operation-history.js';
+import { diagnostico, type DiagnosticoOptions } from './diagnostico.js';
 import { consultasSalvas, sqlHistory, type BaseSql, type SqlHistoryOptions } from './sql-library.js';
 import type { FormPreviewOptions } from './form-preview.js';
 import { workspaceContext } from './context.js';
@@ -35,6 +36,7 @@ const ASSETS = {
   '/artifacts.js': ['artifacts.js', 'text/javascript; charset=utf-8'],
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
   '/sql.js': ['sql.js', 'text/javascript; charset=utf-8'],
+  '/diag.js': ['diag.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
   '/xlsx.js': ['../../rm/xlsx.js', 'text/javascript; charset=utf-8'],
@@ -94,7 +96,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -107,6 +109,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const dictionary = dicionarioDaTela();
   const fluigSqlArea = fluigSql(settings, options.fluigSql);
   const sqlHist = sqlHistory(options.sqlHistory);
+  const diag = diagnostico(settings, options.diagnostico);
   const salvas = consultasSalvas();
   /** Anota no histórico a execução que o servidor local acabou de fazer (o que bloqueou ou pediu instalação não executou). */
   async function registrarSql<T>(base: BaseSql, body: unknown, trabalho: () => Promise<T>): Promise<T> {
@@ -230,6 +233,20 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
           return reply(res, 200, await context.run(contextHeader, async () => registrarSql('fluig', body, () => fluigSqlArea.run(body))));
         }
         return reply(res, 200, await context.run(contextHeader, async () => fluigSqlArea.install(await jsonBody(req))));
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/diag/')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const contextHeader = req.headers['x-fluigctl-context'];
+        const corpo = () => jsonBody(req, 16 * 1024);
+        if (url.pathname === '/api/diag/regras') { await corpo(); return reply(res, 200, diag.regras()); }
+        if (url.pathname === '/api/diag/lint') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.lint(project, await corpo())));
+        if (url.pathname === '/api/diag/usos') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.usos(project, await corpo())));
+        if (url.pathname === '/api/diag/comparar') return reply(res, 200, await context.run(contextHeader, async () => diag.comparar(await corpo())));
+        if (url.pathname === '/api/diag/diferenca') return reply(res, 200, await context.run(contextHeader, async () => diag.diferenca(await corpo())));
+        if (url.pathname === '/api/diag/log') return reply(res, 200, await context.run(contextHeader, async () => diag.log(await corpo())));
+        return reply(res, 404, { error: 'Recurso não disponível.' });
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/sql/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });

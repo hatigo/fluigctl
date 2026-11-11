@@ -63,6 +63,10 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.equal(await b.evaluate('document.activeElement.id'), 'sql-tab');
     assert.equal(await ui('sql-panel', 'hidden'), false);
     assert.equal(probes, 0);
+    await b.key('\uE014'); // Diagnóstico: só lê o projeto e, na hora de comparar ou ler o log, servidores cadastrados.
+    assert.equal(await b.evaluate('document.activeElement.id'), 'diag-tab');
+    assert.equal(await ui('diag-panel', 'hidden'), false);
+    assert.equal(probes, 0);
     await b.key('\uE014');
     await b.waitFor('document.querySelector("#servers-status").textContent.includes("Cadastro carregado")');
     assert.equal(await b.evaluate('document.activeElement.id'), 'servers-tab');

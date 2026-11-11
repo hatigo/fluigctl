@@ -30,9 +30,42 @@ function arquivosDe(alvo: string): string[] {
   return saida;
 }
 
-/** Os caminhos são lidos contra a raiz do git (ou a pasta atual), para que `datasets/`, `forms/` e `workflow/scripts/` apareçam. */
-function raizDoProjeto(): string {
-  try { return raizDoRepositorio(process.cwd()); } catch { return process.cwd(); }
+/**
+ * O que o `lint` confere numa pasta, sem imprimir e sem depender do diretório atual: `base` é a pasta de onde os caminhos dos
+ * achados são contados (com `/`), `alvos` são os arquivos ou pastas a conferir (padrão: a própria `base`) e `changed` olha só o que
+ * o git alterou. As regras valem pelo lugar do arquivo no repositório (`datasets/`, `workflow/scripts/`, `forms/`), contado a
+ * partir da raiz do git, ou da `base` quando não há git.
+ */
+export function lintarPasta(o: { base: string; alvos?: string[]; changed?: boolean; since?: string }): { conferidos: number; achados: Achado[] } {
+  const base = resolve(o.base);
+  let raiz = base;
+  try { raiz = raizDoRepositorio(base); } catch { /* fora de um repositório git: a própria pasta */ }
+  const alvos = o.alvos ?? [];
+  let arquivos: string[];
+  if (o.changed) {
+    arquivos = arquivosAlterados(raiz, o.since).map((a) => join(raiz, a)).filter((a) => existsSync(a));
+  } else {
+    arquivos = [];
+    for (const alvo of alvos.length ? alvos : ['.']) {
+      const caminho = resolve(base, alvo);
+      if (!existsSync(caminho)) throw new ErroFluigctl(`não encontrei ${alvo}`, 3);
+      arquivos.push(...arquivosDe(caminho));
+    }
+  }
+  const mostra = (a: string): string => relative(base, a).split(sep).join('/');
+  const achados: Achado[] = [];
+  let conferidos = 0;
+  for (const arquivo of new Set(arquivos)) {
+    const doProjeto = relative(raiz, arquivo).split(sep).join('/');
+    if (doProjeto.startsWith('..') || !classeDoArquivo(doProjeto)) continue;
+    conferidos++;
+    for (const a of lintarArquivo(doProjeto, readFileSync(arquivo, 'utf8'))) achados.push({ ...a, arquivo: mostra(arquivo) });
+  }
+  // O que cruza arquivos: o campo que um script usa contra o formulário do processo. Só os processos que o escopo toca.
+  const escopo = new Set([...arquivos].map((a) => resolve(a)));
+  for (const a of conferirCamposNoDisco(raiz, escopo).achados) achados.push({ arquivo: mostra(a.arquivo), linha: a.linha, coluna: a.coluna, regra: a.regra, severidade: a.severidade, mensagem: a.mensagem });
+  achados.sort((a, b) => a.arquivo.localeCompare(b.arquivo) || a.linha - b.linha || a.coluna - b.coluna);
+  return { conferidos, achados };
 }
 
 export function comandoLint(argv: string[]): void {
@@ -47,30 +80,7 @@ export function comandoLint(argv: string[]): void {
   }
   if (values.since !== undefined && !values.changed) throw new ErroFluigctl('--since vale só com --changed', 2);
   if (values.changed && positionals.length > 0) throw new ErroFluigctl('use --changed ou caminhos, não os dois', 2);
-  const raiz = raizDoProjeto();
-  let arquivos: string[];
-  if (values.changed) {
-    arquivos = arquivosAlterados(raiz, values.since).map((a) => join(raiz, a)).filter((a) => existsSync(a));
-  } else {
-    arquivos = [];
-    for (const alvo of positionals.length ? positionals : ['.']) {
-      const caminho = resolve(alvo);
-      if (!existsSync(caminho)) throw new ErroFluigctl(`não encontrei ${alvo}`, 3);
-      arquivos.push(...arquivosDe(caminho));
-    }
-  }
-  const achados: Achado[] = [];
-  let conferidos = 0;
-  for (const arquivo of new Set(arquivos)) {
-    const doProjeto = relative(raiz, arquivo).split(sep).join('/');
-    if (doProjeto.startsWith('..') || !classeDoArquivo(doProjeto)) continue;
-    conferidos++;
-    for (const a of lintarArquivo(doProjeto, readFileSync(arquivo, 'utf8'))) achados.push({ ...a, arquivo: relative(process.cwd(), arquivo).split(sep).join('/') });
-  }
-  // O que cruza arquivos: o campo que um script usa contra o formulário do processo. Só os processos que o escopo toca.
-  const escopo = new Set([...arquivos].map((a) => resolve(a)));
-  for (const a of conferirCamposNoDisco(raiz, escopo).achados) achados.push({ arquivo: relative(process.cwd(), a.arquivo).split(sep).join('/'), linha: a.linha, coluna: a.coluna, regra: a.regra, severidade: a.severidade, mensagem: a.mensagem });
-  achados.sort((a, b) => a.arquivo.localeCompare(b.arquivo) || a.linha - b.linha || a.coluna - b.coluna);
+  const { conferidos, achados } = lintarPasta({ base: process.cwd(), alvos: positionals, changed: values.changed, ...(values.since === undefined ? {} : { since: values.since }) });
   const erros = achados.filter((a) => a.severidade === 'erro').length;
   const avisos = achados.length - erros;
   if (values.json) console.log(JSON.stringify({ conferidos, erros, avisos, achados }, null, 2));

@@ -1,0 +1,227 @@
+/**
+ * Aba "Diagnóstico": o lint, o "onde é usado", a comparação de servidores e o log. Tudo só lê. O texto que vem do servidor, do banco ou
+ * dos arquivos do projeto vai ao DOM por textContent, nunca como HTML.
+ */
+export function initDiag({ $, api }) {
+  const kinds = ['lint', 'usos', 'comparar', 'log'];
+  const status = (text, tone = 'info') => { $('diag-status').textContent = text; $('diag-status').dataset.tone = tone; };
+  const clear = (el) => el.replaceChildren();
+  const el = (tag, className, text) => { const e = document.createElement(tag); if (className) e.className = className; if (text !== undefined) e.textContent = text; return e; };
+
+  function showKind(kind) {
+    for (const k of kinds) {
+      const active = k === kind;
+      $(`diag-kind-${k}`).setAttribute('aria-selected', String(active));
+      $(`diag-kind-${k}`).tabIndex = active ? 0 : -1;
+      $(`diag-${k}`).hidden = !active;
+    }
+    if (kind !== 'log') stopFollow();
+    if (kind === 'comparar' || kind === 'log') void loadServers();
+    if (kind === 'lint') void loadRules();
+  }
+  for (const k of kinds) {
+    $(`diag-kind-${k}`).addEventListener('click', () => showKind(k));
+    $(`diag-kind-${k}`).addEventListener('keydown', (event) => {
+      const i = kinds.indexOf(k);
+      const next = event.key === 'ArrowRight' ? (i + 1) % kinds.length : event.key === 'ArrowLeft' ? (i - 1 + kinds.length) % kinds.length : -1;
+      if (next < 0) return;
+      event.preventDefault(); showKind(kinds[next]); $(`diag-kind-${kinds[next]}`).focus();
+    });
+  }
+  const post = (path, body = {}) => api(path, { method: 'POST', body, timeout: 130000 });
+
+  /* ------------------------------ Conferir código ------------------------------ */
+  let lint = null, rulesLoaded = false;
+  async function loadRules() {
+    if (rulesLoaded) return;
+    try {
+      const { regras } = await post('/api/diag/regras');
+      const list = $('diag-lint-regras'); clear(list);
+      for (const r of regras) {
+        const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', r.severidade), body = el('div');
+        sev.dataset.nivel = r.severidade;
+        body.append(el('strong', '', r.id), el('div', '', `${r.aplica}: ${r.descricao}`));
+        li.append(sev, body); list.append(li);
+      }
+      rulesLoaded = true;
+    } catch (error) { status(error.message, 'error'); }
+  }
+  const LINT_SHOWN = 500;
+  function renderLint() {
+    const list = $('diag-lint-list'); clear(list);
+    const showErrors = $('diag-lint-erros').checked, showWarnings = $('diag-lint-avisos').checked;
+    const items = lint.achados.filter((a) => (a.severidade === 'erro' ? showErrors : showWarnings));
+    for (const a of items.slice(0, LINT_SHOWN)) {
+      const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', a.severidade), body = el('div');
+      sev.dataset.nivel = a.severidade;
+      body.append(el('div', 'diag-where', `${a.arquivo}:${a.linha}:${a.coluna}  ${a.regra}`), el('div', '', a.mensagem));
+      li.append(sev, body); list.append(li);
+    }
+    if (items.length > LINT_SHOWN) list.append(el('li', 'directory-note', `Mostrando ${LINT_SHOWN} de ${items.length}. Rode fluigctl lint no terminal para ver todos.`));
+    if (!items.length) list.append(el('li', 'directory-note', lint.achados.length ? 'Nenhum achado com esses filtros.' : 'Nenhum achado.'));
+    $('diag-lint-summary').hidden = false;
+    $('diag-lint-summary').textContent = `${lint.conferidos} arquivo(s) conferido(s): ${lint.erros} erro(s), ${lint.avisos} aviso(s)${lint.truncado ? ' (a lista foi cortada em 2.000)' : ''}.`;
+    $('diag-lint-filters').hidden = false;
+  }
+  async function runLint() {
+    $('diag-lint-run').disabled = true; status('Conferindo o projeto…', 'busy');
+    try { lint = await post('/api/diag/lint', { escopo: $('diag-lint-escopo').value }); renderLint(); status(lint.erros ? `${lint.erros} erro(s) e ${lint.avisos} aviso(s).` : lint.avisos ? `Sem erros; ${lint.avisos} aviso(s).` : 'Nada a apontar.', lint.erros ? 'error' : 'success'); }
+    catch (error) { status(error.message, 'error'); }
+    finally { $('diag-lint-run').disabled = false; }
+  }
+  $('diag-lint-run').addEventListener('click', () => void runLint());
+  $('diag-lint-erros').addEventListener('change', () => lint && renderLint());
+  $('diag-lint-avisos').addEventListener('change', () => lint && renderLint());
+
+  /* ------------------------------ Onde é usado ------------------------------ */
+  function renderNode(node, container, soCodigo) {
+    const box = el('div', 'diag-node');
+    const noise = new Set(['mensagem', 'comentario']);
+    const uses = node.usos.filter((u) => !(soCodigo && noise.has(u.tipo)));
+    const head = el('div', 'diag-group', `${node.nome}${node.definidoEm.length ? `  (definido em ${node.definidoEm.join(', ')})` : ''}`);
+    box.append(head, el('div', 'directory-note', uses.length ? `${uses.length} uso(s) em ${new Set(uses.map((u) => u.arquivo)).size} arquivo(s)` : 'Nenhum uso.'));
+    const list = el('ul', 'diag-list');
+    for (const u of uses) {
+      const li = el('li', 'diag-item'), tag = el('span', 'diag-sev', u.tipo), body = el('div');
+      tag.dataset.nivel = u.tipo === 'chamada' ? 'erro' : 'aviso';
+      body.append(el('div', 'diag-where', `${u.arquivo}:${u.linha}`), el('div', 'diag-code', u.trecho));
+      li.append(tag, body); list.append(li);
+    }
+    box.append(list);
+    if (node.indiretos.length) { const tree = el('div', 'diag-tree'); for (const n of node.indiretos) renderNode(n, tree, soCodigo); box.append(tree); }
+    container.append(box);
+  }
+  async function runUsos() {
+    const nome = $('diag-usos-nome').value.trim();
+    if (!nome) { status('Escreva o nome a procurar.', 'error'); return; }
+    $('diag-usos-run').disabled = true; status('Procurando no projeto…', 'busy');
+    try {
+      const r = await post('/api/diag/usos', { nome, indireto: $('diag-usos-indireto').checked });
+      const out = $('diag-usos-result'); clear(out);
+      renderNode(r.arvore, out, $('diag-usos-codigo').checked);
+      if (r.totalDinamicas) out.append(el('p', 'directory-note', `Aviso: ${r.totalDinamicas} chamada(s) de getDataset com o nome em variável (não dá para saber qual dataset): ${r.chamadasDinamicas.slice(0, 5).map((d) => `${d.arquivo}:${d.linha}`).join(', ')}. Um uso por aí não aparece acima, então "nenhum uso" não prova que ninguém usa.`));
+      status(`${r.arquivosLidos} arquivo(s) lido(s).`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { $('diag-usos-run').disabled = false; }
+  }
+  $('diag-usos-run').addEventListener('click', () => void runUsos());
+  $('diag-usos-nome').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runUsos(); } });
+
+  /* ------------------------------ Servidores (comparar e log) ------------------------------ */
+  let catalog = null;
+  async function loadServers() {
+    try { catalog = await api('/api/servers'); } catch (error) { status(error.message, 'error'); return; }
+    for (const id of ['diag-cmp-from', 'diag-cmp-to', 'diag-log-server']) {
+      const select = $(id), previous = select.value; clear(select);
+      select.append(new Option(catalog.servers.length ? 'Escolha o servidor…' : 'Nenhum servidor Fluig cadastrado', ''));
+      for (const server of catalog.servers) { const o = new Option(server.name + (server.prod ? ' (produção: pelo terminal)' : ''), server.name); o.disabled = !!server.prod; select.append(o); }
+      if (catalog.servers.some((s) => s.name === previous && !s.prod)) select.value = previous;
+    }
+    syncControls();
+  }
+  function syncControls() {
+    const from = $('diag-cmp-from').value, to = $('diag-cmp-to').value;
+    $('diag-cmp-run').disabled = !catalog || !from || !to || from === to;
+    $('diag-log-run').disabled = !catalog || !$('diag-log-server').value;
+    $('diag-log-follow').disabled = $('diag-log-run').disabled;
+  }
+  for (const id of ['diag-cmp-from', 'diag-cmp-to', 'diag-log-server']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
+
+  /* ------------------------------ Comparar servidores ------------------------------ */
+  let compareId = null;
+  const ROTULOS = [['diferentes', 'diferente'], ['soDescricao', 'só a descrição'], ['soNaOrigem', 'só na origem'], ['soNoDestino', 'só no destino'], ['ilegiveis', 'ilegível']];
+  function renderCompare(r) {
+    const out = $('diag-cmp-result'); clear(out); $('diag-cmp-diff').hidden = true;
+    for (const [tipo, g] of Object.entries(r.grupos)) {
+      const parts = [`${g.iguais.length} iguais`, ...ROTULOS.filter(([c]) => g[c].length).map(([c, rot]) => `${g[c].length} ${rot}`)];
+      out.append(el('div', 'diag-group', `${tipo}: ${parts.join(' · ')}`));
+      for (const [campo, rotulo] of ROTULOS) for (const nome of g[campo]) {
+        const row = el('div', 'diag-cmp-row'); row.append(el('span', 'diag-sev', rotulo), el('span', 'diag-code', nome));
+        if (campo === 'diferentes') { const b = el('button', 'button-small', 'Ver diferença'); b.type = 'button'; b.addEventListener('click', () => void showDiff(tipo, nome)); row.append(b); }
+        out.append(row);
+      }
+    }
+  }
+  async function runCompare() {
+    const tipos = ['datasets', 'eventos', 'mecanismos', ...($('diag-cmp-processos').checked ? ['processos'] : [])];
+    $('diag-cmp-run').disabled = true; status('Lendo os dois servidores…', 'busy');
+    try {
+      const r = await post('/api/diag/comparar', { from: $('diag-cmp-from').value, to: $('diag-cmp-to').value, revision: catalog.revision, tipos });
+      if (r.blocked) { status(r.message, 'error'); return; }
+      compareId = r.id; renderCompare(r);
+      status(`Comparado ${r.de} (${r.urlOrigem}) com ${r.para} (${r.urlDestino}).`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { syncControls(); }
+  }
+  async function showDiff(tipo, nome) {
+    const pre = $('diag-cmp-diff');
+    try {
+      const r = await post('/api/diag/diferenca', { id: compareId, tipo, nome });
+      clear(pre); pre.hidden = false;
+      pre.append(el('div', 'diag-where', `--- ${r.de} ${tipo}:${nome}\n+++ ${r.para} ${tipo}:${nome}`));
+      if (r.igual) pre.append(el('div', '', '(o código é igual; só a descrição difere)'));
+      r.trechos.forEach((t, i) => {
+        if (i > 0) pre.append(el('div', 'diag-where', '...'));
+        for (const l of t) pre.append(el('div', l.marca === '+' ? 'mais' : l.marca === '-' ? 'menos' : '', `${l.marca}${l.texto}`));
+      });
+      pre.scrollIntoView({ block: 'nearest' });
+    } catch (error) { status(error.message, 'error'); }
+  }
+  $('diag-cmp-run').addEventListener('click', () => void runCompare());
+
+  /* ------------------------------ Log do servidor ------------------------------ */
+  let position = null, timer = null, entries = [];
+  const MAX_ENTRIES = 3000;
+  function logParams(extra = {}) {
+    const p = { server: $('diag-log-server').value, revision: catalog.revision, linhas: Number($('diag-log-linhas').value) || 200, ...extra };
+    if ($('diag-log-grep').value) p.grep = $('diag-log-grep').value;
+    if ($('diag-log-nivel').value) p.nivel = $('diag-log-nivel').value;
+    return p;
+  }
+  function renderLog() { $('diag-log-out').textContent = entries.join('\n'); $('diag-log-out').scrollTop = $('diag-log-out').scrollHeight; }
+  function logProblem(r) {
+    const note = $('diag-log-note');
+    if (r.blocked) { note.hidden = false; note.textContent = r.message; status('Servidor de produção: pelo terminal.', 'error'); return true; }
+    if (r.naoInstalado) { note.hidden = false; note.textContent = `${r.message} (a tela não instala: rode no terminal ${r.command}).`; status('O dataset de log não está instalado neste servidor.', 'error'); return true; }
+    note.hidden = true; return false;
+  }
+  async function readLog() {
+    stopFollow(); $('diag-log-run').disabled = true; status('Lendo o log…', 'busy');
+    try {
+      const desde = Number($('diag-log-desde').value);
+      const r = await post('/api/diag/log', logParams(desde ? { desdeMin: desde } : {}));
+      if (logProblem(r)) return;
+      entries = r.entradas; position = r.posicao; renderLog();
+      status(`${r.entradas.length} entrada(s) de ${r.arquivo || 'server.log'}.`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { syncControls(); }
+  }
+  async function poll() {
+    try {
+      const r = await post('/api/diag/log', logParams({ linhas: 5000, aPartirDe: position }));
+      if (logProblem(r)) { stopFollow(); return; }
+      if (r.rotacionado) entries.push('--- o server.log foi trocado (rotação) ---');
+      if (r.entradas.length) { entries = entries.concat(r.entradas).slice(-MAX_ENTRIES); renderLog(); }
+      position = r.posicao;
+    } catch (error) { status(error.message, 'error'); stopFollow(); }
+  }
+  function stopFollow() {
+    if (timer) { clearInterval(timer); timer = null; }
+    $('diag-log-follow').setAttribute('aria-pressed', 'false'); $('diag-log-follow').textContent = 'Acompanhar';
+  }
+  async function toggleFollow() {
+    if (timer) { stopFollow(); status('Parou de acompanhar.', 'info'); return; }
+    if (position === null) { await readLog(); if (position === null) return; }
+    $('diag-log-follow').setAttribute('aria-pressed', 'true'); $('diag-log-follow').textContent = 'Parar';
+    status('Acompanhando o log (a cada 2 s).', 'info');
+    timer = setInterval(() => void poll(), 2000);
+  }
+  $('diag-log-run').addEventListener('click', () => void readLog());
+  $('diag-log-follow').addEventListener('click', () => void toggleFollow());
+  for (const id of ['diag-log-grep', 'diag-log-nivel', 'diag-log-desde', 'diag-log-linhas']) $(id).addEventListener('change', () => { stopFollow(); position = null; });
+
+  return {
+    show() { void loadRules(); if (!$('diag-comparar').hidden || !$('diag-log').hidden) void loadServers(); },
+    hide() { stopFollow(); },
+  };
+}

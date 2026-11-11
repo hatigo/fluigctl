@@ -1,0 +1,141 @@
+import { randomBytes } from 'node:crypto';
+import { serverUrl, type Server } from '../config.js';
+import { lintarPasta } from '../commands/lint.js';
+import { lerProjeto } from '../commands/usages.js';
+import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado } from '../compare/compare.js';
+import { ErroFluigctl } from '../errors.js';
+import { lerArtefatos, TIPOS, type Lido, type Tipo } from '../fluig/leitura.js';
+import { abrirLeitorDeLog, ErroLogFluig, NIVEIS_DE_LOG, type ParametrosDeLog, type ResultadoLog } from '../fluig/logs.js';
+import { REGRAS } from '../lint/lint.js';
+import { IndiceDoProjeto, usosEmArvore } from '../usages/usos.js';
+import { lineDiff } from './diff.js';
+import { ProjectError, type openProject } from './project.js';
+import type { serverSettings } from './servers.js';
+
+type Project = ReturnType<typeof openProject>;
+
+/**
+ * A aba Diagnóstico: o `lint`, o `usages`, o `compare` e o `logs` na tela. Lint e usages leem o projeto aberto; compare e logs
+ * leem servidores cadastrados. Tudo só lê. Servidor de produção fica de fora (como na Consulta SQL: lá é pelo terminal), e a
+ * tela não instala o dataset de log: se faltar, mostra o comando.
+ */
+export interface DiagnosticoOptions {
+  /** Só para testes: troca a leitura do servidor (o navegador nunca fornece). */
+  ler?: (server: Server, senha: string, tipos: readonly Tipo[]) => Promise<Lido>;
+  logs?: (o: { server: Server; nome: string; senha: string; parametros: ParametrosDeLog }) => Promise<ResultadoLog>;
+}
+
+const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
+const so = (body: unknown, permitidas: string[]): Record<string, unknown> => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Campos inválidos.');
+  if (Object.keys(body).some((k) => !permitidas.includes(k))) return fail(400, 'Campos inválidos.');
+  return body as Record<string, unknown>;
+};
+const bloqueado = (nome: string, comando: string) => ({ blocked: true as const, message: `Servidor de produção: a tela não lê neste destino. Use o terminal: ${comando}`, command: comando, server: nome });
+
+const lado = (lido: Lido, tipo: Tipo): Lado | undefined => {
+  if (tipo === 'datasets') return lido.datasets;
+  if (tipo === 'eventos') return lido.eventos && new Map([...lido.eventos].map(([id, codigo]) => [id, { codigo }]));
+  if (tipo === 'mecanismos') return lido.mecanismos && new Map([...lido.mecanismos].map(([id, m]) => [id, { codigo: m.codigo, descricao: m.descricao }]));
+  return lido.processos && new Map([...lido.processos].map(([id, eventos]) => [id, { codigo: eventos === undefined ? undefined : codigoDoProcesso(eventos) }]));
+};
+
+export function diagnostico(settings: ReturnType<typeof serverSettings>, options: DiagnosticoOptions = {}) {
+  const ler = options.ler ?? ((server, senha, tipos) => lerArtefatos(server, senha, tipos, () => {}));
+  let busy = false;
+  // A última comparação fica na memória (para mostrar a diferença de um item sem ler tudo de novo) e vale por 10 minutos.
+  let ultima: { id: string; ate: number; origem: Record<string, Lado | undefined>; destino: Record<string, Lado | undefined>; de: string; para: string } | undefined;
+  async function guarded<T>(work: () => Promise<T>): Promise<T> {
+    if (busy) return fail(409, 'Há uma leitura de servidor em andamento. Aguarde.');
+    busy = true;
+    try { return await work(); } finally { busy = false; }
+  }
+  const falha = (erro: unknown): never => {
+    if (erro instanceof ProjectError) throw erro;
+    if (erro instanceof ErroLogFluig && (erro.codigo === 3 || erro.codigo === 7)) return fail(422, erro.message);
+    if (erro instanceof ErroFluigctl && erro.codigo === 2) return fail(400, erro.message);
+    return fail(502, 'Não foi possível concluir a leitura do servidor. Confira a URL, a rede, as credenciais e o acesso.');
+  };
+
+  return {
+    regras: () => ({ regras: REGRAS }),
+
+    /** O lint do projeto aberto (tudo, ou só o que o git alterou). */
+    lint(project: Project, body: unknown) {
+      const b = so(body, ['escopo']);
+      if (b['escopo'] !== 'todos' && b['escopo'] !== 'alterados') return fail(400, 'Escopo inválido.');
+      try {
+        const r = lintarPasta({ base: project.root, changed: b['escopo'] === 'alterados' });
+        const erros = r.achados.filter((a) => a.severidade === 'erro').length;
+        return { conferidos: r.conferidos, erros, avisos: r.achados.length - erros, achados: r.achados.slice(0, 2000), truncado: r.achados.length > 2000 };
+      } catch (erro) { return falha(erro instanceof ErroFluigctl && erro.codigo === 3 ? new ProjectError(409, erro.message) : erro); }
+    },
+
+    /** Onde um dataset, sentença, mecanismo ou processo é usado, no projeto aberto. */
+    usos(project: Project, body: unknown) {
+      const b = so(body, ['nome', 'indireto']);
+      if (typeof b['nome'] !== 'string' || !/^[^\s]{1,200}$/.test(b['nome'])) return fail(400, 'Informe o nome, sem espaços (até 200 caracteres).');
+      const { arquivos } = lerProjeto(project.root);
+      const indice = new IndiceDoProjeto(arquivos);
+      return { arvore: usosEmArvore(indice, b['nome'], b['indireto'] === true ? 4 : 1), arquivosLidos: arquivos.length, chamadasDinamicas: indice.dinamicas().slice(0, 20), totalDinamicas: indice.dinamicas().length };
+    },
+
+    /** O que difere entre dois servidores cadastrados, e a diferença de cada item sob demanda. */
+    comparar(body: unknown) {
+      const b = so(body, ['from', 'to', 'revision', 'tipos']);
+      if (typeof b['from'] !== 'string' || typeof b['to'] !== 'string' || b['from'] === b['to']) return fail(400, 'Escolha dois servidores diferentes.');
+      const tipos = Array.isArray(b['tipos']) && b['tipos'].length ? b['tipos'] : ['datasets', 'eventos', 'mecanismos'];
+      if (tipos.some((t) => typeof t !== 'string' || !(TIPOS as readonly string[]).includes(t))) return fail(400, 'Tipo inválido.');
+      return guarded(async () => {
+        const origem = settings.access(b['from'], b['revision']), destino = settings.access(b['to'], b['revision']);
+        for (const [a, nome] of [[origem, b['from']], [destino, b['to']]] as const) if (a.server.prod) return bloqueado(String(nome), `fluigctl compare --from ${String(b['from'])} --to ${String(b['to'])}`);
+        try {
+          const lidoO = await ler(origem.server, origem.password, tipos as Tipo[]);
+          const lidoD = await ler(destino.server, destino.password, tipos as Tipo[]);
+          origem.validate(); destino.validate();
+          const grupos: Record<string, ReturnType<typeof compararLados>> = {};
+          const lo: Record<string, Lado | undefined> = {}, ld: Record<string, Lado | undefined> = {};
+          for (const t of tipos as Tipo[]) { lo[t] = lado(lidoO, t); ld[t] = lado(lidoD, t); grupos[t] = compararLados(lo[t] ?? new Map(), ld[t] ?? new Map()); }
+          ultima = { id: randomBytes(12).toString('hex'), ate: Date.now() + 10 * 60_000, origem: lo, destino: ld, de: String(b['from']), para: String(b['to']) };
+          return { blocked: false as const, id: ultima.id, de: ultima.de, para: ultima.para, urlOrigem: serverUrl(origem.server), urlDestino: serverUrl(destino.server), grupos };
+        } catch (erro) { return falha(erro); }
+      });
+    },
+    diferenca(body: unknown) {
+      const b = so(body, ['id', 'tipo', 'nome']);
+      if (!ultima || ultima.ate < Date.now() || b['id'] !== ultima.id) return fail(409, 'A comparação expirou. Compare de novo.');
+      if (typeof b['tipo'] !== 'string' || typeof b['nome'] !== 'string') return fail(400, 'Campos inválidos.');
+      const o = ultima.origem[b['tipo']]?.get(b['nome']), d = ultima.destino[b['tipo']]?.get(b['nome']);
+      if (!o || !d) return fail(404, 'Esse item não existe nos dois servidores.');
+      if (o.codigo === undefined || d.codigo === undefined) return fail(409, 'Um dos lados não pôde ser lido.');
+      const diff = lineDiff(o.codigo.replace(/\r\n?/g, '\n'), d.codigo.replace(/\r\n?/g, '\n'));
+      if (diff.limited) return fail(413, 'Grande demais para mostrar a diferença aqui. Use pull nos dois servidores e compare os arquivos.');
+      const trechos = trechosDeDiferenca(diff.rows).slice(0, 200);
+      return { de: ultima.de, para: ultima.para, trechos, igual: trechos.length === 0 };
+    },
+
+    /** O fim do server.log pelo dataset auxiliar; se faltar, devolve o comando, não instala. */
+    log(body: unknown) {
+      const b = so(body, ['server', 'revision', 'linhas', 'grep', 'nivel', 'desdeMin', 'aPartirDe']);
+      const parametros: ParametrosDeLog = {
+        ...(typeof b['linhas'] === 'number' ? { linhas: b['linhas'] } : {}), ...(typeof b['grep'] === 'string' && b['grep'] ? { grep: b['grep'] } : {}),
+        ...(typeof b['nivel'] === 'string' && b['nivel'] ? { nivel: b['nivel'] } : {}), ...(typeof b['desdeMin'] === 'number' ? { desdeMin: b['desdeMin'] } : {}),
+        ...(typeof b['aPartirDe'] === 'number' ? { aPartirDe: b['aPartirDe'] } : {}),
+      };
+      if (parametros.nivel && !(NIVEIS_DE_LOG as readonly string[]).includes(parametros.nivel.toUpperCase())) return fail(400, 'Nível inválido.');
+      return guarded(async () => {
+        const acesso = settings.access(b['server'], b['revision']);
+        const nome = String(b['server']);
+        if (acesso.server.prod) return bloqueado(nome, `fluigctl logs --server ${nome}`);
+        try {
+          const r = await (options.logs ?? (async (o) => abrirLeitorDeLog({ server: o.server, nome: o.nome, senha: o.senha }).ler(o.parametros)))({ server: acesso.server, nome, senha: acesso.password, parametros });
+          acesso.validate();
+          return { blocked: false as const, naoInstalado: false as const, ...r };
+        } catch (erro) {
+          if (erro instanceof ErroLogFluig && erro.codigo === 3) return { blocked: false as const, naoInstalado: true as const, message: erro.message, command: `fluigctl logs install --server ${nome}` };
+          return falha(erro);
+        }
+      });
+    },
+  };
+}
