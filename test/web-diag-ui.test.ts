@@ -156,6 +156,16 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await escolhe('diag-fila-agrupar', '');
     await escolhe('diag-fila-ordem', 'recentes');
     assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-where")].map(e=>e.textContent.split(" ")[0]))')), ['#32', '#31']);
+    await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
+    await b.fill('diag-fila-texto', 'envia');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 1');
+    await b.click('#diag-fila-xlsx');
+    const planilha = await b.evaluate<string>('window.__baixados[0].text()', true);
+    assert.match(planilha, /Envia e-mail/);
+    assert.ok(!/Aprovar/.test(planilha), 'a planilha leva só o que o filtro deixa ver');
+    assert.match(await b.evaluate<string>('window.__nomes[0]'), /^fila-suporte-\d{8}-\d{6}\.xlsx$/);
+    await b.fill('diag-fila-texto', '');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
     await b.fill('diag-fila-texto', 'envia');
     await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 1');
     assert.match(await texto('#diag-fila-summary'), /1 no filtro/);
@@ -187,6 +197,11 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await texto('#diag-busca-summary'), /^2 solicitação\(ões\) encontrada\(s\)$/);
     const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-busca-list .diag-item")].map(li=>[li.querySelector(".diag-sev").textContent,li.querySelector(".diag-where").textContent]))')) as string[][];
     assert.deepEqual(linhas, [['aberta', '#32  p v9'], ['finalizada', '#20  p v8']]);
+    await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
+    await b.click('#diag-busca-xlsx');
+    assert.equal(await b.evaluate<string>('window.__baixados[0].arrayBuffer().then(a=>[...new Uint8Array(a).slice(0,4)].join(","))', true), '80,75,3,4', 'a planilha é um zip (PK)');
+    assert.match(await b.evaluate<string>('window.__baixados[0].text()', true), /<t xml:space="preserve">ana<\/t>/);
+    assert.match(await b.evaluate<string>('window.__nomes[0]'), /^solicitacoes-\d{8}-\d{6}\.xlsx$/);
     await b.evaluate('document.querySelectorAll("#diag-busca-list .diag-item button")[0].click()');
     await b.waitFor('!document.getElementById("diag-solicitacao").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');

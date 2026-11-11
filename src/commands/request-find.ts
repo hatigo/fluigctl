@@ -7,12 +7,15 @@ import { login } from '../fluig/session.js';
 import { semControle } from '../saida-segura.js';
 import { duracao } from './request-diagnose.js';
 import { paraMs } from './request-fila.js';
+import { tabelaDaBusca } from './request-planilha.js';
+import { gravarXlsx } from './sql.js';
 
 export const USO_FIND = `  fluigctl request find --server <nome> [--process <id>] [--status aberta|cancelada|finalizada|todas] [--solicitante <login>]
-      [--versao N] [--desde 7d|2026-11-01] [--ate 2026-11-30] [--limite 30] [--json]
+      [--versao N] [--desde 7d|2026-11-01] [--ate 2026-11-30] [--limite 30] [--json | --xlsx arquivo.xlsx]
       acha solicitações por processo, situação, quem abriu, versão do processo e período de abertura, da mais nova para a mais antiga.
       Uma consulta só; processo, situação, solicitante e versão são filtrados no servidor e o período, depois de ler. --desde e --ate aceitam um prazo (30m, 12h, 7d: contado de agora para trás) ou uma data.
-      Só lê. O valor de um campo do formulário ainda não é filtro`;
+      Só lê. O valor de um campo do formulário ainda não é filtro.
+      --xlsx grava as solicitações achadas (até o --limite) numa planilha`;
 
 export type SituacaoBusca = 'aberta' | 'cancelada' | 'finalizada' | 'todas';
 export interface FiltrosDaBusca { processId?: string; situacao: SituacaoBusca; solicitante?: string; versao?: number; desdeMs?: number; ateMs?: number }
@@ -85,7 +88,8 @@ export function lerFiltros(values: { process?: string | undefined; status?: stri
 }
 
 export async function comandoFind(argv: string[], deps: { linhas?: (server: Server, senha: string, f: FiltrosDaBusca) => Promise<Array<Record<string, unknown>>>; agora?: () => number } = {}): Promise<void> {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, process: { type: 'string' }, status: { type: 'string' }, solicitante: { type: 'string' }, versao: { type: 'string' }, desde: { type: 'string' }, ate: { type: 'string' }, limite: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, process: { type: 'string' }, status: { type: 'string' }, solicitante: { type: 'string' }, versao: { type: 'string' }, desde: { type: 'string' }, ate: { type: 'string' }, limite: { type: 'string' }, json: { type: 'boolean', default: false }, xlsx: { type: 'string' } } });
+  if (values.json && values.xlsx !== undefined) throw new ErroFluigctl('use só um entre --json e --xlsx', 2);
   if (!values.server || positionals.length > 0) throw new ErroFluigctl(`uso: fluigctl request find --server <nome> [filtros]\n\n${USO_FIND}`, 2);
   const limite = values.limite === undefined ? 30 : Number(values.limite);
   if (!Number.isInteger(limite) || limite < 1 || limite > 5000) throw new ErroFluigctl('--limite vai de 1 a 5000', 2);
@@ -95,5 +99,6 @@ export async function comandoFind(argv: string[], deps: { linhas?: (server: Serv
   const linhas = await (deps.linhas ?? carregarBusca)(server, resolvePassword(server), filtros);
   const busca = montarBusca(linhas, limite, filtros);
   if (values.json) { console.log(JSON.stringify({ servidor: values.server, filtros, ...busca }, null, 2)); return; }
+  if (values.xlsx !== undefined) { gravarXlsx(values.xlsx, tabelaDaBusca(busca.achadas)); return; }
   console.log(formatarBusca(busca, agora, values.server));
 }

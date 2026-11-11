@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { tabelaDaBusca, tabelaDaFila } from '../src/commands/request-planilha.js';
 import { ErroFluigctl } from '../src/errors.js';
 import { comandoFind, formatarBusca, lerFiltros, lerMomento, montarBusca, restricoesDaBusca } from '../src/commands/request-find.js';
 
@@ -72,6 +73,42 @@ test('comando: texto, --json, filtros indo ao servidor e as recusas', async () =
     }
   } finally {
     console.log = log;
+    for (const [k, v] of [['XDG_CONFIG_HOME', antes.xdg], ['FL_PW', antes.pw]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    rmSync(casa, { recursive: true, force: true });
+  }
+});
+
+test('planilha: as colunas e as células da fila e da busca, com a causa do erro e a data sem fuso', () => {
+  const fila = tabelaDaFila([{ id: 5, processId: 'p', versao: 3, versaoEmUso: 4, desatualizada: true, marcas: ['FALHOU', 'SEM-DONO'], idadeMs: 5.55 * 3_600_000, estados: ['Tratar erro'], responsaveis: ['Pool:Group:suporte'], tentativaDaFalha: 2, causa: 'IDMOV não existe' }, { id: 6, processId: 'p', versao: 4, desatualizada: false, marcas: ['PARADA'], idadeMs: 3_600_000, estados: [], responsaveis: [] }]);
+  assert.deepEqual(fila.colunas.slice(0, 3), ['Solicitação', 'Processo', 'Versão']);
+  assert.deepEqual(fila.linhas[0], { 'Solicitação': 5, 'Processo': 'p', 'Versão': 3, 'Versão em uso': 4, 'Marcas': 'FALHOU, SEM-DONO', 'Parada há (h)': 5.6, 'Atividade': 'Tratar erro', 'Responsáveis': 'Pool:Group:suporte', 'Tentativa': 2, 'Causa do erro': 'IDMOV não existe' });
+  assert.deepEqual([fila.linhas[1]!['Versão em uso'], fila.linhas[1]!['Tentativa'], fila.linhas[1]!['Causa do erro']], ['', '', ''], 'o que não existe vira célula vazia');
+  const busca = tabelaDaBusca(montarBusca([linha(1, 'p', 2, 'ana', 2 * D, D), linha(2, 'p', 0, 'bia', D)], 10).achadas);
+  assert.deepEqual(busca.linhas.map((l) => [l['Solicitação'], l['Situação'], l['Aberta em'], l['Terminou em']]), [[2, 'aberta', '2026-11-10 12:00', ''], [1, 'finalizada', '2026-11-09 12:00', '2026-11-10 12:00']]);
+});
+
+test('comando: --xlsx grava a planilha, recusa junto com --json e não imprime a tabela', async () => {
+  const casa = mkdtempSync(join(tmpdir(), 'find-x-'));
+  const antes = { xdg: process.env['XDG_CONFIG_HOME'], pw: process.env['FL_PW'] };
+  const log = console.log, err = console.error;
+  const saidas: string[] = [];
+  try {
+    mkdirSync(join(casa, 'fluigctl'), { recursive: true });
+    writeFileSync(join(casa, 'fluigctl', 'servers.json'), JSON.stringify({ version: 1, servers: { hml: { host: 'x.invalid', port: 8080, ssl: false, username: 'u', companyId: 1, userCode: 'u', passwordEnv: 'FL_PW' } } }));
+    process.env['XDG_CONFIG_HOME'] = casa; process.env['FL_PW'] = 'x';
+    console.log = (...p: unknown[]) => { saidas.push(p.join(' ')); };
+    console.error = () => undefined;
+    const deps = { linhas: async () => [linha(1, 'p', 0, 'ana', D)], agora: () => AGORA };
+    const arquivo = join(casa, 'achadas.xlsx');
+    await comandoFind(['--server', 'hml', '--xlsx', arquivo], deps);
+    assert.deepEqual(saidas, [], 'nada na tela');
+    const bytes = readFileSync(arquivo);
+    assert.deepEqual([...bytes.subarray(0, 4)], [80, 75, 3, 4], 'é um zip');
+    assert.ok(bytes.includes(Buffer.from('ana')), 'a planilha tem o solicitante');
+    await assert.rejects(comandoFind(['--server', 'hml', '--json', '--xlsx', join(casa, 'b.xlsx')], deps), /use só um entre --json e --xlsx/);
+    assert.equal(existsSync(join(casa, 'b.xlsx')), false);
+  } finally {
+    console.log = log; console.error = err;
     for (const [k, v] of [['XDG_CONFIG_HOME', antes.xdg], ['FL_PW', antes.pw]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     rmSync(casa, { recursive: true, force: true });
   }

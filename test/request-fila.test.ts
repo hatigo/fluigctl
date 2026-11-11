@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -130,6 +130,33 @@ test('comando: texto, --json, --process, --parada-ha e as recusas', async () => 
     }
   } finally {
     console.log = log;
+    for (const [k, v] of [['XDG_CONFIG_HOME', antes.xdg], ['FL_PW', antes.pw]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    rmSync(casa, { recursive: true, force: true });
+  }
+});
+
+test('comando: --xlsx grava todas as linhas da fila (sem o corte do limite) e não se mistura com --json', async () => {
+  const casa = mkdtempSync(join(tmpdir(), 'fila-x-'));
+  const antes = { xdg: process.env['XDG_CONFIG_HOME'], pw: process.env['FL_PW'] };
+  const log = console.log, err = console.error;
+  const saidas: string[] = [];
+  try {
+    mkdirSync(join(casa, 'fluigctl'), { recursive: true });
+    writeFileSync(join(casa, 'fluigctl', 'servers.json'), JSON.stringify({ version: 1, servers: { hml: { host: 'x.invalid', port: 8080, ssl: false, username: 'u', companyId: 1, userCode: 'u', passwordEnv: 'FL_PW' } } }));
+    process.env['XDG_CONFIG_HOME'] = casa; process.env['FL_PW'] = 'x';
+    console.log = (...p: unknown[]) => { saidas.push(p.join(' ')); };
+    console.error = () => undefined;
+    const d = dados({ abertas: [aberta(1, 'p', 9), aberta(2, 'p', 9)], movimentosAtivos: [mov(1, 1, 12, 5 * D), mov(2, 1, 12, 6 * D)], tarefasAbertas: [tarefa(1, 1, 'ana', 5 * D), tarefa(2, 1, 'bia', 6 * D)] });
+    const deps = { dados: async () => d, agora: () => AGORA };
+    const arquivo = join(casa, 'fila.xlsx');
+    await comandoFila(['--server', 'hml', '--limite', '1', '--xlsx', arquivo], deps);
+    assert.deepEqual(saidas, []);
+    const bytes = readFileSync(arquivo);
+    assert.deepEqual([...bytes.subarray(0, 4)], [80, 75, 3, 4]);
+    assert.ok(bytes.includes(Buffer.from('ana')) && bytes.includes(Buffer.from('bia')), 'as duas linhas, apesar do --limite 1');
+    await assert.rejects(comandoFila(['--server', 'hml', '--json', '--xlsx', join(casa, 'b.xlsx')], deps), /use só um entre --json e --xlsx/);
+  } finally {
+    console.log = log; console.error = err;
     for (const [k, v] of [['XDG_CONFIG_HOME', antes.xdg], ['FL_PW', antes.pw]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     rmSync(casa, { recursive: true, force: true });
   }

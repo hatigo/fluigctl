@@ -233,12 +233,13 @@ pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PE
 resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
 todas as abertas, `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
 da Cetenco, 208 abertas em cerca de 4 s).
+`--xlsx arquivo.xlsx` grava **todas** as linhas da fila (sem o corte do `--limite`) numa planilha, com a causa do erro de cada FALHOU.
 
 **Achar solicitações.** `fluigctl request find --server <nome>` busca por `--process`, `--status` (aberta, cancelada, finalizada ou
 todas), `--solicitante` (o login de quem abriu), `--versao` e o período de abertura (`--desde` e `--ate`, com um prazo como `7d` ou
 uma data `2026-11-01`), da mais nova para a mais antiga; `--limite` (padrão 30) e `--json`. É uma consulta só: processo, situação,
 solicitante e versão são filtrados no servidor, e o **período é aplicado depois de ler**, porque a faixa por data não filtrou no
-Fluig medido (devolveu nada). O valor de um campo do formulário ainda não é filtro. Só lê.
+Fluig medido (devolveu nada). O valor de um campo do formulário ainda não é filtro. `--xlsx arquivo.xlsx` grava a lista numa planilha. Só lê.
 
 O diagnóstico **só lê**: os comandos que ele sugere são impressos, nunca executados, e todo `request move` sugerido leva `--dry-run`.
 Cancelada ou finalizada diz quem, por quê e há quanto tempo, e que não há o que destravar.
@@ -1364,11 +1365,11 @@ A aba **Diagnóstico** traz para a tela sete ferramentas que antes eram só do t
   depois. **A tela não instala o dataset de log**: se faltar, ela mostra o comando `fluigctl logs install`.
 - **Fila do suporte** é o `fluigctl request stuck`: as solicitações abertas que pedem o suporte (parada, falhou, sem dono), com o
   resumo por marca e as que estão em versão anterior do processo; filtre por processo e pelo prazo de parada de tarefa humana, ou
-  inclua as que estão com pessoa. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do
+  inclua as que estão com pessoa. *Baixar planilha* leva para o Excel **o que o filtro e a ordem deixam ver**. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do
   erro, processo, marca ou atividade; por padrão, causa) e **ordenar**, sem ler o servidor de novo. Falhas com o mesmo erro, só com
   número diferente (ids, datas), caem no mesmo grupo. *Diagnosticar* numa linha abre a ferramenta seguinte já com o número.
 - **Buscar solicitações** é o `fluigctl request find`: processo, situação, solicitante, versão e período de abertura. Cada linha
-  tem o botão *Diagnosticar*. Mostra as 500 mais novas.
+  tem o botão *Diagnosticar*, e *Baixar planilha* leva a lista para o Excel. Mostra as 500 mais novas.
 - **Diagnosticar solicitação** é o `fluigctl request diagnose`: o texto em português de por que ela está parada, com a opção de
   incluir as entradas do log do servidor que citam o número. O que ele sugere rodar **não é executado**.
   Abaixo do texto a tela mostra a **linha do tempo**, os **campos do formulário** (campo com nome de senha, token ou segredo aparece

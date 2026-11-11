@@ -5,14 +5,17 @@ import { ErroFluigctl } from '../errors.js';
 import { consultarDataset, type Restricao } from '../fluig/dataset-rest.js';
 import { login } from '../fluig/session.js';
 import { semControle } from '../saida-segura.js';
+import { gravarXlsx } from './sql.js';
+import { tabelaDaFila } from './request-planilha.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from './process-versions.js';
 import { duracao, LIMITE_AUTOMATICA_MS } from './request-diagnose.js';
 
-export const USO_FILA = `  fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json]
+export const USO_FILA = `  fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]
       a fila do suporte: as solicitações abertas com problema, da mais antiga para a mais nova, em poucas consultas em lote.
       Problema é: service task esperando o job há mais de 10 min (PARADA), falha de service task com a solicitação já na tarefa de
       tratamento (FALHOU), tarefa de pool que ninguém assumiu há mais que --parada-ha (SEM-DONO), ou tarefa com uma pessoa há mais que
-      isso (COM-PESSOA). --todas lista todas as abertas. Cada linha leva o número para o request diagnose. Só lê`;
+      isso (COM-PESSOA). --todas lista todas as abertas. Cada linha leva o número para o request diagnose. --xlsx grava TODAS as linhas
+      da fila numa planilha (sem o corte do --limite), com a causa do erro. Só lê`;
 
 export interface DadosDaFila {
   abertas: Array<Record<string, unknown>>;
@@ -166,14 +169,16 @@ export function formatarFila(f: Fila, opc: { limite: number; todas: boolean; ser
 }
 
 export async function comandoFila(argv: string[], deps: { dados?: (server: Server, senha: string, processId?: string) => Promise<DadosDaFila>; agora?: () => number } = {}): Promise<void> {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, process: { type: 'string' }, 'parada-ha': { type: 'string' }, todas: { type: 'boolean', default: false }, limite: { type: 'string' }, json: { type: 'boolean', default: false } } });
-  if (!values.server || positionals.length > 0) throw new ErroFluigctl(`uso: fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json]\n\n${USO_FILA}`, 2);
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, process: { type: 'string' }, 'parada-ha': { type: 'string' }, todas: { type: 'boolean', default: false }, limite: { type: 'string' }, json: { type: 'boolean', default: false }, xlsx: { type: 'string' } } });
+  if (!values.server || positionals.length > 0) throw new ErroFluigctl(`uso: fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]\n\n${USO_FILA}`, 2);
+  if (values.json && values.xlsx !== undefined) throw new ErroFluigctl('use só um entre --json e --xlsx', 2);
   const limite = values.limite === undefined ? 30 : Number(values.limite);
   if (!Number.isInteger(limite) || limite < 1 || limite > 5000) throw new ErroFluigctl('--limite vai de 1 a 5000', 2);
   const paradaHumanaMs = paraMs(values['parada-ha'] ?? '3d');
   const server = resolveServer(loadConfig(), values.server);
   const dados = await (deps.dados ?? carregarDados)(server, resolvePassword(server), values.process);
-  const fila = await montarFila(dados, (deps.agora ?? Date.now)(), { paradaHumanaMs, todas: values.todas, ...(values.json ? {} : { nomesAte: limite }), ...(values.process ? { processId: values.process } : {}) });
+  const fila = await montarFila(dados, (deps.agora ?? Date.now)(), { paradaHumanaMs, todas: values.todas, ...(values.json || values.xlsx !== undefined ? {} : { nomesAte: limite }), ...(values.process ? { processId: values.process } : {}) });
   if (values.json) { console.log(JSON.stringify({ servidor: values.server, ...fila }, null, 2)); return; }
+  if (values.xlsx !== undefined) { gravarXlsx(values.xlsx, tabelaDaFila(fila.itens)); return; }
   console.log(formatarFila(fila, { limite, todas: values.todas, servidor: values.server }));
 }

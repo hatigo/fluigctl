@@ -2,6 +2,8 @@
  * Aba "Diagnóstico": o lint, o "onde é usado", a comparação de servidores, o log, a fila do suporte e o diagnóstico de uma solicitação. Tudo só lê. O texto que vem do servidor, do banco ou
  * dos arquivos do projeto vai ao DOM por textContent, nunca como HTML.
  */
+import { paraXlsx } from '/xlsx.js';
+
 export function initDiag({ $, api, context }) {
   const kinds = ['lint', 'usos', 'comparar', 'log', 'fila', 'busca', 'solicitacao'];
   const usaContexto = (k) => k === 'log' || k === 'fila' || k === 'busca' || k === 'solicitacao';
@@ -235,7 +237,30 @@ export function initDiag({ $, api, context }) {
   /* ------------------------------ Fila do suporte e diagnóstico de uma solicitação ------------------------------ */
   const idade = (ms) => (ms >= 86_400_000 ? `${Math.floor(ms / 86_400_000)} d` : ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`);
   function blockedNote(note, r) { note.hidden = false; note.textContent = r.message; status('Servidor de produção: pelo terminal.', 'error'); }
-  let fila = null;
+  let fila = null, achadas = null;
+  function download(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+  const hora = (ms) => { const d = new Date(ms), z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+  /** O que está na tela (já filtrado e ordenado), uma linha por solicitação; as mesmas colunas do --xlsx do terminal. */
+  function xlsxDaFila() {
+    const colunas = ['Solicitação', 'Processo', 'Versão', 'Versão em uso', 'Marcas', 'Parada há (h)', 'Atividade', 'Responsáveis', 'Tentativa', 'Causa do erro'];
+    const linhas = visibleFila().map((i) => ({ 'Solicitação': i.id, 'Processo': i.processId, 'Versão': i.versao, 'Versão em uso': i.versaoEmUso ?? '', 'Marcas': i.marcas.join(', '), 'Parada há (h)': Math.round(i.idadeMs / 360000) / 10, 'Atividade': i.estados.join(', '), 'Responsáveis': i.responsaveis.join(', '), 'Tentativa': i.tentativaDaFalha ?? '', 'Causa do erro': i.causa || '' }));
+    download(`fila-suporte-${stamp()}.xlsx`, paraXlsx({ colunas, linhas }).bytes, XLSX);
+  }
+  function xlsxDaBusca() {
+    const colunas = ['Solicitação', 'Processo', 'Versão', 'Situação', 'Solicitante', 'Aberta em', 'Terminou em'];
+    const linhas = achadas.map((a) => ({ 'Solicitação': a.id, 'Processo': a.processId, 'Versão': a.versao, 'Situação': a.situacao, 'Solicitante': a.solicitante, 'Aberta em': hora(a.abertaEmMs), 'Terminou em': a.fimMs ? hora(a.fimMs) : '' }));
+    download(`solicitacoes-${stamp()}.xlsx`, paraXlsx({ colunas, linhas }).bytes, XLSX);
+  }
+  $('diag-fila-xlsx').addEventListener('click', () => { if (fila) xlsxDaFila(); });
+  $('diag-busca-xlsx').addEventListener('click', () => { if (achadas) xlsxDaBusca(); });
   const RESTO = '(sem causa registrada)';
   const GRUPOS = {
     causa: (i) => (i.causa ? [i.causa] : [RESTO]),
@@ -257,12 +282,17 @@ export function initDiag({ $, api, context }) {
     button.addEventListener('click', () => { $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
     li.append(sev, body, button); return li;
   }
+  /** O que o filtro e a ordem deixam ver. */
+  function visibleFila() {
+    const termo = $('diag-fila-texto').value.trim().toLowerCase();
+    return fila.itens.filter((i) => !termo || [`#${i.id}`, String(i.id), i.processId, ...i.estados, ...i.responsaveis, ...i.marcas, i.causa || ''].some((t) => t.toLowerCase().includes(termo))).sort(ORDENS[$('diag-fila-ordem').value]);
+  }
   /** Filtra, agrupa e ordena no navegador, sem ler o servidor de novo. */
   function renderFila() {
     if (!fila) return;
     const list = $('diag-fila-list'); clear(list);
     const termo = $('diag-fila-texto').value.trim().toLowerCase();
-    const itens = fila.itens.filter((i) => !termo || [`#${i.id}`, String(i.id), i.processId, ...i.estados, ...i.responsaveis, ...i.marcas, i.causa || ''].some((t) => t.toLowerCase().includes(termo))).sort(ORDENS[$('diag-fila-ordem').value]);
+    const itens = visibleFila();
     const agrupar = GRUPOS[$('diag-fila-agrupar').value];
     const resumo = $('diag-fila-summary'); resumo.hidden = false;
     resumo.textContent = `${fila.abertas} aberta(s) · ${Object.entries(fila.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${fila.desatualizadas} em versão anterior${fila.truncado ? ` · lidas ${fila.itens.length} de ${fila.totalItens}` : ''}${termo ? ` · ${itens.length} no filtro` : ''}`;
@@ -280,7 +310,7 @@ export function initDiag({ $, api, context }) {
   const SITUACAO = { aberta: 'aberta', cancelada: 'cancelada', finalizada: 'finalizada' };
   async function runBusca() {
     $('diag-busca-run').disabled = true; status('Buscando…', 'busy');
-    const note = $('diag-busca-note'); note.hidden = true; $('diag-busca-summary').hidden = true; clear($('diag-busca-list'));
+    const note = $('diag-busca-note'); note.hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-busca-summary').hidden = true; clear($('diag-busca-list'));
     try {
       const body = { server: contextServer(), revision: catalog.revision, status: $('diag-busca-status').value };
       for (const [campo, id] of [['processo', 'diag-busca-processo'], ['solicitante', 'diag-busca-solicitante'], ['desde', 'diag-busca-desde'], ['ate', 'diag-busca-ate']]) if ($(id).value.trim()) body[campo] = $(id).value.trim();
@@ -289,6 +319,7 @@ export function initDiag({ $, api, context }) {
       if (r.blocked) { blockedNote(note, r); return; }
       const resumo = $('diag-busca-summary'); resumo.hidden = false;
       resumo.textContent = r.total ? `${r.total} solicitação(ões) encontrada(s)${r.truncado ? `; mostrando as ${r.achadas.length} mais novas (refine o filtro ou use fluigctl request find --limite)` : ''}` : 'Nenhuma solicitação encontrada.';
+      achadas = r.achadas; $('diag-busca-xlsx').hidden = !r.achadas.length;
       const list = $('diag-busca-list'), dia = (ms) => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
       for (const a of r.achadas) {
         const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', SITUACAO[a.situacao] || a.situacao), body2 = el('div'), button = el('button', 'button-small', 'Diagnosticar');
@@ -306,7 +337,7 @@ export function initDiag({ $, api, context }) {
 
   async function runFila() {
     $('diag-fila-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');
-    const note = $('diag-fila-note'); note.hidden = true; fila = null; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
+    const note = $('diag-fila-note'); note.hidden = true; fila = null; $('diag-fila-xlsx').hidden = true; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
     try {
       const body = { server: contextServer(), revision: catalog.revision, paradaHa: $('diag-fila-parada').value, todas: $('diag-fila-todas').checked };
       if ($('diag-fila-processo').value.trim()) body.processo = $('diag-fila-processo').value.trim();
@@ -314,7 +345,7 @@ export function initDiag({ $, api, context }) {
       if (r.blocked) { blockedNote(note, r); return; }
       const resumo = $('diag-fila-summary'); resumo.hidden = false;
       resumo.textContent = `${r.abertas} aberta(s) · ${Object.entries(r.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${r.desatualizadas} em versão anterior${r.truncado ? ` · mostrando ${r.itens.length} de ${r.totalItens}` : ''}`;
-      fila = r; $('diag-fila-view').hidden = false; renderFila();
+      fila = r; $('diag-fila-view').hidden = false; $('diag-fila-xlsx').hidden = !r.itens.length; renderFila();
       status(r.itens.length ? `${r.itens.length} solicitação(ões) pedem atenção.` : 'Nenhuma solicitação pede atenção.', 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
@@ -368,7 +399,7 @@ export function initDiag({ $, api, context }) {
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       stopFollow(); position = null; entries = []; renderLog();
-      clear($('diag-fila-list')); fila = null; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
       void loadServers();
     },
