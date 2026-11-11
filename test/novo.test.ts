@@ -160,3 +160,35 @@ test('comandos: criam no lugar certo, usam o prefixo do .process, e recusam sobr
     rmSync(pasta, { recursive: true, force: true });
   }
 });
+
+test('segurança: nada escreve fora da pasta de destino, e o nome não vira código no arquivo gerado', async () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'novo-seg-'));
+  const anterior = process.cwd(), log = console.log;
+  console.log = () => {};
+  const recusa = async (fn: () => unknown, padrao: RegExp): Promise<void> => { await assert.rejects(Promise.resolve().then(fn), (e) => e instanceof ErroFluigctl && e.codigo === 2 && padrao.test(e.message)); };
+  try {
+    process.chdir(pasta);
+    // o id do processo (revisão independente: gravava em esc/x*/ e entrava na string do log)
+    await recusa(() => comandoScriptNovo(['../../esc/x*/ evil(); /*', 'beforeStateEntry']), /usa letras, números/);
+    await recusa(() => comandoScriptNovo(['a" + evil() + "', 'beforeStateEntry']), /usa letras, números/);
+    await recusa(() => comandoScriptNovo(['..', 'beforeStateEntry']), /usa letras, números/);
+    // --folder e --datasets
+    await recusa(() => comandoDatasetNovo(['dsX', '--folder', '../fora']), /fora de datasets/);
+    comandoDatasetNovo(['dsAbs', '--folder', '/tmp/absoluto']);
+    assert.ok(existsSync('datasets/tmp/absoluto/dsAbs.js'), 'uma pasta com barra no começo é só uma subpasta: fica dentro de datasets');
+    await recusa(() => comandoDatasetNovo(['dsX', '--folder', 'a/../../fora']), /fora de datasets/);
+    assert.equal(existsSync('fora'), false);
+    comandoDatasetNovo(['dsOk', '--folder', 'solicitação de compras/sub']);
+    assert.ok(existsSync('datasets/solicitação de compras/sub/dsOk.js'), 'subpasta com acento e espaço continua valendo');
+    // o nome do .process que vira prefixo
+    mkdirSync('workflow/diagrams', { recursive: true });
+    writeFileSync('workflow/diagrams/Aspas".process', '<bpmn2:BpmnProcess id="com_aspas" name="x"/>');
+    await recusa(() => comandoScriptNovo(['com_aspas', 'beforeStateEntry']), /nome do \.process .* aspas/);
+    assert.equal(existsSync('workflow/scripts'), false);
+    // o mecanismo
+    await recusa(() => comandoMecanismoNovo(['../MEC_X', '--group', 'g']), /use letras, números e _/);
+  } finally {
+    process.chdir(anterior); console.log = log;
+    rmSync(pasta, { recursive: true, force: true });
+  }
+});

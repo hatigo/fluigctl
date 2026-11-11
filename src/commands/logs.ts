@@ -5,6 +5,7 @@ import { ErroFluigctl } from '../errors.js';
 import { abrirLeitorDeLog, caminhoDoDatasetLog, DATASET_LOG, DESCRICAO_DATASET_LOG, LINHAS_MAXIMO_LOG, versaoDoScriptLog, type ParametrosDeLog, type ResultadoLog } from '../fluig/logs.js';
 import { confirmProduction } from '../guard.js';
 import { promptPassword } from '../prompt.js';
+import { semControle } from '../saida-segura.js';
 import { instalarDataset } from './sql.js';
 
 export const USO_LOGS = `  fluigctl logs --server <nome> [--lines N] [--grep texto] [--level WARN] [--since 10m] [--follow] [--json]
@@ -74,7 +75,7 @@ export async function comandoLogs(argv: string[], deps: { leitor?: Parameters<ty
   await confirmProduction(server, senha, `logs --server ${values.server}`, promptPassword);
   const leitor = deps.leitor ?? abrirLeitorDeLog({ server, nome: values.server, senha });
   const escrever = (lista: string[]): void => {
-    for (const e of lista) process.stdout.write(values.json ? `${JSON.stringify(e)}\n` : `${e}\n`);
+    for (const e of lista) process.stdout.write(values.json ? `${JSON.stringify(e)}\n` : `${semControle(e, true)}\n`);
   };
   const aviso = (texto: string): void => { console.error(`fluigctl: ${texto}`); };
   if (!values.follow) {

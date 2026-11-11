@@ -12,13 +12,20 @@
  *   OPERACAO   "VERSAO" devolve so a versao deste script (coluna VERSAO), para o fluigctl saber se precisa atualizar.
  * Retorno: as colunas do SELECT, com todos os valores em texto (nulo vira ""). Em falha, uma linha
  * STATUS=ERROR / MESSAGE=<texto>, como os demais datasets (nunca lanca).
- * Rede de seguranca: conexao somente leitura quando o driver aceita, sem commit, rollback no fim, limite de tempo.
+ * Rede de seguranca: conexao somente leitura quando o driver aceita, sem commit, rollback no fim, limite de tempo, limite
+ * de linhas, de caracteres por celula (100 mil) e no total (8 milhoes).
+ * O validador de SQL e uma LISTA DE PALAVRAS, nao uma garantia: o que ela esquecer passa. O banco e acessado com o usuario do
+ * datasource do Fluig (normalmente com escrita); a barreira de verdade e restringir esse usuario a leitura.
  */
-var VERSAO_FLUIGCTL_SQL = "1";
+var VERSAO_FLUIGCTL_SQL = "2";
 var LIMITE_PADRAO = 5000;
 var LIMITE_MAXIMO = 20000;
 var TEMPO_LIMITE_SEGUNDOS = 60;
 var JNDI_BANCO = "java:/jdbc/AppDS";
+// Memoria: um SELECT pode devolver uma celula de 2 GB (REPLICATE) ou milhares de celulas grandes. Cada celula de texto
+// e lida por fluxo, so ate CELULA_MAXIMA caracteres, e o resultado inteiro nao passa de TOTAL_MAXIMO.
+var CELULA_MAXIMA = 100000;
+var TOTAL_MAXIMO = 8000000;
 
 function createDataset(fields, constraints, sortFields) {
     try {
@@ -70,7 +77,8 @@ function codigoSemTextos(sql) {
     while (i < sql.length) {
         var c = sql.charAt(i);
         if (c == "-" && sql.charAt(i + 1) == "-") {
-            while (i < sql.length && sql.charAt(i) != "\n") i++;
+            // O SQL Server termina o comentario em \r sozinho, nao so em \n: terminar em qualquer quebra faz este validador ver mais codigo, nunca menos.
+            while (i < sql.length && !ehQuebraDeLinha(sql.charAt(i))) i++;
             saida += " ";
         } else if (c == "/" && sql.charAt(i + 1) == "*") {
             var nivel = 1;
@@ -107,13 +115,36 @@ function codigoSemTextos(sql) {
     return saida;
 }
 
+function ehQuebraDeLinha(c) {
+    return c == "\n" || c == "\r" || c == "\u2028" || c == "\u2029" || c == "\u0085";
+}
+
+// Mesma lista de PALAVRAS_PROIBIDAS em src/rm/sentenca.ts (o teste de paridade confronta as duas). E uma lista de palavras,
+// nao uma garantia: o que ela esquecer passa. O banco e acessado com o usuario do datasource do Fluig; restringi-lo a leitura
+// e a barreira de verdade. O limite da palavra nao e o \b: o T-SQL separa numero de palavra sem espaco (1=1DELETE), entao antes
+// dela vale tudo que nao seja letra, _, @, # ou $, e depois dela tudo que nao seja letra, digito ou _.
+var PALAVRAS_PROIBIDAS = [
+    "insert", "update", "delete", "drop", "alter", "create", "truncate", "merge", "writetext", "updatetext",
+    "readtext", "exec", "execute", "set", "declare", "print", "use", "begin", "commit", "rollback", "save",
+    "raiserror", "throw", "goto", "return", "setuser", "revert", "checkpoint", "reconfigure", "grant", "revoke",
+    "deny", "send", "receive", "enable", "disable", "open", "into", "waitfor", "dbcc", "openrowset", "openquery",
+    "opendatasource", "bulk", "backup", "restore", "shutdown", "kill", "xlock", "updlock", "holdlock", "tablockx",
+    "tablock", "paglock", "repeatableread", "serializable", "fn_trace_gettable", "fn_xe_file_target_read_file",
+    "fn_get_audit_file", "fn_dump_dblog", "fn_dblog", "dm_os_enumerate_filesystem", "dm_os_file_exists",
+    "xp_cmdshell", "sp_oacreate", "sp_executesql", "for\\s+update", "next\\s+value\\s+for"
+];
+var PROIBIDA = new RegExp("(^|[^A-Za-z_@#$])(" + PALAVRAS_PROIBIDAS.join("|") + ")(?![A-Za-z0-9_])", "i");
+
 function validarSomenteConsulta(sql) {
-    if (String(sql).replace(/^\s+|\s+$/g, "") == "") throw "O SQL esta vazio.";
+    // trim() e linear; /^\s+|\s+$/ e quadratico: 200 mil espacos e um ";" travavam o servidor por segundos.
+    if (String(sql).trim() == "") throw "O SQL esta vazio.";
     var limpo = codigoSemTextos(sql);
     if (!/^\s*(select|with)\b/i.test(limpo)) throw "O SQL deve comecar com SELECT (ou WITH).";
     if (/;\s*\S/.test(limpo)) throw "O SQL tem mais de um comando.";
-    var proibida = /\b(insert|update|delete|drop|alter|create|truncate|merge|exec|execute|grant|revoke|into|waitfor|dbcc|openrowset|openquery|opendatasource|bulk|backup|restore|shutdown|kill|xlock|updlock|holdlock|tablockx)\b|\b(for\s+update|next\s+value\s+for)\b/i.exec(limpo);
-    if (proibida) throw "O SQL usa " + String(proibida[1] || proibida[2]).replace(/\s+/g, " ").toUpperCase() + "; so e permitida consulta.";
+    // As chaves sao o escape do JDBC ({call proc}, {fn ...}): nao existem num SELECT comum.
+    if (limpo.indexOf("{") >= 0) throw "O SQL tem { fora de um texto (escape do JDBC); so e permitida consulta.";
+    var proibida = PROIBIDA.exec(limpo);
+    if (proibida) throw "O SQL usa " + String(proibida[2]).replace(/\s+/g, " ").toUpperCase() + "; so e permitida consulta.";
 }
 
 function executar(sql, limite) {
@@ -142,9 +173,15 @@ function executar(sql, limite) {
             dataset.addColumn(unico);
             tipos.push(Number(meta.getColumnType(c)));
         }
+        var caracteres = 0;
         while (resultado.next()) {
             var linha = [];
-            for (var i = 1; i <= total; i++) linha.push(valorEmTexto(resultado, i, tipos[i - 1]));
+            for (var i = 1; i <= total; i++) {
+                var texto = valorEmTexto(resultado, i, tipos[i - 1]);
+                caracteres += texto.length;
+                if (caracteres > TOTAL_MAXIMO) throw "O resultado passa de " + TOTAL_MAXIMO + " caracteres: use um LIMIT menor ou menos colunas.";
+                linha.push(texto);
+            }
             dataset.addRow(linha);
         }
         return dataset;
@@ -159,14 +196,38 @@ function executar(sql, limite) {
     }
 }
 
-// Tipos binarios do java.sql.Types: BINARY -2, VARBINARY -3, LONGVARBINARY -4, BLOB 2004.
+// Tipos do java.sql.Types: binarios BINARY -2, VARBINARY -3, LONGVARBINARY -4, BLOB 2004; texto CHAR 1, VARCHAR 12,
+// LONGVARCHAR -1, NCHAR -15, NVARCHAR -9, LONGNVARCHAR -16, CLOB 2005, NCLOB 2011.
 function valorEmTexto(resultado, indice, tipo) {
     if (tipo == -2 || tipo == -3 || tipo == -4 || tipo == 2004) {
         var bytes = resultado.getBytes(indice);
         return bytes == null ? "" : "[binario " + bytes.length + " bytes]";
     }
+    if (tipo == 1 || tipo == 12 || tipo == -1 || tipo == -15 || tipo == -9 || tipo == -16 || tipo == 2005 || tipo == 2011) {
+        return textoLimitado(resultado.getCharacterStream(indice));
+    }
     var valor = resultado.getString(indice);
-    return valor == null ? "" : String(valor);
+    if (valor == null) return "";
+    valor = String(valor);
+    return valor.length > CELULA_MAXIMA ? valor.substring(0, CELULA_MAXIMA) + " [... cortado]" : valor;
+}
+
+// Le o fluxo so ate CELULA_MAXIMA + 1 caracteres (o a mais diz que houve corte) e o fecha: o resto nunca vai para a memoria.
+function textoLimitado(leitor) {
+    if (leitor == null) return "";
+    try {
+        var buffer = java.lang.reflect.Array.newInstance(java.lang.Character.TYPE, CELULA_MAXIMA + 1);
+        var lidos = 0;
+        while (lidos < CELULA_MAXIMA + 1) {
+            var n = leitor.read(buffer, lidos, CELULA_MAXIMA + 1 - lidos);
+            if (n < 0) break;
+            lidos += n;
+        }
+        if (lidos > CELULA_MAXIMA) return String(new java.lang.String(buffer, 0, CELULA_MAXIMA)) + " [... cortado]";
+        return String(new java.lang.String(buffer, 0, lidos));
+    } finally {
+        try { leitor.close(); } catch (e) { /* ignora */ }
+    }
 }
 
 function datasetDeErro(e) {

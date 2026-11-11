@@ -11,6 +11,7 @@ const script = readFileSync(caminhoDoDataset(), 'utf8');
 /** Um JDBC de mentira que anota o que o script faz com a conexão. */
 function ambiente(opcoes: { linhas?: unknown[][]; colunas?: Array<{ nome: string; tipo: number }>; falhaAoExecutar?: string } = {}) {
   const eventos: string[] = [];
+  const leitores = { abertos: 0, fechados: 0 };
   const colunas = opcoes.colunas ?? [{ nome: 'A', tipo: 12 }];
   const linhas = opcoes.linhas ?? [['x']];
   let cursor = -1;
@@ -19,6 +20,14 @@ function ambiente(opcoes: { linhas?: unknown[][]; colunas?: Array<{ nome: string
     next: () => ++cursor < linhas.length,
     getString: (i: number) => { const v = linhas[cursor]![i - 1]; return v === null ? null : String(v); },
     getBytes: (i: number) => { const v = linhas[cursor]![i - 1]; return v === null ? null : Buffer.from(String(v)); },
+    getCharacterStream: (i: number) => {
+      const v = linhas[cursor]![i - 1];
+      if (v === null) return null;
+      const t = String(v);
+      let pos = 0;
+      leitores.abertos++;
+      return { read: (buf: string[], off: number, len: number) => { if (pos >= t.length) return -1; const n = Math.min(len, t.length - pos, 4096); for (let k = 0; k < n; k++) buf[off + k] = t[pos + k]!; pos += n; return n; }, close: () => { leitores.fechados++; } };
+    },
     close: () => eventos.push('rs.close'),
   };
   const comando = {
@@ -40,7 +49,14 @@ function ambiente(opcoes: { linhas?: unknown[][]; colunas?: Array<{ nome: string
   const contexto = {
     log: { info: () => undefined, error: (m: string) => eventos.push(`log.error ${m}`) },
     DatasetBuilder: { newDataset: () => ({ addColumn: (c: string) => colunasDoDataset.push(c), addRow: (r: unknown[]) => linhasDoDataset.push(r) }) },
-    java: { util: { Base64: { getDecoder: () => ({ decode: (b: string) => Buffer.from(b, 'base64') }) } }, lang: { String: function (bytes: Buffer) { const texto = Buffer.from(bytes).toString('utf8'); return { toString: () => texto }; } } },
+    java: {
+      util: { Base64: { getDecoder: () => ({ decode: (b: string) => Buffer.from(b, 'base64') }) } },
+      lang: {
+        Character: { TYPE: 'char' },
+        reflect: { Array: { newInstance: (_t: string, n: number) => new Array<string>(n) } },
+        String: function (dados: Buffer | string[], de?: number, quantos?: number) { const texto = Array.isArray(dados) ? dados.slice(de ?? 0, (de ?? 0) + (quantos ?? dados.length)).join('') : Buffer.from(dados).toString('utf8'); return { toString: () => texto }; },
+      },
+    },
     javax: { naming: { InitialContext: function () { return { lookup: (nome: string) => { eventos.push(`jndi ${nome}`); return { getConnection: () => conexao }; } }; } } },
   };
   runInNewContext(script, contexto);
@@ -50,7 +66,7 @@ function ambiente(opcoes: { linhas?: unknown[][]; colunas?: Array<{ nome: string
     // Os arrays nascem no contexto do vm: passa por JSON para comparar como valores.
     return { retorno, colunas: JSON.parse(JSON.stringify(colunasDoDataset)) as string[], linhas: JSON.parse(JSON.stringify(linhasDoDataset)) as unknown[][] };
   };
-  return { eventos, consultar };
+  return { eventos, consultar, leitores };
 }
 const b64 = (sql: string) => Buffer.from(sql, 'utf8').toString('base64');
 
@@ -60,7 +76,7 @@ test('o script é ES5 puro e ASCII, e a versão dele é a que o fluigctl espera'
     assert.ok(!re.test(semComentarios.replace(/'[^'\n]*'|"[^"\n]*"/g, '""')), `usa ${nome}`);
   }
   assert.ok(!/[^\x00-\x7f]/.test(script), 'comentários e textos do servidor em ASCII');
-  assert.equal(versaoDoScript(script), '1');
+  assert.equal(versaoDoScript(script), '2');
   assert.match(script, /sem chave nem restricao de usuario/i, 'o aviso de que não há proteção está no topo');
 });
 
@@ -68,7 +84,7 @@ test('OPERACAO=VERSAO devolve só a versão, sem tocar no banco', () => {
   const amb = ambiente();
   const r = amb.consultar({ OPERACAO: 'versao' });
   assert.deepEqual(r.colunas, ['VERSAO']);
-  assert.deepEqual(r.linhas, [['1']]);
+  assert.deepEqual(r.linhas, [['2']]);
   assert.deepEqual(amb.eventos, []);
 });
 
@@ -126,4 +142,28 @@ test('o validador do script e o do fluigctl concordam em aceitar ou recusar', ()
   const noFluigctl = (sql: string) => { try { validarSomenteConsulta('X', sql); return true; } catch { return false; } };
   for (const sql of casos) assert.equal(noScript(sql), noFluigctl(sql), `divergem em: ${sql}`);
   assert.ok(casos.filter(noFluigctl).length >= 9 && casos.filter((s) => !noFluigctl(s)).length >= 15, 'o conjunto tem aceitos e recusados');
+});
+
+test('célula de texto grande é lida por fluxo, cortada em 100 mil caracteres e o fluxo é fechado; célula pequena passa inteira', () => {
+  const amb = ambiente({ colunas: [{ nome: 'GRANDE', tipo: -1 }, { nome: 'PEQUENA', tipo: 12 }, { nome: 'NUM', tipo: 4 }], linhas: [['x'.repeat(150_000), 'ç ã', '7'], [null, 'b', null]] });
+  const r = amb.consultar({ QUERY_B64: b64('SELECT 1') });
+  assert.equal((r.linhas[0]![0] as string).length, 100_000 + ' [... cortado]'.length);
+  assert.ok((r.linhas[0]![0] as string).endsWith(' [... cortado]'));
+  assert.deepEqual(r.linhas[0]!.slice(1), ['ç ã', '7']);
+  assert.deepEqual(r.linhas[1], ['', 'b', '']);
+  assert.deepEqual(amb.leitores, { abertos: 3, fechados: 3 }, 'texto abre fluxo (nulo e número não); todo fluxo aberto é fechado');
+  const exato = ambiente({ colunas: [{ nome: 'A', tipo: 12 }], linhas: [['y'.repeat(100_000)]] }).consultar({ QUERY_B64: b64('SELECT 1') });
+  assert.equal((exato.linhas[0]![0] as string).length, 100_000, 'exatamente no limite não corta');
+});
+
+test('o resultado inteiro tem um teto de 8 milhões de caracteres: passou, vira a linha de erro e o banco é desfeito', () => {
+  const grande = 'z'.repeat(90_000);
+  const amb = ambiente({ colunas: [{ nome: 'A', tipo: 12 }], linhas: Array.from({ length: 100 }, () => [grande]) });
+  const r = amb.consultar({ QUERY_B64: b64('SELECT 1') });
+  assert.deepEqual(r.colunas.slice(-2), ['STATUS', 'MESSAGE']);
+  assert.match(String(r.linhas[r.linhas.length - 1]![1]), /O resultado passa de 8000000 caracteres/);
+  for (const e of ['rollback', 'conn.close']) assert.ok(amb.eventos.includes(e), e);
+  assert.ok(!amb.eventos.includes('COMMIT'));
+  const cabe = ambiente({ colunas: [{ nome: 'A', tipo: 12 }], linhas: Array.from({ length: 80 }, () => [grande]) }).consultar({ QUERY_B64: b64('SELECT 1') });
+  assert.deepEqual(cabe.colunas, ['A'], '80 x 90 mil = 7,2 milhões cabe');
 });

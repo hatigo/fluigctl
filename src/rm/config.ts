@@ -127,7 +127,27 @@ export function resolveRm(config: ConfigRm, nome: string): ServidorRm {
     const lista = Object.keys(config.rms).join(', ') || '(nenhum cadastrado)';
     throw new ErroFluigctl(`o RM "${nome}" não está cadastrado. Disponíveis: ${lista}`, 3);
   }
-  return rm;
+  return comProducaoDoIrmao(config, nome, rm);
+}
+
+/** host:porta de uma URL, sem diferenciar maiúsculas e com a porta padrão: duas entradas para o mesmo serviço têm a mesma chave. */
+export function chaveDoServico(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.toLowerCase()}:${u.port || (u.protocol === 'https:' ? '443' : '80')}`;
+  } catch { return undefined; }
+}
+
+/**
+ * Um RM cadastrado duas vezes (um alias sem `prod`, outro com) é produção nos dois: o portão de produção não pode
+ * depender de qual nome a pessoa digitou. Compara host e porta; um IP no lugar do nome não se resolve sem DNS.
+ */
+function comProducaoDoIrmao(config: ConfigRm, nome: string, rm: ServidorRm): ServidorRm {
+  if (rm.prod) return rm;
+  const chave = chaveDoServico(rm.url);
+  if (chave === undefined) return rm;
+  const irmaoProd = Object.entries(config.rms).some(([outro, o]) => outro !== nome && o.prod && chaveDoServico(o.url) === chave);
+  return irmaoProd ? { ...rm, prod: true } : rm;
 }
 
 /** Variável de ambiente primeiro, depois o arquivo de senhas do fluigctl. Nada aqui imprime a senha. */

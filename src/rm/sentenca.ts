@@ -105,6 +105,34 @@ export function paramsNaOrdemDoSql(params: Parametro[], sql: string): Parametro[
 }
 
 /**
+ * O que um SELECT não pode ter. A lista é lida sobre o texto já sem comentários e textos, com a palavra inteira, mas o
+ * T-SQL separa número de palavra sem espaço (`1=1DELETE` e `SELECT 1FROM` valem; medido no servidor), então o limite da
+ * palavra não é o `\b` do JavaScript: antes dela, tudo que não seja letra, `_`, `@`, `#` ou `$` (um dígito conta como
+ * limite); depois dela, tudo que não seja letra, dígito ou `_`. Isso aceita um pouco menos do que o banco aceitaria
+ * (um identificador como `col1delete` é recusado): para escrever uma palavra dessas como nome, ponha-a entre colchetes.
+ * Mesma lista e mesma regra em data/fluig/dsFluigctlSql.js (o teste de paridade confronta os dois).
+ *
+ * É uma lista de palavras, não uma garantia: o que ela esquecer passa. O banco do Fluig é acessado com o usuário do
+ * próprio datasource; quem quiser uma barreira de verdade restringe esse usuário a leitura.
+ */
+export const PALAVRAS_PROIBIDAS = [
+  // escrita e esquema
+  'insert', 'update', 'delete', 'drop', 'alter', 'create', 'truncate', 'merge', 'writetext', 'updatetext', 'readtext',
+  // procedimentos, variáveis e controle de fluxo ou de transação
+  'exec', 'execute', 'set', 'declare', 'print', 'use', 'begin', 'commit', 'rollback', 'save', 'raiserror', 'throw', 'goto', 'return', 'setuser', 'revert', 'checkpoint', 'reconfigure',
+  // permissões, mensageria e chaves
+  'grant', 'revoke', 'deny', 'send', 'receive', 'enable', 'disable', 'open',
+  // o que cria tabela, trava ou sai do banco
+  'into', 'waitfor', 'dbcc', 'openrowset', 'openquery', 'opendatasource', 'bulk', 'backup', 'restore', 'shutdown', 'kill',
+  'xlock', 'updlock', 'holdlock', 'tablockx', 'tablock', 'paglock', 'repeatableread', 'serializable',
+  // funções que leem arquivo do servidor e procedimentos de sistema
+  'fn_trace_gettable', 'fn_xe_file_target_read_file', 'fn_get_audit_file', 'fn_dump_dblog', 'fn_dblog', 'dm_os_enumerate_filesystem', 'dm_os_file_exists', 'xp_cmdshell', 'sp_oacreate', 'sp_executesql',
+  // duas palavras
+  'for\\s+update', 'next\\s+value\\s+for',
+];
+const PROIBIDA = new RegExp(`(^|[^A-Za-z_@#$])(${PALAVRAS_PROIBIDAS.join('|')})(?![A-Za-z0-9_])`, 'i');
+
+/**
  * O SQL é uma única consulta (SELECT ou WITH), sem comando de escrita. Vale para o que vai ao RM e
  * também para o que se executa a partir dele: `sentence run` recusa sentença do RM que não passe aqui.
  * Comentários e textos entre aspas não contam (um `'delete'` num literal não reprova).
@@ -118,11 +146,11 @@ export function validarSomenteConsulta(codigo: string, sql: string): void {
   if (/;\s*\S/.test(limpo)) {
     throw new ErroFluigctl(`${codigo}: o SQL tem mais de um comando; sentença é uma única consulta`, 2);
   }
-  // Além dos comandos de escrita: INTO (SELECT ... INTO cria tabela), FOR UPDATE e dicas de bloqueio, o consumo
-  // de sequência, e o que sai do banco ou dorme (WAITFOR, DBCC, OPENROWSET/OPENQUERY/OPENDATASOURCE, BULK).
-  const proibida = /\b(insert|update|delete|drop|alter|create|truncate|merge|exec|execute|grant|revoke|into|waitfor|dbcc|openrowset|openquery|opendatasource|bulk|backup|restore|shutdown|kill|xlock|updlock|holdlock|tablockx)\b|\b(for\s+update|next\s+value\s+for)\b/i.exec(limpo);
+  // As chaves são o escape do JDBC ({call proc}, {fn ...}): não existem num SELECT comum.
+  if (limpo.includes('{')) throw new ErroFluigctl(`${codigo}: o SQL tem { fora de um texto (escape do JDBC); sentença só consulta`, 2);
+  const proibida = PROIBIDA.exec(limpo);
   if (proibida) {
-    throw new ErroFluigctl(`${codigo}: o SQL usa ${(proibida[1] ?? proibida[2]!).replace(/\s+/g, ' ').toUpperCase()}; sentença só consulta`, 2);
+    throw new ErroFluigctl(`${codigo}: o SQL usa ${proibida[2]!.replace(/\s+/g, ' ').toUpperCase()}; sentença só consulta`, 2);
   }
 }
 
@@ -170,6 +198,8 @@ export function validarSentenca(s: Sentenca): void {
  * comentário e esconde o resto. Recusa o que o banco leria de outro jeito: comentário ou texto que não
  * fecha, e barra invertida dentro de texto (no MySQL ela escapa a aspa).
  */
+const QUEBRAS_DE_LINHA = new Set(['\n', '\r', '\u2028', '\u2029', '\u0085']);
+
 export function codigoSemTextos(codigo: string, sql: string): string {
   const recusa = (motivo: string): never => { throw new ErroFluigctl(`${codigo}: ${motivo}`, 2); };
   let saida = '';
@@ -177,7 +207,9 @@ export function codigoSemTextos(codigo: string, sql: string): string {
   while (i < sql.length) {
     const c = sql[i]!;
     if (c === '-' && sql[i + 1] === '-') {
-      while (i < sql.length && sql[i] !== '\n') i++;
+      // O SQL Server termina o comentário em \r sozinho, não só em \n (medido: `-- x\rUNION ALL SELECT 2` devolve as duas linhas).
+      // Terminar em qualquer quebra faz o validador enxergar mais código, nunca menos.
+      while (i < sql.length && !QUEBRAS_DE_LINHA.has(sql[i]!)) i++;
       saida += ' ';
     } else if (c === '/' && sql[i + 1] === '*') {
       let nivel = 1;
@@ -229,7 +261,7 @@ export function lerArquivoSentenca(conteudo: string, origem = 'arquivo'): Senten
     if (!m || !CHAVES.has(m[1]!.toLowerCase())) break;
     (meta[m[1]!.toLowerCase()] ??= []).push(m[2]!);
   }
-  const sql = linhas.slice(i).join('\n').replace(/\s+$/, '');
+  const sql = linhas.slice(i).join('\n').trimEnd();
 
   const unico = (chave: string, padrao?: string): string => {
     const valores = meta[chave] ?? [];
@@ -283,7 +315,7 @@ export function escreverArquivoSentenca(s: Sentenca): string {
   for (const p of paramsNaOrdemDoSql(s.params, s.sql)) cab.push(`-- param: ${p.nome} ${p.tipo}`);
   for (const c of s.campos) cab.push(`-- campo: ${c.nome} ${c.tipo}`);
   for (const o of OPCOES) if (s.opcoes[o] !== OPCOES_PADRAO[o]) cab.push(`-- ${o.toLowerCase()}: ${s.opcoes[o]}`);
-  return `${cab.join('\n')}\n\n${s.sql.replace(/\r\n/g, '\n').replace(/\s+$/, '')}\n`;
+  return `${cab.join('\n')}\n\n${s.sql.replace(/\r\n/g, '\n').trimEnd()}\n`;
 }
 
 function esc(v: string): string {

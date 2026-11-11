@@ -1023,7 +1023,9 @@ fluigctl **grava o SQL numa sentença de trabalho** do próprio fluigctl (`ZZ.FL
 "fluigctl: consulta de trabalho (pode ser removida)", uma por pessoa, máquina e RM) e a executa em seguida. É
 uma escrita no RM, então:
 
-- só roda em RM **não marcado como produção** (em produção, grave a consulta como sentença e use `sentence run`);
+- só roda em RM **não marcado como produção** (em produção, grave a consulta como sentença e use `sentence run`). Um
+  RM cadastrado com outro nome mas o mesmo host e porta de um de produção também conta como produção, em qualquer
+  comando do CLI (um IP no lugar do nome não se resolve sem DNS);
 - só `SELECT`/`WITH` de um comando, sem `INTO`, `FOR UPDATE` etc. (a mesma regra do `sentence run`), e sem
   parâmetros `:NOME`;
 - nunca sobrescreve uma sentença que não seja a de trabalho; confere o que o RM guardou antes de executar;
@@ -1040,7 +1042,17 @@ confirmação). O que isso significa:
   o aviso está no topo do script instalado. O fluigctl não remove o dataset depois de instalado;
 - o dataset valida no servidor (não confia no fluigctl): um único `SELECT`/`WITH`, com a mesma regra do RM, e
   conexão somente leitura quando o driver aceita, sem commit (sempre `rollback`), 60 s de limite e até 5.000 linhas
-  (20.000 no máximo). Erros voltam como a linha `STATUS=ERROR` / `MESSAGE`;
+  (20.000 no máximo). Cada célula de texto é lida por fluxo e cortada em 100 mil caracteres, e o resultado inteiro não
+  passa de 8 milhões (um `REPLICATE` de 2 GB não esgota a memória do Fluig). Erros voltam como a linha
+  `STATUS=ERROR` / `MESSAGE`;
+- **a barreira contra escrita é uma lista de palavras, não uma garantia.** O SQL Server lê coisas que um validador
+  simples não separa: um número colado numa palavra (`1=1DELETE` vale) e um comentário `--` que termina em `\r`
+  sozinho, e há instruções menos óbvias (`UPDATETEXT`, `COMMIT`, `SET`, `OPEN`). A lista cobre essas e as outras que
+  conhecemos, mas o que ela esquecer passa. O Fluig acessa o banco com o usuário do próprio datasource, em geral com
+  escrita. **A defesa de verdade é restringir esse usuário a leitura** (por exemplo, a função `db_datareader`);
+  isso é do administrador do banco, não do fluigctl. Uma palavra da lista usada como nome de coluna precisa ir entre
+  colchetes (`[open]`). Funções que leem arquivo, `{...}` (escape do JDBC) e dicas de trava como `SERIALIZABLE`
+  também são recusadas;
 - instalar ou consultar em servidor de produção pede a senha digitada no terminal; a tela não faz nenhum dos dois
   em produção.
 

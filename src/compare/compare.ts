@@ -45,7 +45,7 @@ export function compararLados(origem: Lado, destino: Lado): ResultadoGrupo {
 export function codigoDoProcesso(eventos: ReadonlyArray<{ eventId: string; codigo: string }>): string {
   return [...eventos]
     .sort((a, b) => ordem(a.eventId, b.eventId))
-    .map((e) => `// ==== evento ${e.eventId}\n${e.codigo.replace(/\s+$/, '')}\n`)
+    .map((e) => `// ==== evento ${e.eventId}\n${e.codigo.trimEnd()}\n`)
     .join('\n');
 }
 

@@ -96,14 +96,14 @@ export function garantirLosangos(xml: string): string {
       if (temFilhoPoligono) {
         saida = saida.slice(0, p.inicio) + tag + '>' + saida.slice(p.fimTag);
       } else {
-        const miolo = p.vazio ? '' : saida.slice(p.fimTag, p.fim - '</graphicsAlgorithm>'.length).replace(/\s*$/, '');
+        const miolo = p.vazio ? '' : saida.slice(p.fimTag, p.fim - '</graphicsAlgorithm>'.length).trimEnd();
         const losango = desenharLosango(`${recuo}  `, new Map([['xsi:type', 'al:Polygon'], ['lineWidth', a.get('lineWidth') ?? '1']]));
         saida = saida.slice(0, p.inicio) + tag + '>' + miolo + '\n' + losango + '\n' + recuo + '</graphicsAlgorithm>' + saida.slice(p.fim);
       }
       continue;
     }
     // Um losango interno sem pontos: ganha os pontos e a caixa 60x60, mantendo o que já tinha dentro.
-    const miolo = p.vazio ? '' : saida.slice(p.fimTag, p.fim - `</${p.nome}>`.length).replace(/\s*$/, '');
+    const miolo = p.vazio ? '' : saida.slice(p.fimTag, p.fim - `</${p.nome}>`.length).trimEnd();
     saida = saida.slice(0, p.inicio) + desenharLosango(recuo, a, miolo).trimStart() + saida.slice(p.fim);
   }
   return saida;

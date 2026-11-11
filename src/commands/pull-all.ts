@@ -7,6 +7,7 @@ import { loadConfig, resolvePassword, resolveServer, serverUrl } from '../config
 import { ErroFluigctl } from '../errors.js';
 import { lerArtefatos, TIPOS, type Lido, type Tipo } from '../fluig/leitura.js';
 import { lintarArquivo } from '../lint/lint.js';
+import { semControle } from '../saida-segura.js';
 import { raizDoRepositorio } from './changed.js';
 
 export const USO_PULL_ALL = `  fluigctl pull all --server <nome> --into <pasta> [--only datasets,eventos,mecanismos,processos] [--dry-run] [--allow-git]
@@ -119,7 +120,7 @@ export async function comandoPullAll(argv: string[], leitor: LeitorDeBackup = le
   const m = plano.manifesto;
   const scripts = m.processos.reduce((soma, p) => soma + p.eventos.length, 0);
   console.log(`backup de ${url} em ${pasta}: ${m.datasets.length} dataset(s), ${m.eventos.length} evento(s) global(is), ${m.mecanismos.length} mecanismo(s), ${m.processos.length} processo(s) com ${scripts} script(s)`);
-  if (m.ilegiveis.length > 0) console.log(`não deu para ler ${m.ilegiveis.length} item(ns), listados no manifesto: ${m.ilegiveis.slice(0, 8).map((i) => `${i.tipo}:${i.nome}`).join(', ')}${m.ilegiveis.length > 8 ? ', ...' : ''}`);
+  if (m.ilegiveis.length > 0) console.log(`não deu para ler ${m.ilegiveis.length} item(ns), listados no manifesto: ${m.ilegiveis.slice(0, 8).map((i) => `${i.tipo}:${semControle(i.nome)}`).join(', ')}${m.ilegiveis.length > 8 ? ', ...' : ''}`);
   console.log(`manifesto: ${join(pasta, 'manifesto.json')}`);
   const credenciais = achadosDeCredencial(plano.arquivos);
   if (credenciais.length > 0) {

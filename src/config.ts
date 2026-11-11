@@ -32,7 +32,18 @@ export function resolveServer(config: Config, name: string): Server {
       3,
     );
   }
-  return server;
+  return comProducaoDoIrmao(config, name, server);
+}
+
+/**
+ * Um servidor cadastrado duas vezes (um alias sem `prod`, outro com) é produção nos dois: o portão de produção não pode
+ * depender de qual nome a pessoa digitou. Compara host e porta; um IP no lugar do nome não se resolve sem DNS.
+ */
+function comProducaoDoIrmao(config: Config, name: string, server: Server): Server {
+  if (server.prod) return server;
+  const chave = `${server.host.toLowerCase()}:${server.port}`;
+  const irmaoProd = Object.entries(config.servers).some(([outro, s]) => outro !== name && s.prod && `${s.host.toLowerCase()}:${s.port}` === chave);
+  return irmaoProd ? { ...server, prod: true } : server;
 }
 
 /** Arquivo opcional de senhas, ao lado do servers.json. */

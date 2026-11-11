@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { ErroFluigctl } from '../errors.js';
@@ -20,8 +20,21 @@ function identificador(valor: string, flag: string): string {
   return valor;
 }
 
-/** Grava o arquivo novo; recusa sobrescrever (o código que você já escreveu não se perde). */
-export function gravarNovo(arquivo: string, conteudo: string): void {
+/** O texto entra em comentário e em string do JS gerado: sem aspas, barra invertida, fecho de comentário nem controle. */
+function seguroNoCodigo(valor: string, flag: string): string {
+  if (/["'\\\u0000-\u001f]|\*\//.test(valor)) throw new ErroFluigctl(`${flag} "${valor}" tem aspas, barra invertida, fecho de comentário ou caractere de controle: o nome vira texto no código gerado`, 2);
+  return valor;
+}
+
+/**
+ * Grava o arquivo novo; recusa sobrescrever (o código que você já escreveu não se perde) e recusa sair da pasta de
+ * destino: um nome com `../` ou um caminho absoluto não escreve fora dela.
+ */
+export function gravarNovo(arquivo: string, conteudo: string, pastaDeDestino?: string): void {
+  if (pastaDeDestino !== undefined) {
+    const base = resolve(pastaDeDestino) + sep;
+    if (!resolve(arquivo).startsWith(base)) throw new ErroFluigctl(`${arquivo} fica fora de ${pastaDeDestino}: o nome não pode ter .. nem caminho absoluto`, 2);
+  }
   if (existsSync(arquivo)) throw new ErroFluigctl(`${arquivo} já existe; o fluigctl não sobrescreve`, 2);
   mkdirSync(dirname(arquivo), { recursive: true });
   writeFileSync(arquivo, conteudo, 'utf8');
@@ -261,7 +274,7 @@ export function comandoDatasetNovo(argv: string[]): void {
   identificador(nome, 'o nome do dataset');
   const lista = (v: string[] | undefined, flag: string): string[] => [...new Set((v ?? []).map((x) => identificador(x, flag)))];
   const arquivo = join(values.datasets, ...(values.folder ? [values.folder] : []), `${nome}.js`);
-  gravarNovo(arquivo, datasetNovo({ nome, obrigatorias: lista(values.required, '--required'), constraints: lista(values.constraint, '--constraint'), colunas: lista(values.column, '--column') }));
+  gravarNovo(arquivo, datasetNovo({ nome, obrigatorias: lista(values.required, '--required'), constraints: lista(values.constraint, '--constraint'), colunas: lista(values.column, '--column') }), values.datasets);
   console.log(`criado ${arquivo}`);
   if (!nome.startsWith('ds')) console.log('  aviso: o padrão da equipe começa o nome do dataset com ds (dsSTG<Processo><Verbo><Coisa>)');
   console.log(`  próximo passo: preencha os (preencher), confira com fluigctl lint ${arquivo} e publique com fluigctl push dataset ${arquivo} --server <nome> --create --dry-run`);
@@ -281,6 +294,7 @@ export async function comandoScriptNovo(argv: string[]): Promise<void> {
   });
   const [processId, alvo] = positionals;
   if (!processId || !alvo || positionals.length !== 2) throw new ErroFluigctl(uso, 2);
+  if (!GRUPO.test(processId) || /^\.+$/.test(processId)) throw new ErroFluigctl(`o id do processo "${processId}" usa letras, números, _, . e -`, 2);
   let evento = alvo;
   let tipo: EventoDeScript;
   if (/^(servicetask)?\d+$/.test(alvo)) { evento = alvo.startsWith('servicetask') ? alvo : `servicetask${alvo}`; tipo = 'servicetask'; }
@@ -297,8 +311,10 @@ export async function comandoScriptNovo(argv: string[]): Promise<void> {
     return { nome: m[1]!, id: Number(m[2]) };
   });
   const { prefixo } = await prefixoDosScripts(values.workflow, processId);
+  seguroNoCodigo(prefixo, 'o nome do .process');
+  if (/[\\/]/.test(prefixo)) throw new ErroFluigctl(`o nome do .process "${prefixo}" tem barra`, 2);
   const arquivo = join(values.workflow, 'scripts', `${prefixo}.${evento}.js`);
-  gravarNovo(arquivo, scriptNovo({ prefixo, evento, tipo, atividades, ...(values.dataset ? { dataset: values.dataset } : {}), ...(values.marker ? { marcador: values.marker } : {}) }));
+  gravarNovo(arquivo, scriptNovo({ prefixo, evento, tipo, atividades, ...(values.dataset ? { dataset: values.dataset } : {}), ...(values.marker ? { marcador: values.marker } : {}) }), join(values.workflow, 'scripts'));
   console.log(`criado ${arquivo}`);
   console.log(`  próximo passo: preencha os (preencher), confira com fluigctl lint ${arquivo}${tipo === 'servicetask' ? ' e use fluigctl diagram check para ver se a service task tem o padrão de recuperação' : ''}, e publique com fluigctl push process ${processId} --server <nome> --dry-run`);
 }
@@ -318,7 +334,7 @@ export function comandoMecanismoNovo(argv: string[]): void {
   if (values.group !== undefined && !GRUPO.test(values.group)) throw new ErroFluigctl(`--group "${values.group}": use letras, números, _, . e -`, 2);
   if (!GRUPO.test(values.fallback)) throw new ErroFluigctl(`--fallback "${values.fallback}": use um login (letras, números, _, . e -)`, 2);
   const arquivo = join(values.mechanisms, `${nome}.js`);
-  gravarNovo(arquivo, mecanismoNovo({ nome, campo: values.field, grupo: values.group, reserva: values.fallback }));
+  gravarNovo(arquivo, mecanismoNovo({ nome, campo: values.field, grupo: values.group, reserva: values.fallback }), values.mechanisms);
   console.log(`criado ${arquivo}`);
   if (!nome.startsWith('MEC_')) console.log('  aviso: o padrão da equipe é MEC_STG_<NOME>');
   console.log(`  próximo passo: confira com fluigctl lint ${arquivo} e publique com fluigctl push mechanism ${arquivo} --server <nome> --create --dry-run`);

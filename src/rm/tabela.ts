@@ -54,11 +54,12 @@ export function paraJson(tabela: Tabela): string {
 export function paraTexto(tabela: Tabela, larguraMaxima = 48): string {
   if (tabela.colunas.length === 0) return '(sem colunas)\n';
   const corta = (texto: string): string => {
-    const uma = texto.replace(/\s+/g, ' ');
+    const uma = texto.replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
     return uma.length > larguraMaxima ? `${uma.slice(0, larguraMaxima - 1)}…` : uma;
   };
+  const nomes = tabela.colunas.map((coluna) => corta(coluna));
   const celulas = tabela.linhas.map((linha) => tabela.colunas.map((coluna) => corta(celula(linha[coluna]))));
-  const larguras = tabela.colunas.map((coluna, i) => Math.max(coluna.length, ...celulas.map((linha) => linha[i]!.length)));
+  const larguras = nomes.map((nome, i) => Math.max(nome.length, ...celulas.map((linha) => linha[i]!.length)));
   const monta = (partes: string[]): string => partes.map((parte, i) => parte.padEnd(larguras[i]!)).join('  ').trimEnd();
-  return `${[monta(tabela.colunas), monta(larguras.map((n) => '-'.repeat(n))), ...celulas.map(monta)].join('\n')}\n`;
+  return `${[monta(nomes), monta(larguras.map((n) => '-'.repeat(n))), ...celulas.map(monta)].join('\n')}\n`;
 }

@@ -56,7 +56,7 @@ test('SQL no Fluig pela web: dataset faltando é um estado (não erro) e a insta
   assert.equal(r.needsInstall, true);
   assert.match(r.message, /não está instalado/);
   const i = await (await h.post('/api/fluig/sql/install', { server: 'hml', revision: lista.revision }, ctx)).json();
-  assert.deepEqual({ installed: i.installed, action: i.action, dataset: i.dataset, version: i.version }, { installed: true, action: 'create', dataset: 'dsFluigctlSql', version: '1' });
+  assert.deepEqual({ installed: i.installed, action: i.action, dataset: i.dataset, version: i.version }, { installed: true, action: 'create', dataset: 'dsFluigctlSql', version: '2' });
   assert.deepEqual(h.chamadas, ['install']);
 });
 

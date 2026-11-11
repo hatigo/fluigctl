@@ -108,7 +108,7 @@ export function semDeclaracaoXml(xml: string): string {
  * script com um travessão apareceria como alterado para sempre.
  */
 export function normalizar(codigo: string): string {
-  return Array.from(codigo.replace(/\r\n?/g, '\n').replace(/\s+$/, ''))
+  return Array.from(codigo.replace(/\r\n?/g, '\n').trimEnd())
     .map((c) => ((c.codePointAt(0) ?? 0) > 0xff ? '?' : c))
     .join('');
 }

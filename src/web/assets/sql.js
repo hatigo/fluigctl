@@ -181,7 +181,7 @@ export function initSql({ $, api, askConfirmation }) {
       const url = selected()?.url || server;
       const allow = await askConfirmation({
         title: 'Instalar o dataset de consulta SQL?',
-        message: `Para executar SQL no Fluig, o fluigctl publica o dataset dsFluigctlSql em ${server}. Ele roda SELECT no banco do Fluig e NÃO tem chave nem restrição de usuário: quem consulta datasets deste servidor consegue ler o banco.`,
+        message: `Para executar SQL no Fluig, o fluigctl publica o dataset dsFluigctlSql em ${server}. Ele roda SELECT no banco do Fluig e NÃO tem chave nem restrição de usuário: quem consulta datasets deste servidor consegue ler o banco. A barreira contra escrita é uma lista de palavras, não uma garantia: o ideal é o usuário do banco do Fluig ser só de leitura.`,
         details: [['Servidor', server], ['Endereço', url], ['Dataset', 'dsFluigctlSql (somente leitura, validado no servidor)']],
         accept: 'Instalar e executar', danger: true,
       });

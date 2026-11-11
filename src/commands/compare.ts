@@ -4,6 +4,7 @@ import { loadConfig, resolvePassword, resolveServer, serverUrl, type Server } fr
 import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado, type ResultadoGrupo } from '../compare/compare.js';
 import { ErroFluigctl } from '../errors.js';
 import { lerArtefatos, TIPOS, type Tipo } from '../fluig/leitura.js';
+import { semControle } from '../saida-segura.js';
 import { lineDiff } from '../web/diff.js';
 
 export { TIPOS, type Tipo };
@@ -34,10 +35,10 @@ function mostrarDiferenca(nome: string, tipo: Tipo, origem: Item0, destino: Item
   if (origem?.codigo === undefined || destino?.codigo === undefined) throw new ErroFluigctl(`${tipo}:${nome} não pôde ser lido em um dos servidores`, 7);
   const d = lineDiff(origem.codigo.replace(/\r\n?/g, '\n'), destino.codigo.replace(/\r\n?/g, '\n'));
   if (d.limited) throw new ErroFluigctl(`${tipo}:${nome} é grande demais para mostrar a diferença aqui; use pull nos dois servidores e compare os arquivos`, 7);
-  console.log(`--- ${de} ${tipo}:${nome}\n+++ ${para} ${tipo}:${nome}`);
+  console.log(`--- ${de} ${tipo}:${semControle(nome)}\n+++ ${para} ${tipo}:${semControle(nome)}`);
   const trechos = trechosDeDiferenca(d.rows);
   if (trechos.length === 0) console.log('(o código é igual; só a descrição difere)');
-  trechos.forEach((t, i) => { if (i > 0) console.log('...'); for (const l of t) console.log(`${l.marca}${l.texto}`); });
+  trechos.forEach((t, i) => { if (i > 0) console.log('...'); for (const l of t) console.log(`${l.marca}${semControle(l.texto, true)}`); });
 }
 type Item0 = { codigo: string | undefined } | undefined;
 
@@ -83,6 +84,6 @@ export async function comandoCompare(argv: string[], leitor: Leitor = lerServido
     const r = resultado[t];
     const partes = [`${r.iguais.length} iguais`, ...ROTULOS.filter(([c]) => r[c].length > 0).map(([c, rotulo]) => `${r[c].length} ${rotulo}${c === 'diferentes' && r[c].length > 1 ? 's' : ''}`)];
     console.log(`\n${t.padEnd(11)} ${partes.join(' · ')}`);
-    for (const [campo, rotulo] of ROTULOS) for (const nome of r[campo]) console.log(`  ${rotulo.padEnd(15)} ${nome}`);
+    for (const [campo, rotulo] of ROTULOS) for (const nome of r[campo]) console.log(`  ${rotulo.padEnd(15)} ${semControle(nome)}`);
   }
 }
