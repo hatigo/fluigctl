@@ -68,6 +68,7 @@ import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
 import { lintAntesDoPush } from './commands/lint-antes-do-push.js';
 import { USO_PULL_ALL, comandoPullAll } from './commands/pull-all.js';
+import { USO_ABERTAS, comandoAbertas } from './commands/process-abertas.js';
 import { USO_PROMOTE, comandoPromote } from './commands/promote.js';
 import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
@@ -186,6 +187,8 @@ ${USO_USAGES}
 ${USO_STATUS}
 
 ${USO_PROMOTE}
+
+${USO_ABERTAS}
 
 ${USO_PULL_ALL}
 
@@ -1197,9 +1200,11 @@ async function comandoGroup(argv: string[]): Promise<void> {
 
 async function comandoProcess(argv: string[]): Promise<void> {
   const sub = argv[0];
+  if (sub === 'open-requests') return comandoAbertas(argv.slice(1));
   const uso =
     'uso: fluigctl process versions <processId> --server <nome>\n' +
-    '     fluigctl process release <processId> --server <nome> [--dry-run]';
+    '     fluigctl process release <processId> --server <nome> [--dry-run]\n' +
+    '     fluigctl process open-requests [<processId>] --server <nome> [--lista] [--json]';
   const { values, positionals } = parseArgs({
     args: argv.slice(1),
     allowPositionals: true,

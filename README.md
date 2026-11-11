@@ -142,6 +142,13 @@ fluigctl process release contratacao --server hml  # libera a versão em ediçã
   conferência, a liberação falhava depois do import e a versão nova ficava presa
   em edição. O `--dry-run` só lista os grupos usados, porque ele não abre sessão.
 
+**Solicitações abertas por versão.** Ao publicar uma versão nova de um processo, as solicitações que já estavam em andamento
+ficam na versão em que começaram. `fluigctl process open-requests [<processId>] --server <nome>` mostra, por processo, quantas
+solicitações **abertas** há em cada versão e quais estão numa versão **anterior** à que roda (`--lista` mostra os números;
+`--json` dá a estrutura). Só lê. **O fluigctl não converte solicitações de versão**: o SOAP de workflow do Fluig não tem essa
+operação e não achei rota REST documentada, e mexer nisso sem API seria chutar numa operação que altera dados de cliente; a
+conversão é pela tela do Fluig, e este inventário diz o que converter.
+
 ### Rodando um dataset
 
 ```sh
