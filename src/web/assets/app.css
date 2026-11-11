@@ -563,8 +563,9 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 
 /* Consulta SQL */
 #sql-panel { max-width: 1400px; margin: 0 auto; padding: 28px 32px 24px; }
-.sql-bar { display: flex; gap: 12px; align-items: end; margin-bottom: 10px; }
-.sql-bar label { display: grid; gap: 4px; font-size: 13px; }
+.sql-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 10px; }
+.sql-bar label { display: grid; gap: 4px; font-size: 13px; min-width: 0; }
+.sql-bar select { max-width: 100%; }
 .sql-editor-wrap { position: relative; }
 #sql-editor { width: 100%; min-height: 240px; box-sizing: border-box; resize: vertical; padding: 10px 12px; font: 13px/1.5 var(--mono, ui-monospace, monospace); tab-size: 2; }
 #sql-suggest { position: absolute; z-index: 5; left: 12px; right: 12px; top: calc(100% - 6px); max-height: 260px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
@@ -572,4 +573,4 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 #sql-suggest li[aria-selected="true"] { background: var(--accent-soft); }
 #sql-suggest li small { color: var(--muted); }
 #sql-suggest li span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 720px) { #sql-panel { padding: 22px 16px; } #sql-suggest li { grid-template-columns: 48px 1fr; } #sql-suggest li span { display: none; } }
+@media (max-width: 720px) { #sql-panel { padding: 22px 16px; } .sql-bar label { flex: 1 1 140px; } .sql-bar select { width: 100%; } #sql-suggest li { grid-template-columns: 48px 1fr; } #sql-suggest li span { display: none; } }

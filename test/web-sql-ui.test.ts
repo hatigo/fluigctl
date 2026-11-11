@@ -156,6 +156,28 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="rm";s.dispatchEvent(new Event("change"))})()');
   });
 
+  await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado largo e lista de sugestões abertas', async () => {
+    await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="rm";s.dispatchEvent(new Event("change"))})()');
+    await b.waitFor('[...document.querySelector("#sql-server").options].some(o=>o.value==="alpha")');
+    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="alpha";s.dispatchEvent(new Event("change"))})()');
+    await b.waitFor('!document.getElementById("sql-run").disabled');
+    await digitar(`select ${'x'.repeat(400)}|`);
+    await b.click('#sql-run');
+    await b.waitFor('!document.querySelector("#sql-result").hidden && document.querySelectorAll("#sql-table tbody tr").length === 2');
+    await digitar('select * from FLA|');
+    await b.waitFor('document.querySelectorAll("#sql-suggest li").length > 0');
+    const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".rmf-run-table")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
+    for (const [largura, altura] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
+      await b.viewport(largura, altura);
+      assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `${largura}px: a página rolou na horizontal; fora da tela: ${await b.evaluate<string>(estouros)}`);
+      assert.equal(await b.evaluate<string>(estouros), '[]', `${largura}px: elementos cortados pela borda da tela`);
+      assert.equal(await b.evaluate('(()=>{const r=document.getElementById("sql-editor").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.width>=200})()'), true, `${largura}px: o editor ficou fora da tela ou estreito demais`);
+      assert.equal(await b.evaluate('(()=>{const r=document.getElementById("sql-run").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.width>0})()'), true, `${largura}px: o botão Executar ficou fora da tela: ${await b.evaluate<string>('JSON.stringify(document.getElementById("sql-run").getBoundingClientRect())')} innerWidth ${await b.evaluate<string>('innerWidth')}`);
+      assert.equal(await b.evaluate('(()=>{const r=document.getElementById("sql-suggest").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()'), true, `${largura}px: a lista de sugestões ficou fora da tela`);
+    }
+    await b.viewport(1440, 1000);
+  });
+
   await t.test('não sugere dentro de texto entre aspas', async () => {
     await digitar("select * from FLAN where x = 'FLA|");
     await b.evaluate('new Promise(r=>setTimeout(r,200))', true);
