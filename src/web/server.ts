@@ -36,6 +36,7 @@ const ASSETS = {
   '/sql.js': ['sql.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
+  '/xlsx.js': ['../../rm/xlsx.js', 'text/javascript; charset=utf-8'],
 } as const;
 
 function authenticated(req: IncomingMessage, token: string): boolean {

@@ -107,6 +107,11 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     await b.click('#sql-json');
     assert.equal((JSON.parse(await b.evaluate<string>('window.__baixados[1].text()', true)) as unknown[]).length, 2);
     assert.match(await b.evaluate<string>('window.__nomes[0]'), /^consulta-\d{8}-\d{6}\.csv$/);
+    await b.click('#sql-xlsx');
+    assert.equal(await b.evaluate<string>('window.__baixados[2].arrayBuffer().then(a=>[...new Uint8Array(a).slice(0,4)].join(","))', true), '80,75,3,4', 'o arquivo é um zip (PK)');
+    assert.equal(await b.evaluate<string>('window.__baixados[2].type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.match(await b.evaluate<string>('window.__baixados[2].text()', true), /<t xml:space="preserve">select 1 as n<\/t>/);
+    assert.match(await b.evaluate<string>('window.__nomes[2]'), /^consulta-\d{8}-\d{6}\.xlsx$/);
     // Ctrl+Enter também executa; SQL que escreve é recusado com o motivo.
     await digitar('select * into x from y|');
     await b.click('#sql-run');

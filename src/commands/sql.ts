@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 import { ErroFluigctl } from '../errors.js';
@@ -11,9 +11,10 @@ import { pushDataset } from './push-dataset.js';
 import { loadRmConfig, resolveRm, resolveRmPassword } from '../rm/config.js';
 import { executarSqlLivreRm } from '../rm/consulta-livre.js';
 import { criarClienteRm } from '../rm/dataserver.js';
-import { paraCsv, paraJson, paraTexto } from '../rm/tabela.js';
+import { paraCsv, paraJson, paraTexto, type Tabela } from '../rm/tabela.js';
+import { paraXlsx } from '../rm/xlsx.js';
 
-export const USO_SQL = `  fluigctl sql run (--rm <nome> | --server <nome>) (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]]
+export const USO_SQL = `  fluigctl sql run (--rm <nome> | --server <nome>) (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]|--xlsx arquivo.xlsx]
       executa um SELECT livre e mostra as linhas.
       --rm: o RM só executa sentenças gravadas, então o fluigctl grava o SQL numa sentença de trabalho
       (ZZ.FLCTL.<6 letras>, uma por pessoa e máquina) e a executa. Não roda em RM de produção
@@ -21,6 +22,13 @@ export const USO_SQL = `  fluigctl sql run (--rm <nome> | --server <nome>) (--qu
       não tem chave nem restrição de usuário: quem consulta datasets do servidor consegue rodar SELECT nele
   fluigctl sql install --server <nome> [--dry-run]
       instala (ou atualiza) o dataset dsFluigctlSql no servidor Fluig. Em produção pede a senha digitada`;
+
+/** Grava a planilha no arquivo (sobrescreve, como um redirecionamento `>`) e avisa se algo foi cortado. */
+export function gravarXlsx(arquivo: string, tabela: Tabela): void {
+  const { bytes, cortado } = paraXlsx(tabela);
+  try { writeFileSync(arquivo, bytes); } catch { throw new ErroFluigctl(`não consegui gravar ${arquivo}`, 6); }
+  console.error(`planilha gravada em ${arquivo}${cortado ? ' — ATENÇÃO: passou do limite do Excel (linhas, colunas ou 32767 caracteres por célula) e foi cortada' : ''}`);
+}
 
 async function instalarDataset(argv: string[]): Promise<void> {
   const { values } = parseArgs({ args: argv, allowPositionals: false, options: { server: { type: 'string' }, 'dry-run': { type: 'boolean', default: false } } });
@@ -46,12 +54,12 @@ export async function comandoSql(argv: string[]): Promise<void> {
     allowPositionals: false,
     options: {
       rm: { type: 'string' }, server: { type: 'string' }, query: { type: 'string' }, file: { type: 'string' }, limit: { type: 'string' },
-      json: { type: 'boolean', default: false }, csv: { type: 'boolean', default: false }, sep: { type: 'string' },
+      json: { type: 'boolean', default: false }, csv: { type: 'boolean', default: false }, xlsx: { type: 'string' }, sep: { type: 'string' },
     },
   });
   if ((values.rm === undefined) === (values.server === undefined)) throw new ErroFluigctl('informe a base com --rm <nome> (RM) ou --server <nome> (Fluig), um dos dois', 2);
   if ((values.query === undefined) === (values.file === undefined)) throw new ErroFluigctl('informe o SQL com --query ou com --file (um dos dois)', 2);
-  if (values.json && values.csv) throw new ErroFluigctl('use --json ou --csv, não os dois', 2);
+  if ([values.json, values.csv, values.xlsx !== undefined].filter(Boolean).length > 1) throw new ErroFluigctl('use só um entre --json, --csv e --xlsx', 2);
   if (values.sep !== undefined && (!values.csv || values.sep.length !== 1)) throw new ErroFluigctl('--sep vale só com --csv e é um caractere', 2);
   const limite = values.limit === undefined ? undefined : Number(values.limit);
   if (limite !== undefined && (!Number.isInteger(limite) || limite < 1)) throw new ErroFluigctl('--limit precisa ser um inteiro positivo', 2);
@@ -74,6 +82,7 @@ export async function comandoSql(argv: string[]): Promise<void> {
     tabela = { colunas: r.colunas, linhas: r.linhas };
     total = r.linhas.length; cortado = r.truncado; tempoMs = r.tempoMs; resumo = serverUrl(server);
   }
-  process.stdout.write(values.json ? paraJson(tabela) : values.csv ? paraCsv(tabela, values.sep === undefined ? {} : { separador: values.sep }) : paraTexto(tabela));
+  if (values.xlsx !== undefined) gravarXlsx(values.xlsx, tabela);
+  else process.stdout.write(values.json ? paraJson(tabela) : values.csv ? paraCsv(tabela, values.sep === undefined ? {} : { separador: values.sep }) : paraTexto(tabela));
   console.error(`${cortado && values.server !== undefined ? `mais de ${total}` : total} linha(s)${cortado && values.rm !== undefined ? `, mostrando ${tabela.linhas.length}` : ''} em ${Math.round(tempoMs)} ms · ${resumo}`);
 }

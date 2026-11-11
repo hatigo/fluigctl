@@ -1,5 +1,6 @@
 import { lineDiff } from '/diff.js';
 import { celula, paraCsv, paraJson } from '/tabela.js';
+import { paraXlsx } from '/xlsx.js';
 
 /** Área do RM: cadastro de servidores RM e consultas SQL (sentenças). Tudo vai ao DOM por textContent. */
 export function initRm({ $, api, askConfirmation, workspace, session, onActivity, contextReady, onReceiptClose }) {
@@ -378,7 +379,7 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
     $('rmf-run-summary').textContent = `${r.total} linha(s) em ${r.executionTime} ms` + (shown < r.rows.length ? ` · ${shown} na tela` : '') + (r.truncated ? ` · o RM devolveu ${r.total}; guardo as primeiras ${r.rows.length}` : '');
     $('rmf-run-result').hidden = false;
     runStatus(r.total === 0 ? 'A consulta não retornou registros.' : '', 'info');
-    $('rmf-run-csv').disabled = $('rmf-run-json').disabled = r.columns.length === 0;
+    $('rmf-run-csv').disabled = $('rmf-run-xlsx').disabled = $('rmf-run-json').disabled = r.columns.length === 0;
   }
   /** A download without a server round trip: the rows are already here and nothing else leaves the page. */
   function download(name, content, type) {
@@ -605,6 +606,7 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
   $('rmf-local-refresh').addEventListener('click', () => void loadLocals());
   $('rmf-run-form').addEventListener('submit', (event) => void runSentence(event));
   $('rmf-run-csv').addEventListener('click', () => { if (runResult) download(downloadName('csv'), paraCsv({ colunas: runResult.columns, linhas: runResult.rows }, { separador: ';', bom: true }), 'text/csv;charset=utf-8'); });
+  $('rmf-run-xlsx').addEventListener('click', () => { if (runResult) download(downloadName('xlsx'), paraXlsx({ colunas: runResult.columns, linhas: runResult.rows }).bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); });
   $('rmf-run-json').addEventListener('click', () => { if (runResult) download(downloadName('json'), paraJson({ colunas: runResult.columns, linhas: runResult.rows }), 'application/json;charset=utf-8'); });
   $('rmf-prepare').addEventListener('click', () => void prepare());
   $('rmf-execute').addEventListener('click', () => void execute());

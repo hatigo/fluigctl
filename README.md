@@ -909,7 +909,7 @@ no SQL. Só consulta: o SQL tem que começar com `SELECT` ou `WITH`, ter um úni
 fluigctl push sentence <arquivo.sql|pasta> --rm cetenco-hml [--create] [--dry-run]
 fluigctl sentence ls --rm cetenco-hml [--prefix 00.0006] [--application T] [--coligada 0]
 fluigctl sentence pull 00.00064.STG --rm cetenco-hml [--dir sentencas] [--overwrite] [--stdout]
-fluigctl sentence run 00.00064.STG --rm cetenco-hml [--coligada 0] [--application T] [--param NOME=VALOR]... [--limit N] [--json | --csv [--sep ;]]
+fluigctl sentence run 00.00064.STG --rm cetenco-hml [--coligada 0] [--application T] [--param NOME=VALOR]... [--limit N] [--json | --csv [--sep ;] | --xlsx arquivo.xlsx]
 ```
 
 O push:
@@ -929,7 +929,8 @@ O push:
 `sentence run` executa uma sentença que **já está** no RM (só leitura) pela API REST do RM
 (`/api/framework/v1/consultaSQLServer/RealizaConsulta`) e escreve o resultado na saída padrão: tabela de
 texto, ou `--json`, ou `--csv` (`--sep ;` para o Excel em português; o resumo e os avisos vão para a saída de
-erro, então `> arquivo.csv` guarda só os dados). Regras:
+erro, então `> arquivo.csv` guarda só os dados). `--xlsx arquivo.xlsx` grava uma planilha Excel no arquivo
+(sobrescreve, como um redirecionamento; vale também para `sql run`). Regras:
 
 - só roda SQL que começa com `SELECT` ou `WITH`, com um único comando (a mesma regra do push), mesmo que a
   sentença tenha sido gravada por outra pessoa;
@@ -939,7 +940,11 @@ erro, então `> arquivo.csv` guarda só os dados). Regras:
 - em RM de produção pede a senha digitada, como o push; sem terminal, não executa;
 - resposta de até 8 MiB e 60 s. `--limit N` guarda só as primeiras N linhas;
 - no CSV, texto que começa com `=`, `+`, `-`, `@`, tab ou retorno ganha um `'` na frente, para que o Excel não
-  o execute como fórmula (um valor do banco pode ser `=HYPERLINK(...)`). Números e nulos não mudam.
+  o execute como fórmula (um valor do banco pode ser `=HYPERLINK(...)`). Números e nulos não mudam;
+- no `.xlsx` o texto vai sempre como texto, nunca como fórmula, então não precisa do `'`. Números e booleanos
+  vão como valor da célula, nulo fica vazio, o cabeçalho fica em negrito e fixo no topo. Passou do limite do
+  Excel (1.048.576 linhas, 16.384 colunas, 32.767 caracteres por célula), corta e avisa. O arquivo é gerado
+  pelo próprio fluigctl, sem biblioteca, e o zip não é comprimido (resultado grande dá arquivo grande).
 
 ### Pela interface local (`fluigctl ui`)
 
@@ -975,7 +980,8 @@ A senha é digitada no cadastro, vai direto para o arquivo de senhas do fluigctl
 
 Ao abrir uma sentença que existe no RM, o bloco **Executar** mostra um campo por parâmetro. **Executar no RM**
 roda a consulta (só leitura), mostra as primeiras 200 linhas numa tabela e guarda até 5.000 para exportar;
-**Baixar CSV** (separador `;`, com a marca UTF-8 e a mesma proteção contra fórmula) e **Baixar JSON** geram o
+**Baixar CSV** (separador `;`, com a marca UTF-8 e a mesma proteção contra fórmula), **Baixar Excel (.xlsx)** e
+**Baixar JSON** geram o
 arquivo no próprio navegador. Em RM de produção o bloco mostra só o comando `fluigctl sentence run ...`.
 
 ## Dicionário do banco, offline (`fluigctl db`)
@@ -1002,7 +1008,7 @@ primeira consulta para `~/.local/state/fluigctl/dicionario/` (cerca de 20 MB) e 
 ## Consulta SQL livre (`fluigctl sql` e a aba "Consulta SQL")
 
 ```
-fluigctl sql run (--rm <nome> | --server <nome>) (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]]
+fluigctl sql run (--rm <nome> | --server <nome>) (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]|--xlsx arquivo.xlsx]
 fluigctl sql install --server <nome> [--dry-run]
 ```
 
@@ -1035,7 +1041,7 @@ confirmação). O que isso significa:
 A aba **Consulta SQL** da tela (`fluigctl ui`) tem um editor com autocomplete do dicionário de tabelas e colunas
 (veja `fluigctl db`): tabelas depois de `FROM`/`JOIN`, colunas depois de `alias.` e colunas e palavras do SQL pelo
 começo; Ctrl+Espaço abre a lista e Ctrl+Enter executa. Escolha a base (RM ou Fluig) e o servidor. O
-resultado mostra as primeiras 200 linhas e exporta CSV (`;`, UTF-8, com a proteção contra fórmula) e JSON.
+resultado mostra as primeiras 200 linhas e exporta CSV (`;`, UTF-8, com a proteção contra fórmula), Excel (.xlsx) e JSON.
 
 ## O que mudou no git
 

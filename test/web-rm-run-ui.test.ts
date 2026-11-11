@@ -69,6 +69,10 @@ test('RM browser: executar a sentença mostra a tabela e baixa CSV e JSON; produ
     const nomes = JSON.parse(await b.evaluate<string>('JSON.stringify(window.__nomes)')) as string[];
     assert.match(nomes[0]!, /^00\.RUN-\d{8}-\d{6}\.csv$/);
     assert.match(nomes[1]!, /\.json$/);
+    await b.click('#rmf-run-xlsx');
+    assert.equal(await b.evaluate<string>('window.__baixados[2].arrayBuffer().then(a=>[...new Uint8Array(a).slice(0,4)].join(","))', true), '80,75,3,4', 'o arquivo é um zip (PK)');
+    assert.match(await b.evaluate<string>('window.__baixados[2].text()', true), /<t xml:space="preserve">=cmd<\/t>/);
+    assert.match(JSON.parse(await b.evaluate<string>('JSON.stringify(window.__nomes)'))[2], /^00\.RUN-\d{8}-\d{6}\.xlsx$/);
   });
 
   await t.test('em produção só aparece o comando do terminal, sem formulário', async () => {

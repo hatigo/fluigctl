@@ -1,5 +1,6 @@
 import { analisar, aplicar, sugerir } from '/sql-complete.js';
 import { celula, paraCsv, paraJson } from '/tabela.js';
+import { paraXlsx } from '/xlsx.js';
 
 /**
  * Aba "Consulta SQL": editor de texto com autocomplete do dicionário do RM ou do Fluig. Só lê arquivos do
@@ -157,7 +158,7 @@ export function initSql({ $, api, askConfirmation }) {
     table.append(head, body);
     const shown = Math.min(result.rows.length, ON_SCREEN);
     $('sql-summary').textContent = `${result.total} linha(s) em ${result.executionTime} ms` + (shown < result.rows.length ? ` · ${shown} na tela` : '') + (result.truncated ? ` · guardo as primeiras ${result.rows.length}` : '');
-    $('sql-csv').disabled = $('sql-json').disabled = result.columns.length === 0;
+    $('sql-csv').disabled = $('sql-xlsx').disabled = $('sql-json').disabled = result.columns.length === 0;
     $('sql-result').hidden = false;
   }
   function download(name, content, type) {
@@ -209,6 +210,7 @@ export function initSql({ $, api, askConfirmation }) {
   $('sql-run').addEventListener('click', () => void run());
   $('sql-server').addEventListener('change', syncControls);
   $('sql-csv').addEventListener('click', () => { if (result) download(fileName('csv'), paraCsv({ colunas: result.columns, linhas: result.rows }, { separador: ';', bom: true }), 'text/csv;charset=utf-8'); });
+  $('sql-xlsx').addEventListener('click', () => { if (result) download(fileName('xlsx'), paraXlsx({ colunas: result.columns, linhas: result.rows }).bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); });
   $('sql-json').addEventListener('click', () => { if (result) download(fileName('json'), paraJson({ colunas: result.columns, linhas: result.rows }), 'application/json;charset=utf-8'); });
   editor.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void run(); } });
 

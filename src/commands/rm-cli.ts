@@ -19,6 +19,7 @@ import { criarClienteRm, type ClienteRm } from '../rm/dataserver.js';
 import { validarCodigo, validarPrefixo } from '../rm/sentenca.js';
 import { paraCsv, paraJson, paraTexto } from '../rm/tabela.js';
 import { executarSentenca, formatarListaSentencas, pullSentenca, pushSentencas } from './sentence.js';
+import { gravarXlsx } from './sql.js';
 
 export const USO_RM = `  fluigctl rm ls
   fluigctl rm add <nome> --url <wsDataServer> --user U [--password-env VAR] [--prod]
@@ -32,7 +33,7 @@ export const USO_RM = `  fluigctl rm ls
 
   fluigctl sentence ls --rm <nome> [--prefix P] [--application A] [--coligada N]
   fluigctl sentence pull <codigo> --rm <nome> [--dir <pasta>] [--coligada N] [--application A] [--overwrite] [--stdout]
-  fluigctl sentence run <codigo> --rm <nome> [--coligada N] [--application A] [--param NOME=VALOR]... [--limit N] [--json|--csv [--sep ;]]
+  fluigctl sentence run <codigo> --rm <nome> [--coligada N] [--application A] [--param NOME=VALOR]... [--limit N] [--json|--csv [--sep ;]|--xlsx arquivo.xlsx]
       executa a sentença que já está no RM e mostra as linhas. Só lê; recusa o que não for uma única consulta
   fluigctl push sentence <arquivo.sql|pasta> --rm <nome> [--create] [--dry-run]
       sobe consultas SQL (sentenças) para o RM pelo GlbConsSqlData. Cada arquivo tem um cabeçalho
@@ -183,7 +184,7 @@ export async function comandoSentence(argv: string[]): Promise<void> {
   }
 
   if (sub === 'run') {
-    const uso = 'uso: fluigctl sentence run <codigo> --rm <nome> [--coligada N] [--application A] [--param NOME=VALOR]... [--limit N] [--json|--csv [--sep ;]]';
+    const uso = 'uso: fluigctl sentence run <codigo> --rm <nome> [--coligada N] [--application A] [--param NOME=VALOR]... [--limit N] [--json|--csv [--sep ;]|--xlsx arquivo.xlsx]';
     const { values, positionals } = parseArgs({
       args: resto,
       allowPositionals: true,
@@ -194,14 +195,14 @@ export async function comandoSentence(argv: string[]): Promise<void> {
         param: { type: 'string', multiple: true },
         limit: { type: 'string' },
         json: { type: 'boolean', default: false },
-        csv: { type: 'boolean', default: false },
+        csv: { type: 'boolean', default: false }, xlsx: { type: 'string' },
         sep: { type: 'string' },
       },
     });
     const codigo = positionals[0];
     const { rm, senha, cliente } = clienteDe(values.rm, uso);
     if (!codigo) throw new ErroFluigctl('informe o código da sentença', 2);
-    if (values.json && values.csv) throw new ErroFluigctl('use --json ou --csv, não os dois', 2);
+    if ([values.json, values.csv, values.xlsx !== undefined].filter(Boolean).length > 1) throw new ErroFluigctl('use só um entre --json, --csv e --xlsx', 2);
     if (values.sep !== undefined && (!values.csv || values.sep.length !== 1)) throw new ErroFluigctl('--sep vale só com --csv e é um caractere', 2);
     const limite = values.limit === undefined ? undefined : Number(values.limit);
     if (limite !== undefined && (!Number.isInteger(limite) || limite < 1)) throw new ErroFluigctl('--limit precisa ser um inteiro positivo', 2);
@@ -222,7 +223,8 @@ export async function comandoSentence(argv: string[]): Promise<void> {
     });
     const colunas = r.colunas.length ? r.colunas : r.sentenca.campos.map((c) => c.nome);
     const tabela = { colunas, linhas: limite === undefined ? r.linhas : r.linhas.slice(0, limite) };
-    process.stdout.write(values.json ? paraJson(tabela) : values.csv ? paraCsv(tabela, values.sep === undefined ? {} : { separador: values.sep }) : paraTexto(tabela));
+    if (values.xlsx !== undefined) gravarXlsx(values.xlsx, tabela);
+    else process.stdout.write(values.json ? paraJson(tabela) : values.csv ? paraCsv(tabela, values.sep === undefined ? {} : { separador: values.sep }) : paraTexto(tabela));
     // O resumo vai para o erro padrão: a saída fica limpa para redirecionar (`> resultado.csv`).
     console.error(`${r.linhas.length} linha(s)${tabela.linhas.length < r.linhas.length ? `, mostrando ${tabela.linhas.length}` : ''} em ${Math.round(r.tempoMs)} ms · ${rm.url}`);
     return;
