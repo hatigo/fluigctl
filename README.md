@@ -710,7 +710,7 @@ representada no `.process`, ele recusa antes de gravar.
 
 **O `lint` avisa antes de publicar.** `push dataset`, `event`, `mechanism`, `process`, `diagram` e `form` conferem só os
 arquivos que vão ser enviados (o código de servidor em ES5, o formulário em `disabled` e interruptor de teste, e o próprio
-diagrama no `push diagram`) e mostram o
+diagrama no `push diagram`; e, no `push process`, `diagram` e `form`, o campo de formulário que um script usa e o formulário não tem) e mostram o
 que acharam no erro padrão, antes de falar com o servidor. **Não bloqueia**: o código antigo tem milhares de erros de
 ES5, e bloquear tornaria o `push` inutilizável. Fica quieto quando não há nada. `--no-lint` desliga.
 
@@ -1115,6 +1115,7 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 | `declaracao-repetida` | aviso | `let`/`const` declarado duas vezes no mesmo escopo: é erro em JS moderno e o Rhino pode aceitar; as outras regras não rodam nesse arquivo |
 | `diagrama-estrutura` | erro | nos `.process`, o que o `diagram check` acha de estrutura: referência que não resolve, fluxo sem desenho ou sem ponta, fonte ou ponto que falta (o Studio abre em branco ou quebra) |
 | `diagrama-padrao` | aviso | nos `.process`, o que o `diagram check` acha de padrão: service task sem evento de erro, tarefa de tratamento e retorno. É sempre aviso porque o `lint` não recebe o `--except` com que você libera uma service task: use `diagram check --except` para isso |
+| `campo-inexistente` | aviso | `getCardValue`/`setCardValue` de um script de workflow com um nome que o formulário do processo **não tem** (ou que só existe dentro de um `<!-- comentário -->`): o `getCardValue` devolve vazio e o `setCardValue` grava num campo que ninguém lê, sem erro nenhum. Só confere quando a ligação processo → formulário é certa: o `cardIndex` do `.process` (o `documentId` do formulário) tem que bater com o `.metadata` que o Studio grava na pasta do formulário, ou com o nome da pasta. Sem essa ligação (muito formulário antigo não tem `.metadata`), não confere nada, para não gerar falso alarme. Não vê nome montado por concatenação nem `form.getValue` dos eventos do formulário |
 | `convencao-forEach` | aviso | `forEach` no servidor: é ES5 válido, mas a skill da equipe manda usar `for` |
 
 O que **não** confere: comparação de `String(x)` com texto Java, comentários só em ASCII, e o que depende de

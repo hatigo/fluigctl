@@ -2,7 +2,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { conferirCamposNoDisco } from '../lint/campos-disco.js';
 import { lintarArquivo, type Achado, type Classe } from '../lint/lint.js';
+import { raizDoRepositorio } from './changed.js';
 import { prefixoDosScripts } from '../push/process-source.js';
 
 /**
@@ -78,7 +80,15 @@ export function conferir(entradas: readonly Entrada[]): Conferencia {
 /** Mostra o que achou (no erro padrão, para não sujar a saída do push) e devolve a conferência. Nunca bloqueia nem lança. */
 export async function lintAntesDoPush(tipo: string, argv: string[], escrever: (linha: string) => void = (l) => { console.error(l); }): Promise<Conferencia> {
   let c: Conferencia;
-  try { c = conferir(await arquivosDoPush(tipo, argv)); } catch { return { conferidos: 0, achados: [] }; }
+  try {
+    const entradas = await arquivosDoPush(tipo, argv);
+    c = conferir(entradas);
+    // O que cruza arquivos: o campo que um script usa contra o formulário do processo, só nos processos que este push toca.
+    let raiz = process.cwd();
+    try { raiz = raizDoRepositorio(raiz); } catch { /* fora de um repositório git: a pasta atual */ }
+    const escopo = new Set(entradas.map((e) => resolve(e.arquivo)));
+    for (const a of conferirCamposNoDisco(raiz, escopo).achados) c.achados.push({ arquivo: relative(process.cwd(), a.arquivo).split(sep).join('/'), linha: a.linha, coluna: a.coluna, regra: a.regra, severidade: a.severidade, mensagem: a.mensagem });
+  } catch { return { conferidos: 0, achados: [] }; }
   if (c.achados.length === 0) return c;
   const erros = c.achados.filter((a) => a.severidade === 'erro').length;
   // Só cabem 10 linhas: os erros vão primeiro, senão uma dezena de avisos de const os esconderia.

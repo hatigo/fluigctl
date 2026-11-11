@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -101,4 +101,27 @@ test('CLI de verdade: push avisa o lint no erro padrão antes de falar com o ser
     assert.doesNotMatch(sem.stderr, /lint:/);
     assert.match(sem.stderr, /não está cadastrado/);
   } finally { rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('lintAntesDoPush: no push de um processo, o campo que o script usa e o formulário não tem também é avisado', async () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'lintpush5-'));
+  const anterior = process.cwd();
+  try {
+    process.chdir(pasta);
+    const meta = readFileSync(new URL('./fixtures/studio/formAprovacaoMovimento.metadata', import.meta.url));
+    for (const d of ['workflow/diagrams', 'workflow/scripts', 'forms/formAprovacaoMovimento']) mkdirSync(d, { recursive: true });
+    writeFileSync('workflow/diagrams/aprov.process', '<bpmn2:BpmnProcess id="aprov" name="x" cardIndex="6"/>');
+    writeFileSync('workflow/scripts/aprov.servicetask1.js', 'function servicetask1() {\n  hAPI.getCardValue("campoFantasma");\n}\n');
+    writeFileSync('forms/formAprovacaoMovimento/.metadata', meta);
+    writeFileSync('forms/formAprovacaoMovimento/f.html', '<form><input name="real"></form>');
+    const linhas: string[] = [];
+    const c = await lintAntesDoPush('process', ['aprov', '--server', 'hml'], (l) => linhas.push(l));
+    assert.deepEqual(c.achados.map((a) => [a.regra, a.severidade, a.arquivo, a.linha]), [['campo-inexistente', 'aviso', 'workflow/scripts/aprov.servicetask1.js', 2]]);
+    assert.match(linhas[0]!, /^lint: 0 erro\(s\) e 1 aviso\(s\)/);
+    assert.match(linhas[1]!, /aprov\.servicetask1\.js:2:21 {2}aviso {2}campo-inexistente {2}"campoFantasma" não é campo do formulário formAprovacaoMovimento/);
+    // o push do formulário toca o mesmo processo
+    linhas.length = 0;
+    const f = await lintAntesDoPush('form', ['forms/formAprovacaoMovimento', '--server', 'hml', '--keep-version'], (l) => linhas.push(l));
+    assert.equal(f.achados.filter((a) => a.regra === 'campo-inexistente').length, 1);
+  } finally { process.chdir(anterior); rmSync(pasta, { recursive: true, force: true }); }
 });

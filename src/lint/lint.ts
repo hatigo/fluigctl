@@ -35,6 +35,7 @@ export const REGRAS: RegraInfo[] = [
   { id: 'default-fixo', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'getConstraintValue com valor padrão literal: padrão de teste esquecido no código' },
   { id: 'service-task-vazia', severidade: 'aviso', aplica: 'workflow/scripts', descricao: 'função servicetaskN sem comando e sem comentário' },
   { id: 'evento-lanca', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'throw fora de try/catch em beforeStateEntry, beforeTaskSave, afterProcessCreate ou createDataset' },
+  { id: 'campo-inexistente', severidade: 'aviso', aplica: 'script de workflow', descricao: 'getCardValue/setCardValue com um nome que o formulário do processo não tem (só quando o cardIndex do .process liga ao formulário pelo .metadata do Studio)' },
   { id: 'diagrama-estrutura', severidade: 'erro', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de estrutura: referência que não resolve, fluxo sem ponta, fonte ou ponto que falta (o Studio abre em branco ou quebra)' },
   { id: 'diagrama-padrao', severidade: 'aviso', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de padrão: service task sem evento de erro, tarefa de tratamento e retorno (use `diagram check --except` para uma exceção)' },
   { id: 'credencial-no-codigo', severidade: 'aviso', aplica: 'todo .js', descricao: 'senha, token ou segredo escrito no código' },

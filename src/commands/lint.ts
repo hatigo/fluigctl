@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 
 import { ErroFluigctl } from '../errors.js';
 import { classeDoArquivo, lintarArquivo, REGRAS, type Achado } from '../lint/lint.js';
+import { conferirCamposNoDisco } from '../lint/campos-disco.js';
 import { arquivosAlterados, raizDoRepositorio } from './changed.js';
 
 export const USO_LINT = `  fluigctl lint [caminho...] [--changed [--since <ref>]] [--strict] [--json] [--regras]
@@ -66,6 +67,9 @@ export function comandoLint(argv: string[]): void {
     conferidos++;
     for (const a of lintarArquivo(doProjeto, readFileSync(arquivo, 'utf8'))) achados.push({ ...a, arquivo: relative(process.cwd(), arquivo).split(sep).join('/') });
   }
+  // O que cruza arquivos: o campo que um script usa contra o formulário do processo. Só os processos que o escopo toca.
+  const escopo = new Set([...arquivos].map((a) => resolve(a)));
+  for (const a of conferirCamposNoDisco(raiz, escopo).achados) achados.push({ arquivo: relative(process.cwd(), a.arquivo).split(sep).join('/'), linha: a.linha, coluna: a.coluna, regra: a.regra, severidade: a.severidade, mensagem: a.mensagem });
   achados.sort((a, b) => a.arquivo.localeCompare(b.arquivo) || a.linha - b.linha || a.coluna - b.coluna);
   const erros = achados.filter((a) => a.severidade === 'erro').length;
   const avisos = achados.length - erros;
