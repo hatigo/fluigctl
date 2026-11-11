@@ -214,6 +214,21 @@ Com o wrapper versionado, recompilar não mexe no que está no PATH.
 
 Node 22.2 ou mais novo.
 
+**Diagnóstico de uma solicitação parada.** `fluigctl request diagnose <número> --server <nome>` diz, em português, por que ela está
+como está, a partir do histórico, das tarefas e das observações que o Fluig grava:
+
+- **Onde está agora:** quem tem a tarefa e há quanto tempo; **service task** esperando o job do servidor (mais de 10 minutos é
+  alerta, porque o job a executa em segundos); **pool** que ninguém assumiu; tarefa parada com uma pessoa há mais de 3 dias.
+- **Falhas das service tasks**, com a mensagem limpa (sem o HTML do `formatMessage`, sem o `Erro java.lang.Exception:` e sem o
+  tempo do fim) e o **número da tentativa**. O padrão de recuperação é reconhecido: falha → tarefa de tratamento no pool de suporte →
+  volta à service task. Nesse caso o comando sugere `request move <n> --to <service task> --dry-run`, e só depois de corrigir a causa.
+- **Laços:** estados por onde passou três vezes ou mais. **Versão:** se está numa versão anterior à que roda hoje.
+- **`--log`** acrescenta as entradas do `server.log` que citam o número, no período que cobre os movimentos (precisa do dataset de
+  log; em produção use `fluigctl logs`, que pede a senha digitada). `--json` dá a estrutura.
+
+O diagnóstico **só lê**: os comandos que ele sugere são impressos, nunca executados, e todo `request move` sugerido leva `--dry-run`.
+Cancelada ou finalizada diz quem, por quê e há quanto tempo, e que não há o que destravar.
+
 ### Para um agente
 
 O repositório traz duas skills:

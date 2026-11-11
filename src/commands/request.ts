@@ -28,6 +28,9 @@ export interface Tarefa {
   /** 0 aberta, 2 concluída, 3 transferida (assumida de um pool). */
   status: number;
   observacao: string;
+  /** Quando a tarefa começou e quando terminou, em ms (o `startDate` e o `endDate` do `processTask`), se o servidor os devolveu. */
+  desdeMs?: number;
+  fimMs?: number;
 }
 
 export interface Movimento {
@@ -37,6 +40,8 @@ export interface Movimento {
   ativo: boolean;
   thread: number;
   quando: string;
+  /** O `movementDatetime` em ms: o instante do movimento, com data (o `quando` só tem a hora). */
+  quandoMs?: number;
   tarefas: Tarefa[];
 }
 
@@ -176,12 +181,15 @@ export async function lerSolicitacao(o: OpcoesSolicitacao, id: number): Promise<
         ativo: h['active'] === true,
         thread: Number(h['threadSequence'] ?? 0),
         quando: String(h['movementHour'] ?? ''),
+        ...(Number.isFinite(Number(h['movementDatetime'])) && Number(h['movementDatetime']) > 0 ? { quandoMs: Number(h['movementDatetime']) } : {}),
         tarefas: tarefas
           .filter((t) => Number(t['processTaskPK.movementSequence']) === sequencia)
           .map((t) => ({
             responsavel: String(t['processTaskPK.colleagueId'] ?? ''),
             status: Number(t['status']),
             observacao: String(t['taskObservation'] ?? ''),
+            ...(Number(t['startDate']) > 0 ? { desdeMs: Number(t['startDate']) } : {}),
+            ...(Number(t['endDate']) > 0 ? { fimMs: Number(t['endDate']) } : {}),
           })),
       };
     })
