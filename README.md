@@ -94,6 +94,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram check` (confere um `.process` editado fora do Studio: referências do Graphiti, fluxos × formas, textos sem fonte, losangos sem pontos e formas sem o visual do Studio (`--fix` acrescenta), elementos sem saída ou sem entrada e o padrão das service tasks; `--fix` também devolve ao canto da tarefa a bolinha de erro que o Studio deixou solta) | pronto; os 96 `.process` salvos pelo Studio nos workspaces passam sem erro de estrutura |
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
+| `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
 | `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
 | `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor) | pronto; conferido em 11 projetos reais |
 | `push dataset` | pronto |
@@ -1102,6 +1103,37 @@ latin1 do Studio não contam como diferença. `--show [tipo:]nome` mostra a dife
 - **Velocidade:** datasets e mecanismos vêm em poucos segundos (180 datasets, cerca de 5 s). Os processos
   são lidos um por vez, porque duas exportações ao mesmo tempo falham ou se misturam; 16 processos levam
   cerca de 10 s por servidor.
+
+## Log do servidor (`fluigctl logs`)
+
+```sh
+fluigctl logs install --server cetenco-hml                  # uma vez por servidor
+fluigctl logs --server cetenco-hml --lines 100
+fluigctl logs --server cetenco-hml --level ERROR --since 30m
+fluigctl logs --server cetenco-hml --grep dsSTGReembolso --follow   # Ctrl+C encerra
+```
+
+O Fluig não expõe o log por API, então o fluigctl instala um dataset (`dsFluigctlLog`, em `data/fluig/`) que lê o
+fim do `server.log` da pasta de logs do servidor (`jboss.server.log.dir`) e o consulta pelo REST de datasets.
+Serve para ver o que o seu `log.info` e `log.error` escreveram depois de testar um dataset, um evento ou uma service
+task. Uma **entrada** é a linha com data e hora mais as linhas de continuação, então a pilha de uma exceção vem junto.
+
+| Opção | O que faz |
+|---|---|
+| `--lines N` | as últimas N entradas (padrão 200, máximo 5000) |
+| `--grep texto` | só as entradas que contêm o texto, também na pilha, sem diferenciar maiúsculas (texto simples, não regex) |
+| `--level WARN` | o nível e acima: `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL` |
+| `--since 10m` | só os últimos 90s, 10m, 2h, 1d |
+| `--follow` | acompanha o que o servidor escreve (a cada 2 s); avisa de rotação do arquivo e de salto |
+| `--json` | uma entrada por linha, como texto JSON |
+
+Cada leitura olha no máximo os últimos 4 MB do arquivo. O dataset só abre o `server.log` (o nome é fixo, nenhum
+caminho vem de fora), em modo leitura.
+
+**Segurança.** O dataset não tem chave nem restrição de usuário, por escolha de quem instala: qualquer usuário que
+possa consultar datasets do servidor consegue ler o `server.log`, que pode ter dados de usuários e de processos.
+O aviso está no topo do script. Produção é pelo terminal e pede a senha digitada, tanto para instalar quanto para ler.
+O fluigctl não remove o dataset do servidor.
 
 ## O que mudou no git
 

@@ -30,24 +30,27 @@ export function gravarXlsx(arquivo: string, tabela: Tabela): void {
   console.error(`planilha gravada em ${arquivo}${cortado ? ' — ATENÇÃO: passou do limite do Excel (linhas, colunas ou 32767 caracteres por célula) e foi cortada' : ''}`);
 }
 
-async function instalarDataset(argv: string[]): Promise<void> {
+export interface DatasetDoFluigctl { nome: string; descricao: string; caminho: string; versao: string }
+
+/** `install` de um dataset que o fluigctl instala (o de SQL e o de log): publica o script e diz a versão. */
+export async function instalarDataset(argv: string[], dataset: DatasetDoFluigctl): Promise<void> {
   const { values } = parseArgs({ args: argv, allowPositionals: false, options: { server: { type: 'string' }, 'dry-run': { type: 'boolean', default: false } } });
   if (!values.server) throw new ErroFluigctl('informe --server <nome>', 2);
   const server = resolveServer(loadConfig(), values.server);
   const senha = resolvePassword(server);
   const existentes = await (await datasetClient(serverUrl(server), server.companyId, server.username, senha)).listCustom();
   const r = await pushDataset({
-    server, senha, arquivo: caminhoDoDataset(), create: !existentes.includes(DATASET_SQL), description: DESCRICAO_DATASET_SQL,
+    server, senha, arquivo: dataset.caminho, create: !existentes.includes(dataset.nome), description: dataset.descricao,
     dryRun: values['dry-run'], prompt: promptPassword,
   });
   const verbo = r.acao === 'create' ? 'instalaria' : 'atualizaria';
-  if (values['dry-run']) { console.log(`${DATASET_SQL} (versão ${versaoDoScript()}): ${r.jaIgual ? 'já está igual no servidor' : `${verbo} em ${serverUrl(server)}`}`); return; }
-  console.log(`${DATASET_SQL} (versão ${versaoDoScript()}) ${r.acao === 'create' ? 'instalado' : r.jaIgual ? 'já estava igual' : 'atualizado'} em ${serverUrl(server)}${r.conferido === false ? ' — ATENÇÃO: o servidor devolveu um conteúdo diferente' : ''}`);
+  if (values['dry-run']) { console.log(`${dataset.nome} (versão ${dataset.versao}): ${r.jaIgual ? 'já está igual no servidor' : `${verbo} em ${serverUrl(server)}`}`); return; }
+  console.log(`${dataset.nome} (versão ${dataset.versao}) ${r.acao === 'create' ? 'instalado' : r.jaIgual ? 'já estava igual' : 'atualizado'} em ${serverUrl(server)}${r.conferido === false ? ' — ATENÇÃO: o servidor devolveu um conteúdo diferente' : ''}`);
 }
 
 export async function comandoSql(argv: string[]): Promise<void> {
   const [sub, ...resto] = argv;
-  if (sub === 'install') return instalarDataset(resto);
+  if (sub === 'install') return instalarDataset(resto, { nome: DATASET_SQL, descricao: DESCRICAO_DATASET_SQL, caminho: caminhoDoDataset(), versao: versaoDoScript() });
   if (sub !== 'run') throw new ErroFluigctl(`uso: fluigctl sql run (--rm <nome> | --server <nome>) ...\n\n${USO_SQL}`, 2);
   const { values } = parseArgs({
     args: resto,
