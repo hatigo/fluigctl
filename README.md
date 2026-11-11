@@ -1002,7 +1002,8 @@ primeira consulta para `~/.local/state/fluigctl/dicionario/` (cerca de 20 MB) e 
 ## Consulta SQL livre (`fluigctl sql` e a aba "Consulta SQL")
 
 ```
-fluigctl sql run --rm <nome> (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]]
+fluigctl sql run (--rm <nome> | --server <nome>) (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]]
+fluigctl sql install --server <nome> [--dry-run]
 ```
 
 O RM só executa por REST uma sentença que já está gravada. Para rodar um SELECT que você acabou de escrever, o
@@ -1016,11 +1017,25 @@ uma escrita no RM, então:
 - nunca sobrescreve uma sentença que não seja a de trabalho; confere o que o RM guardou antes de executar;
 - uma consulta por vez por sentença de trabalho (duas ao mesmo tempo esperariam a vez).
 
+**No banco do Fluig** (`--server`): o Fluig não expõe SQL, então o `sql install` publica o dataset customizado
+`dsFluigctlSql` (código em `data/fluig/dsFluigctlSql.js`), que executa um SELECT na conexão do próprio Fluig
+(`java:/jdbc/AppDS`) e é consultado pelo REST de datasets. Antes de cada consulta o fluigctl confere a versão do
+dataset instalado e, se faltar ou estiver velho, diz para rodar `sql install` (a tela oferece instalar, com
+confirmação). O que isso significa:
+
+- **o dataset não tem chave nem restrição de usuário**: quem pode consultar datasets daquele Fluig consegue rodar
+  SELECT em todo o banco, inclusive dados de outros usuários. Instalar assim é uma decisão sua, servidor a servidor;
+  o aviso está no topo do script instalado. O fluigctl não remove o dataset depois de instalado;
+- o dataset valida no servidor (não confia no fluigctl): um único `SELECT`/`WITH`, com a mesma regra do RM, e
+  conexão somente leitura quando o driver aceita, sem commit (sempre `rollback`), 60 s de limite e até 5.000 linhas
+  (20.000 no máximo). Erros voltam como a linha `STATUS=ERROR` / `MESSAGE`;
+- instalar ou consultar em servidor de produção pede a senha digitada no terminal; a tela não faz nenhum dos dois
+  em produção.
+
 A aba **Consulta SQL** da tela (`fluigctl ui`) tem um editor com autocomplete do dicionário de tabelas e colunas
 (veja `fluigctl db`): tabelas depois de `FROM`/`JOIN`, colunas depois de `alias.` e colunas e palavras do SQL pelo
-começo; Ctrl+Espaço abre a lista e Ctrl+Enter executa. Escolha a base (RM ou Fluig) e, para o RM, o servidor. O
+começo; Ctrl+Espaço abre a lista e Ctrl+Enter executa. Escolha a base (RM ou Fluig) e o servidor. O
 resultado mostra as primeiras 200 linhas e exporta CSV (`;`, UTF-8, com a proteção contra fórmula) e JSON.
-Executar no Fluig ainda não está disponível.
 
 ## O que mudou no git
 

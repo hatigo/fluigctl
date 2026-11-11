@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url';
 
-/** Caminho de um arquivo de `data/dicionario/`, a partir de `dist/src/dicionario` ou de `src/dicionario`. */
+/** Caminho de um arquivo de `data/` (ex.: `dicionario/rm.db.gz`), a partir de `dist/src/...` ou de `src/...`. */
 export function arquivoDeDados(nome: string): string {
   const aqui = fileURLToPath(import.meta.url);
   const raiz = aqui.includes('/dist/') ? new URL('../../../', import.meta.url) : new URL('../../', import.meta.url);
-  return fileURLToPath(new URL(`data/dicionario/${nome}`, raiz));
+  return fileURLToPath(new URL(`data/${nome}`, raiz));
 }
 
 /** Minúsculas e sem acento, para comparar texto digitado com descrição. */

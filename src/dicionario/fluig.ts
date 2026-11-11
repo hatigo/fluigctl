@@ -14,7 +14,7 @@ let cache: TabelaFluig[] | undefined;
 
 /** O dicionário das tabelas do Fluig (`data/dicionario/fluig.json.gz`), lido uma vez por processo. */
 export function carregarFluig(): TabelaFluig[] {
-  cache ??= (JSON.parse(gunzipSync(readFileSync(arquivoDeDados('fluig.json.gz'))).toString('utf8')) as TabelaFluig[])
+  cache ??= (JSON.parse(gunzipSync(readFileSync(arquivoDeDados('dicionario/fluig.json.gz'))).toString('utf8')) as TabelaFluig[])
     .map((t) => ({ ...t, relationships: t.relationships ?? [] }));
   return cache;
 }

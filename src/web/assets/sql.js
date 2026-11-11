@@ -103,37 +103,43 @@ export function initSql({ $, api, askConfirmation }) {
     else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); accept(active); }
     else if (event.key === 'Escape') { event.preventDefault(); close(); }
   });
-  engineSelect.addEventListener('change', () => { close(); void loadDictionary(engine()); syncControls(); });
+  engineSelect.addEventListener('change', () => { close(); void loadDictionary(engine()); syncControls(); void loadServers(); });
 
 
   /* ------------------------------ Execução ------------------------------ */
   const ON_SCREEN = 200;
-  let rmServers = null, running = false, result = null;
+  const catalogs = { rm: null, fluig: null }, endpoints = { rm: '/api/rm/servers', fluig: '/api/servers' };
+  let running = false, result = null;
   const clear = (el) => el.replaceChildren();
-  const runnable = () => engine() === 'rm' && !!$('sql-server').value && !rmServers?.servers.find((s) => s.name === $('sql-server').value)?.prod;
+  const selected = () => catalogs[engine()]?.servers.find((s) => s.name === $('sql-server').value);
+  const runnable = () => !!selected() && !selected().prod;
 
-  async function loadRmServers() {
+  async function loadServers() {
+    const which = engine();
     try {
-      rmServers = await api('/api/rm/servers');
+      catalogs[which] = await api(endpoints[which]);
     } catch (error) { status(error.message, 'error'); return; }
-    const select = $('sql-server'), previous = select.value;
+    if (engine() !== which) return;
+    const select = $('sql-server'), previous = select.value, catalog = catalogs[which];
     clear(select);
-    if (!rmServers.servers.length) { select.append(new Option('Nenhum RM cadastrado', '')); }
+    if (!catalog.servers.length) select.append(new Option(which === 'rm' ? 'Nenhum RM cadastrado' : 'Nenhum servidor Fluig cadastrado', ''));
     else {
-      select.append(new Option('Escolha o RM…', ''));
-      for (const server of rmServers.servers) select.append(new Option(server.name + (server.prod ? ' (produção)' : ''), server.name));
-      if (rmServers.servers.some((s) => s.name === previous)) select.value = previous;
+      select.append(new Option(which === 'rm' ? 'Escolha o RM…' : 'Escolha o servidor…', ''));
+      for (const server of catalog.servers) select.append(new Option(server.name + (server.prod ? ' (produção)' : ''), server.name));
+      if (catalog.servers.some((s) => s.name === previous)) select.value = previous;
     }
     syncControls();
   }
   function syncControls() {
-    const isRm = engine() === 'rm';
-    $('sql-server').disabled = !isRm || running || !rmServers?.servers.length;
+    const catalog = catalogs[engine()], server = selected();
+    $('sql-server').disabled = running || !catalog?.servers.length;
     $('sql-run').disabled = running || !runnable();
-    const server = rmServers?.servers.find((s) => s.name === $('sql-server').value);
-    const text = !isRm ? 'Executar no Fluig ainda não está disponível nesta tela: use o autocomplete e copie a consulta.'
-      : server?.prod ? 'RM de produção: a consulta livre grava uma sentença de trabalho no RM e não roda aqui. Grave a consulta como sentença e use fluigctl sentence run.'
-      : server ? 'Ao executar, o fluigctl grava o SQL numa sentença de trabalho dele neste RM (ZZ.FLCTL.*, uma por pessoa e máquina) e a executa. Só SELECT.' : '';
+    const text = !server ? ''
+      : server.prod ? (engine() === 'rm'
+        ? 'RM de produção: a consulta livre grava uma sentença de trabalho no RM e não roda aqui. Grave a consulta como sentença e use fluigctl sentence run.'
+        : `Servidor de produção: a tela não executa SQL neste destino. Use o terminal: fluigctl sql run --server ${server.name} --query "SELECT ..."`)
+      : engine() === 'rm' ? 'Ao executar, o fluigctl grava o SQL numa sentença de trabalho dele neste RM (ZZ.FLCTL.*, uma por pessoa e máquina) e a executa. Só SELECT.'
+      : 'Ao executar, o fluigctl usa o dataset dsFluigctlSql deste Fluig (se faltar, a tela pede para instalar). Esse dataset não tem chave nem restrição de usuário. Só SELECT.';
     $('sql-note').hidden = !text; $('sql-note').textContent = text;
   }
   function renderResult() {
@@ -163,19 +169,41 @@ export function initSql({ $, api, askConfirmation }) {
   }
   const fileName = (extension) => `consulta-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-')}.${extension}`;
 
+  const label = () => (engine() === 'rm' ? 'RM' : 'Fluig');
+  async function execute(allowInstall) {
+    const server = $('sql-server').value, catalog = catalogs[engine()];
+    const path = engine() === 'rm' ? '/api/rm/sql/run' : '/api/fluig/sql/run';
+    const r = await api(path, { method: 'POST', body: { server, revision: catalog.revision, sql: editor.value }, timeout: 130000 });
+    if (r.blocked) { status(r.message, 'error'); return; }
+    if (r.needsInstall) {
+      if (!allowInstall) { status(r.message, 'error'); return; }
+      const url = selected()?.url || server;
+      const allow = await askConfirmation({
+        title: 'Instalar o dataset de consulta SQL?',
+        message: `Para executar SQL no Fluig, o fluigctl publica o dataset dsFluigctlSql em ${server}. Ele roda SELECT no banco do Fluig e NÃO tem chave nem restrição de usuário: quem consulta datasets deste servidor consegue ler o banco.`,
+        details: [['Servidor', server], ['Endereço', url], ['Dataset', 'dsFluigctlSql (somente leitura, validado no servidor)']],
+        accept: 'Instalar e executar', danger: true,
+      });
+      if (!allow) { status('Instalação cancelada. Nada foi publicado.', 'info'); return; }
+      status('Instalando o dataset no Fluig…', 'busy');
+      const done = await api('/api/fluig/sql/install', { method: 'POST', body: { server, revision: catalog.revision }, timeout: 130000 });
+      if (done.blocked) { status(done.message, 'error'); return; }
+      status('Executando no Fluig…', 'busy');
+      return execute(false);
+    }
+    result = r; renderResult();
+    status(r.total === 0 ? 'A consulta não retornou registros.'
+      : engine() === 'rm' ? `Executado em ${r.server.name} pela sentença de trabalho ${r.workSentence}.`
+      : `Executado em ${r.server.name} pelo dataset dsFluigctlSql.`, 'success');
+  }
   async function run() {
     if (running || !runnable()) return;
     close();
-    const sql = editor.value;
-    if (!sql.trim()) { status('Escreva a consulta.', 'error'); return; }
+    if (!editor.value.trim()) { status('Escreva a consulta.', 'error'); return; }
     running = true; syncControls(); $('sql-result').hidden = true; result = null;
-    status('Executando no RM…', 'busy');
-    try {
-      const r = await api('/api/rm/sql/run', { method: 'POST', body: { server: $('sql-server').value, revision: rmServers.revision, sql }, timeout: 130000 });
-      if (r.blocked) { status(r.message, 'error'); return; }
-      result = r; renderResult();
-      status(r.total === 0 ? 'A consulta não retornou registros.' : `Executado em ${r.server.name} pela sentença de trabalho ${r.workSentence}.`, 'success');
-    } catch (error) { status(error.message, 'error'); }
+    status(`Executando no ${label()}…`, 'busy');
+    try { await execute(true); }
+    catch (error) { status(error.message, 'error'); }
     finally { running = false; syncControls(); }
   }
   $('sql-run').addEventListener('click', () => void run());
@@ -186,6 +214,6 @@ export function initSql({ $, api, askConfirmation }) {
 
   return {
     /** Chamado ao abrir a aba: carrega o dicionário da base escolhida. */
-    show() { void loadDictionary(engine()); void loadRmServers(); },
+    show() { void loadDictionary(engine()); void loadServers(); },
   };
 }

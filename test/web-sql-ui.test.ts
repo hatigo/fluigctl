@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { sentencasDoXml, type Sentenca } from '../src/rm/sentenca.js';
+import { ErroConsultaFluig } from '../src/fluig/consulta-sql.js';
 import { startWebApp } from '../src/web/server.js';
 import { webBrowser } from './helpers/web-browser.js';
 
@@ -16,7 +17,19 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
   writeFileSync(join(cfg, 'rm.json'), JSON.stringify({ version: 1, rms: { alpha: server, production: { ...server, passwordEnv: 'SQL_UI_P', url: 'https://production.invalid/wsDataServer', prod: true } } }), { mode: 0o600 });
   writeFileSync(join(cfg, 'env'), "export SQL_UI_A='fake'\nexport SQL_UI_P='fake'\n", { mode: 0o600 });
   const stored = new Map<string, { sentenca: Sentenca; xml: string }>(), gravacoes: string[] = [];
-  const app = await startWebApp(root, { servers: { configFile: join(home, 'servers.json') }, rm: {
+  const fluigChamadas: string[] = [];
+  let instalado = false;
+  const app = await startWebApp(root, {
+    servers: { configFile: join(home, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
+    fluigSql: {
+      query: async (o) => {
+        fluigChamadas.push(`query ${o.sql}`);
+        if (!instalado) throw new ErroConsultaFluig('o dataset dsFluigctlSql não está instalado em x', 3);
+        return { colunas: ['COD', 'NOME'], linhas: [{ COD: '1', NOME: 'a' }], total: 1, truncado: false, tempoMs: 3 } as never;
+      },
+      install: async () => { fluigChamadas.push('install'); instalado = true; return { acao: 'create', jaIgual: false }; },
+    },
+    rm: {
     servers: { directory: cfg, probe: async () => ({ ok: true, consultas: 0 }) },
     sentences: { backupDirectory: join(home, 'backups'), client: () => ({
       listar: async () => [], ler: async (_c, _a, codigo) => stored.get(codigo),
@@ -24,6 +37,14 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
       executar: async (_c, _a, codigo) => ({ colunas: ['N', 'TEXTO'], linhas: [{ N: 1, TEXTO: [...stored.values()].find((x) => x.sentenca.codigo === codigo)!.sentenca.sql.trim() }, { N: 2, TEXTO: '=cmd' }], tempoMs: 4 }),
     }) },
   } });
+  {
+    const u = new URL(app.url), h = { authorization: `Bearer ${u.hash.slice(1)}` };
+    for (const [name, prod] of [['hml', false], ['producao-fluig', true]] as const) {
+      const lista = await (await fetch(u.origin + '/api/servers', { headers: h })).json();
+      const r = await fetch(u.origin + '/api/servers/save', { method: 'POST', headers: { ...h, origin: u.origin, 'content-type': 'application/json' }, body: JSON.stringify({ revision: lista.revision, mode: 'create', name, host: `${name}.invalid`, port: 8080, ssl: false, username: 'u', password: 'fake', prod }) });
+      assert.equal(r.status, 200, await r.text());
+    }
+  }
   const b = await webBrowser(t, home, app.url);
   t.after(async () => { await app.close(); rmSync(home, { recursive: true, force: true }); });
 
@@ -100,10 +121,33 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /produção/);
   });
 
-  await t.test('Fluig: sem execução por enquanto, com o aviso', async () => {
+  await t.test('Fluig: dataset faltando pede confirmação, instala e executa; cancelar não publica nada; produção só pelo terminal', async () => {
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="fluig";s.dispatchEvent(new Event("change"))})()');
+    await b.waitFor('[...document.querySelector("#sql-server").options].some(o=>o.value==="hml")');
+    assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true, 'sem servidor escolhido');
+    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="hml";s.dispatchEvent(new Event("change"))})()');
+    await b.waitFor('!document.getElementById("sql-run").disabled');
+    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /não tem chave nem restrição de usuário/);
+    await digitar('select COD, NOME from DEF_PROCES|');
+    // Cancelar: o diálogo aparece com o aviso e nada é instalado.
+    await b.click('#sql-run');
+    await b.waitFor('document.querySelector("#confirmation-dialog")?.open');
+    assert.match(await b.evaluate<string>('document.querySelector("#confirmation-dialog").textContent'), /NÃO tem chave nem restrição de usuário/);
+    await b.click('#confirmation-cancel');
+    await b.waitFor('/cancelada/.test(document.getElementById("sql-status").textContent)');
+    assert.deepEqual(fluigChamadas, ['query select COD, NOME from DEF_PROCES']);
+    // Confirmar: instala e executa de novo.
+    await b.click('#sql-run');
+    await b.waitFor('document.querySelector("#confirmation-dialog")?.open');
+    await b.click('#confirmation-accept');
+    await b.waitFor('!document.querySelector("#sql-result").hidden');
+    assert.deepEqual(fluigChamadas, ['query select COD, NOME from DEF_PROCES', 'query select COD, NOME from DEF_PROCES', 'install', 'query select COD, NOME from DEF_PROCES']);
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sql-table tbody tr")].map(r=>[...r.children].map(c=>c.textContent).join("|")))')), ['1|a']);
+    assert.match(await b.evaluate<string>('document.getElementById("sql-status").textContent'), /dsFluigctlSql/);
+    // Produção: botão desligado e o comando do terminal na nota.
+    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="producao-fluig";s.dispatchEvent(new Event("change"))})()');
     assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true);
-    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Fluig ainda não/);
+    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /fluigctl sql run --server producao-fluig/);
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="rm";s.dispatchEvent(new Event("change"))})()');
   });
 

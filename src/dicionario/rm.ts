@@ -24,7 +24,7 @@ let banco: Banco | undefined;
  */
 async function abrir(): Promise<Banco> {
   if (banco) return banco;
-  const compactado = readFileSync(arquivoDeDados('rm.db.gz'));
+  const compactado = readFileSync(arquivoDeDados('dicionario/rm.db.gz'));
   const hash = createHash('sha256').update(compactado).digest('hex').slice(0, 12);
   const estado = process.env['XDG_STATE_HOME'] || join(homedir(), '.local', 'state');
   const pasta = join(estado, 'fluigctl', 'dicionario');

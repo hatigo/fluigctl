@@ -1573,7 +1573,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   $('export-execute').addEventListener('click', () => void executeExport());
   $('export-recover').addEventListener('click', () => void recoverExport());
 
-  sqlArea = initSql({ $, api });
+  sqlArea = initSql({ $, api, askConfirmation });
   rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });
   importArea = initDatasetImport({ $, api, askConfirmation, workspace: () => workspace, session: token,
     ready: () => !!workspace && !contextBusy && !fileBusy && !catalogBusy && !serverBusy && !exportBusy && !exportUnresolved && !rmArea?.blocksContext(),

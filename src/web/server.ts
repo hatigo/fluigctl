@@ -19,6 +19,7 @@ import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
 import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
 import { dicionarioDaTela } from './db-dictionary.js';
+import { fluigSql, type FluigSqlOptions } from './fluig-sql.js';
 
 const ASSETS = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -91,7 +92,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions } } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -102,6 +103,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const rmServers = rmSettings(options.rm?.servers ?? (options.servers?.configFile ? { directory: dirname(options.servers.configFile) } : {}));
   const rmSent = rmSentences(rmServers, options.rm?.sentences);
   const dictionary = dicionarioDaTela();
+  const fluigSqlArea = fluigSql(settings, options.fluigSql);
   const context = workspaceContext(root, settings, () => origin, options, rmSent);
   const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     res.setHeader('cache-control', 'no-store');
@@ -197,6 +199,13 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         const body = await jsonBody(req);
         return reply(res, 200, await (url.pathname.endsWith('/save') ? settings.save(body) : settings.test(body)));
+      }
+      if (req.method === 'POST' && (url.pathname === '/api/fluig/sql/run' || url.pathname === '/api/fluig/sql/install')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const contextHeader = req.headers['x-fluigctl-context'];
+        return reply(res, 200, await context.run(contextHeader, async () => url.pathname.endsWith('/run') ? fluigSqlArea.run(await jsonBody(req, 128 * 1024)) : fluigSqlArea.install(await jsonBody(req))));
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/rm/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -325,6 +334,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const disposing = context.close();
         settings.close();
         rmServers.close();
+        fluigSqlArea.close();
         await new Promise<void>((resolve, reject) => {
           server.close((error) => error ? reject(error) : resolve());
           server.closeAllConnections();
