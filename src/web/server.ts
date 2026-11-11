@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { PROJECT_LIMITS, ProjectError } from './project.js';
 import { listFolders } from './folders.js';
@@ -109,7 +109,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const dictionary = dicionarioDaTela();
   const fluigSqlArea = fluigSql(settings, options.fluigSql);
   const sqlHist = sqlHistory(options.sqlHistory);
-  const diag = diagnostico(settings, options.diagnostico);
+  const diag = diagnostico(settings, { ...(options.servers?.configFile ? { prazosFile: join(dirname(options.servers.configFile), 'prazos.json') } : {}), ...options.diagnostico });
   const salvas = consultasSalvas();
   /** Anota no histórico a execução que o servidor local acabou de fazer (o que bloqueou ou pediu instalação não executou). */
   async function registrarSql<T>(base: BaseSql, body: unknown, trabalho: () => Promise<T>): Promise<T> {

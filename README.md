@@ -233,6 +233,12 @@ pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PE
 resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
 todas as abertas, `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
 da Cetenco, 208 abertas em cerca de 4 s).
+**Prazos por processo.** Os 10 min da service task e os 3 dias da tarefa humana são o padrão; `fluigctl request prazos set <processo>
+--automatica 5m --humana 1d` muda para aquele processo (`--server <nome>` só para aquele servidor, `*` para todos; a chave mais
+específica ganha, campo a campo), `unset` volta ao padrão e `list` mostra. Ficam no `prazos.json`, ao lado do `servers.json`, e valem
+para o `request stuck`, o `request diagnose` e a aba Diagnóstico. `--parada-ha`, quando dado, vale para a tarefa humana de todos os
+processos; na tela, o padrão do campo *Parada há* é "Prazo configurado". Não altera nada no servidor.
+
 `--xlsx arquivo.xlsx` grava **todas** as linhas da fila (sem o corte do `--limite`) numa planilha, com a causa do erro de cada FALHOU.
 
 **Achar solicitações.** `fluigctl request find --server <nome>` busca por `--process`, `--status` (aberta, cancelada, finalizada ou

@@ -8,7 +8,8 @@ import { semControle } from '../saida-segura.js';
 import { gravarXlsx } from './sql.js';
 import { tabelaDaFila } from './request-planilha.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from './process-versions.js';
-import { duracao, LIMITE_AUTOMATICA_MS } from './request-diagnose.js';
+import { duracao } from './request-diagnose.js';
+import { arquivoDePrazos, lerArquivoDePrazos, PRAZOS_PADRAO, prazosDe, type Prazos } from './prazos.js';
 
 export const USO_FILA = `  fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]
       a fila do suporte: as solicitações abertas com problema, da mais antiga para a mais nova, em poucas consultas em lote.
@@ -55,7 +56,7 @@ export function paraMs(texto: string): number {
 }
 
 /** `nomesAte`: quantos itens (os primeiros, já ordenados) ganham o nome do estado; é uma consulta por processo e versão, então só se paga pelo que vai ser mostrado. */
-export async function montarFila(dados: DadosDaFila, agora: number, opc: { paradaHumanaMs: number; todas?: boolean; processId?: string; nomesAte?: number }): Promise<Fila> {
+export async function montarFila(dados: DadosDaFila, agora: number, opc: { paradaHumanaMs?: number; prazos?: (processId: string) => Prazos; todas?: boolean; processId?: string; nomesAte?: number }): Promise<Fila> {
   const abertas = new Map<number, { processId: string; versao: number }>();
   for (const l of dados.abertas) {
     const id = num(l['workflowProcessPK.processInstanceId']);
@@ -98,6 +99,8 @@ export async function montarFila(dados: DadosDaFila, agora: number, opc: { parad
   let desatualizadas = 0;
   for (const [id, a] of [...abertas].sort((x, y) => x[0] - y[0])) {
     const movs = movAtivos.get(id) ?? [];
+    const prazo = opc.prazos?.(a.processId) ?? PRAZOS_PADRAO;
+    const humanaMs = opc.paradaHumanaMs ?? prazo.humanaMs;
     const marcas = new Set<Marca>();
     let desdeMin = Infinity;
     const responsaveis: string[] = [];
@@ -110,9 +113,9 @@ export async function montarFila(dados: DadosDaFila, agora: number, opc: { parad
       const idade = Number.isFinite(desdeMov) ? agora - desdeMov : 0;
       for (const t of abertasDoMov) {
         responsaveis.push(t.quem);
-        if (t.quem === 'System:Auto') { if (idade > LIMITE_AUTOMATICA_MS) marcas.add('PARADA'); }
-        else if (t.quem.startsWith('Pool:')) { if (idade > opc.paradaHumanaMs) marcas.add('SEM-DONO'); }
-        else if (idade > opc.paradaHumanaMs) marcas.add('COM-PESSOA');
+        if (t.quem === 'System:Auto') { if (idade > prazo.automaticaMs) marcas.add('PARADA'); }
+        else if (t.quem.startsWith('Pool:')) { if (idade > humanaMs) marcas.add('SEM-DONO'); }
+        else if (idade > humanaMs) marcas.add('COM-PESSOA');
       }
       if (ultimaFalha && m.seq > ultimaFalha.seq && abertasDoMov.some((t) => t.quem !== 'System:Auto')) falhouAqui = true;
     }
@@ -168,16 +171,17 @@ export function formatarFila(f: Fila, opc: { limite: number; todas: boolean; ser
   return l.join('\n');
 }
 
-export async function comandoFila(argv: string[], deps: { dados?: (server: Server, senha: string, processId?: string) => Promise<DadosDaFila>; agora?: () => number } = {}): Promise<void> {
+export async function comandoFila(argv: string[], deps: { dados?: (server: Server, senha: string, processId?: string) => Promise<DadosDaFila>; agora?: () => number; prazos?: string } = {}): Promise<void> {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, process: { type: 'string' }, 'parada-ha': { type: 'string' }, todas: { type: 'boolean', default: false }, limite: { type: 'string' }, json: { type: 'boolean', default: false }, xlsx: { type: 'string' } } });
   if (!values.server || positionals.length > 0) throw new ErroFluigctl(`uso: fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]\n\n${USO_FILA}`, 2);
   if (values.json && values.xlsx !== undefined) throw new ErroFluigctl('use só um entre --json e --xlsx', 2);
   const limite = values.limite === undefined ? 30 : Number(values.limite);
   if (!Number.isInteger(limite) || limite < 1 || limite > 5000) throw new ErroFluigctl('--limite vai de 1 a 5000', 2);
-  const paradaHumanaMs = paraMs(values['parada-ha'] ?? '3d');
+  const paradaHumanaMs = values['parada-ha'] === undefined ? undefined : paraMs(values['parada-ha']);
+  const arquivoPrazos = lerArquivoDePrazos(deps.prazos ?? arquivoDePrazos());
   const server = resolveServer(loadConfig(), values.server);
   const dados = await (deps.dados ?? carregarDados)(server, resolvePassword(server), values.process);
-  const fila = await montarFila(dados, (deps.agora ?? Date.now)(), { paradaHumanaMs, todas: values.todas, ...(values.json || values.xlsx !== undefined ? {} : { nomesAte: limite }), ...(values.process ? { processId: values.process } : {}) });
+  const fila = await montarFila(dados, (deps.agora ?? Date.now)(), { ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), prazos: (p: string) => prazosDe(arquivoPrazos, values.server!, p), todas: values.todas, ...(values.json || values.xlsx !== undefined ? {} : { nomesAte: limite }), ...(values.process ? { processId: values.process } : {}) });
   if (values.json) { console.log(JSON.stringify({ servidor: values.server, ...fila }, null, 2)); return; }
   if (values.xlsx !== undefined) { gravarXlsx(values.xlsx, tabelaDaFila(fila.itens)); return; }
   console.log(formatarFila(fila, { limite, todas: values.todas, servidor: values.server }));

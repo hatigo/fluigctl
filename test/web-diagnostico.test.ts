@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import type { DadosDaFila } from '../src/commands/request-fila.js';
@@ -262,4 +262,20 @@ test('busca: os filtros chegam ao servidor, o período é aplicado na resposta, 
   assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl request find --server producao --process p']);
   assert.equal(pedidos.length, 2, 'produção não foi lida');
   for (const ruim of [{ status: 'x' }, { processo: '../x' }, { solicitante: 'a b' }, { versao: 0 }, { desde: 'ontem' }, { desde: '2026-11-10', ate: '2026-11-01' }, { extra: 1 }]) assert.equal((await h.post('/api/diag/busca', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
+});
+
+test('fila e diagnóstico: usam o prazos.json ao lado do servers.json; o prazo escolhido na tela vale para todos; arquivo estragado é 400', async (t) => {
+  const falho = { abertas: [aberta(1, 'rapido', 9)], movimentosAtivos: [mov(1, 1, 12, 2 * D)], tarefasAbertas: [tarefa(1, 1, 'ana', 2 * D)], falhas: [], nomesDeEstado: async () => new Map<number, string>(), versaoEmUso: async () => 9 };
+  const h = await fixture(t, { fila: () => falho });
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const arquivo = join(dirname(h.root), 'config', 'prazos.json');
+  const fila = async (extra: object = {}) => (await h.post('/api/diag/fila', { server: 'hml', revision: lista.revision, ...extra }, ctx)).json();
+  assert.deepEqual((await fila()).itens, [], 'sem arquivo: dois dias com padrão de três não é problema');
+  writeFileSync(arquivo, JSON.stringify({ version: 1, prazos: { rapido: { humana: '1d' } } }));
+  assert.deepEqual((await fila()).itens.map((i: { id: number; marcas: string[] }) => [i.id, i.marcas]), [[1, ['COM-PESSOA']]], 'o prazo do processo vale');
+  assert.deepEqual((await fila({ paradaHa: '7d' })).itens, [], 'o prazo escolhido na tela vale para todos os processos');
+  writeFileSync(arquivo, '{');
+  const ruim = await h.post('/api/diag/fila', { server: 'hml', revision: lista.revision }, ctx);
+  assert.equal(ruim.status, 400);
+  assert.match((await ruim.json()).error, /não é um JSON válido/);
 });

@@ -4,6 +4,7 @@ import { lintarPasta } from '../commands/lint.js';
 import { lerProjeto } from '../commands/usages.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from '../commands/process-versions.js';
 import { carregarDados, montarFila, paraMs, type DadosDaFila } from '../commands/request-fila.js';
+import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from '../commands/prazos.js';
 import { carregarBusca, lerFiltros, montarBusca, type FiltrosDaBusca } from '../commands/request-find.js';
 import { diagnosticar, formatarDiagnostico, type Diagnostico } from '../commands/request-diagnose.js';
 import { lerSolicitacao, type Solicitacao } from '../commands/request.js';
@@ -25,6 +26,8 @@ type Project = ReturnType<typeof openProject>;
  * tela não instala o dataset de log: se faltar, mostra o comando.
  */
 export interface DiagnosticoOptions {
+  /** O prazos.json; o padrão é o que fica ao lado do servers.json. */
+  prazosFile?: string;
   /** Só para testes: troca a leitura do servidor (o navegador nunca fornece). */
   ler?: (server: Server, senha: string, tipos: readonly Tipo[]) => Promise<Lido>;
   logs?: (o: { server: Server; nome: string; senha: string; parametros: ParametrosDeLog }) => Promise<ResultadoLog>;
@@ -166,15 +169,17 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
     fila(body: unknown) {
       const b = so(body, ['server', 'revision', 'processo', 'paradaHa', 'todas']);
       if (b['processo'] !== undefined && (typeof b['processo'] !== 'string' || !/^[\w.-]{1,100}$/.test(b['processo']))) return fail(400, 'Processo inválido.');
-      let paradaHumanaMs: number;
-      try { paradaHumanaMs = paraMs(typeof b['paradaHa'] === 'string' ? b['paradaHa'] : '3d'); } catch { return fail(400, 'Prazo inválido: use 12h, 3d, 7d.'); }
+      let paradaHumanaMs: number | undefined;
+      try { paradaHumanaMs = typeof b['paradaHa'] === 'string' && b['paradaHa'] ? paraMs(b['paradaHa']) : undefined; } catch { return fail(400, 'Prazo inválido: use 12h, 3d, 7d.'); }
+      let prazosDoArquivo: ReturnType<typeof lerArquivoDePrazos>;
+      try { prazosDoArquivo = lerArquivoDePrazos(options.prazosFile ?? arquivoDePrazos()); } catch (erro) { return fail(400, erro instanceof ErroFluigctl ? erro.message : 'prazos.json inválido.'); }
       return guarded(async () => {
         const acesso = settings.access(b['server'], b['revision']);
         const nome = String(b['server']);
         if (acesso.server.prod) return bloqueado(nome, `fluigctl request stuck --server ${nome}`);
         try {
           const dados = await (options.fila ?? carregarDados)(acesso.server, acesso.password, typeof b['processo'] === 'string' ? b['processo'] : undefined);
-          const fila = await montarFila(dados, Date.now(), { paradaHumanaMs, todas: b['todas'] === true, nomesAte: 100, ...(typeof b['processo'] === 'string' ? { processId: b['processo'] } : {}) });
+          const fila = await montarFila(dados, Date.now(), { ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), prazos: (p: string) => prazosDe(prazosDoArquivo, nome, p), todas: b['todas'] === true, nomesAte: 100, ...(typeof b['processo'] === 'string' ? { processId: b['processo'] } : {}) });
           acesso.validate();
           return { blocked: false as const, ...fila, itens: fila.itens.slice(0, MAX_FILA), truncado: fila.itens.length > MAX_FILA, totalItens: fila.itens.length };
         } catch (erro) { return falha(erro); }
@@ -223,7 +228,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
             return { solicitacao, ...(versaoEmUso === undefined ? {} : { versaoEmUso }) };
           }))(acesso.server, acesso.password, numero);
           const agora = Date.now();
-          const d = diagnosticar(lido.solicitacao, agora, { servidor: nome, ...(lido.versaoEmUso === undefined ? {} : { versaoEmUso: lido.versaoEmUso }) });
+          const d = diagnosticar(lido.solicitacao, agora, { prazos: prazosDe(lerArquivoDePrazos(options.prazosFile ?? arquivoDePrazos()), nome, lido.solicitacao.processId), servidor: nome, ...(lido.versaoEmUso === undefined ? {} : { versaoEmUso: lido.versaoEmUso }) });
           let logs: { entradas: string[] } | { aviso: string } | undefined;
           if (b['log'] === true) {
             const maisAntigo = Math.min(...[...d.posicoes.map((p) => p.desdeMs), ...d.falhas.map((f) => f.quandoMs)].filter((x): x is number => typeof x === 'number'), agora);

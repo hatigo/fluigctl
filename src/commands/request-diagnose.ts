@@ -6,6 +6,7 @@ import { abrirLeitorDeLog, ErroLogFluig } from '../fluig/logs.js';
 import { semControle } from '../saida-segura.js';
 import { lerSolicitacao, type Movimento, type Solicitacao, type Tarefa } from './request.js';
 import { versoesDoProcesso } from './process-versions.js';
+import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from './prazos.js';
 
 export const USO_DIAGNOSE = `  fluigctl request diagnose <número> --server <nome> [--log] [--json]
       por que uma solicitação está parada, em português: onde ela está agora (quem tem a tarefa e há quanto tempo; service task esperando o
@@ -63,7 +64,8 @@ const curta = (t: string, max = 160): string => (t.length > max ? `${t.slice(0, 
 const tarefaAberta = (m: Movimento): Tarefa | undefined => m.tarefas.find((t) => t.status === 0);
 const nomeDe = (m: Pick<Movimento, 'nomeEstado' | 'estado'>): string => m.nomeEstado || `estado ${m.estado}`;
 
-export function diagnosticar(s: Solicitacao, agora: number, opc: { servidor: string; versaoEmUso?: number }): Diagnostico {
+export function diagnosticar(s: Solicitacao, agora: number, opc: { servidor: string; versaoEmUso?: number; prazos?: { automaticaMs: number; humanaMs: number } }): Diagnostico {
+  const limiteAuto = opc.prazos?.automaticaMs ?? LIMITE_AUTOMATICA_MS, limiteHumano = opc.prazos?.humanaMs ?? LIMITE_HUMANA_MS;
   const situacao = s.status === 0 ? 'aberta' : s.status === 1 ? 'cancelada' : s.status === 2 ? 'finalizada' : 'desconhecida';
   const d: Diagnostico = { id: s.id, processId: s.processId, versao: s.versao, ...(opc.versaoEmUso === undefined ? {} : { versaoEmUso: opc.versaoEmUso }), situacao, resumo: '', posicoes: [], falhas: [], voltas: [], alertas: [], sugestoes: [] };
 
@@ -114,14 +116,14 @@ export function diagnosticar(s: Solicitacao, agora: number, opc: { servidor: str
     const tentativasAqui = d.falhas.filter((f) => f.estado === m.estado).length;
     if (t.responsavel === 'System:Auto') {
       d.posicoes.push({ ...base, responsavel: t.responsavel, tipo: 'automatica', detalhe: `service task automática${tentativasAqui ? `, que já falhou ${tentativasAqui} vez(es)` : ''}${idade !== undefined && idade <= LIMITE_AUTOMATICA_MS ? ': deve estar executando ou na fila do job' : ': esperando o job do servidor'}` });
-      if (idade !== undefined && idade > LIMITE_AUTOMATICA_MS) d.alertas.push(`parada na service task "${nomeDe(m)}" há ${duracao(idade)}: o job do servidor a executa em segundos, então algo parou (o job, o serviço que ela chama, ou o servidor). Veja o log e o estado do que ela integra`);
+      if (idade !== undefined && idade > limiteAuto) d.alertas.push(`parada na service task "${nomeDe(m)}" há ${duracao(idade)}: o job do servidor a executa em segundos, então algo parou (o job, o serviço que ela chama, ou o servidor). Veja o log e o estado do que ela integra`);
     } else if (t.responsavel.startsWith('Pool:')) {
       const [, tipoPool, nomePool] = t.responsavel.split(':');
       d.posicoes.push({ ...base, responsavel: t.responsavel, tipo: 'pool', detalhe: `no pool ${tipoPool === 'Role' ? 'do papel' : 'do grupo'} "${nomePool}": ninguém assumiu a tarefa` });
-      if (idade !== undefined && idade > LIMITE_HUMANA_MS) d.alertas.push(`a tarefa "${nomeDe(m)}" espera alguém do pool "${nomePool}" assumir há ${duracao(idade)}`);
+      if (idade !== undefined && idade > limiteHumano) d.alertas.push(`a tarefa "${nomeDe(m)}" espera alguém do pool "${nomePool}" assumir há ${duracao(idade)}`);
     } else {
       d.posicoes.push({ ...base, responsavel: t.responsavel, tipo: 'pessoa', detalhe: `com ${t.responsavel}` });
-      if (idade !== undefined && idade > LIMITE_HUMANA_MS) d.alertas.push(`a tarefa "${nomeDe(m)}" está com ${t.responsavel} há ${duracao(idade)}`);
+      if (idade !== undefined && idade > limiteHumano) d.alertas.push(`a tarefa "${nomeDe(m)}" está com ${t.responsavel} há ${duracao(idade)}`);
     }
   }
 
@@ -171,7 +173,7 @@ export function formatarDiagnostico(d: Diagnostico, agora: number, logs?: { entr
   return l.join('\n');
 }
 
-export async function comandoDiagnose(argv: string[], deps: { ler?: typeof lerSolicitacao; agora?: () => number; versaoEmUso?: (processId: string) => Promise<number | undefined>; logs?: (p: { desdeMin: number; grep: string }) => Promise<{ entradas: string[] } | { aviso: string }> } = {}): Promise<void> {
+export async function comandoDiagnose(argv: string[], deps: { prazos?: string; ler?: typeof lerSolicitacao; agora?: () => number; versaoEmUso?: (processId: string) => Promise<number | undefined>; logs?: (p: { desdeMin: number; grep: string }) => Promise<{ entradas: string[] } | { aviso: string }> } = {}): Promise<void> {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, log: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } } });
   const numero = positionals[0];
   if (!numero || positionals.length !== 1 || !values.server || !/^\d+$/.test(numero)) throw new ErroFluigctl(`uso: fluigctl request diagnose <número> --server <nome> [--log] [--json]\n\n${USO_DIAGNOSE}`, 2);
@@ -182,7 +184,7 @@ export async function comandoDiagnose(argv: string[], deps: { ler?: typeof lerSo
   const s = await (deps.ler ?? lerSolicitacao)(opcoes, Number(numero));
   const agora = (deps.agora ?? Date.now)();
   const emUso = await (deps.versaoEmUso ?? (async (id) => { try { return (await versoesDoProcesso(opcoes, id)).find((v) => v.emUso)?.versao; } catch { return undefined; } }))(s.processId);
-  const d = diagnosticar(s, agora, { servidor: values.server, ...(emUso === undefined ? {} : { versaoEmUso: emUso }) });
+  const d = diagnosticar(s, agora, { servidor: values.server, ...(emUso === undefined ? {} : { versaoEmUso: emUso }), prazos: prazosDe(lerArquivoDePrazos(deps.prazos ?? arquivoDePrazos()), values.server, s.processId) });
   let logs: { entradas: string[] } | { aviso: string } | undefined;
   if (values.log) {
     const maisAntigo = Math.min(...[...d.posicoes.map((p) => p.desdeMs), ...d.falhas.map((f) => f.quandoMs)].filter((x): x is number => typeof x === 'number'), agora);

@@ -339,7 +339,7 @@ export function initDiag({ $, api, context }) {
     $('diag-fila-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');
     const note = $('diag-fila-note'); note.hidden = true; fila = null; $('diag-fila-xlsx').hidden = true; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
     try {
-      const body = { server: contextServer(), revision: catalog.revision, paradaHa: $('diag-fila-parada').value, todas: $('diag-fila-todas').checked };
+      const body = { server: contextServer(), revision: catalog.revision, ...($('diag-fila-parada').value ? { paradaHa: $('diag-fila-parada').value } : {}), todas: $('diag-fila-todas').checked };
       if ($('diag-fila-processo').value.trim()) body.processo = $('diag-fila-processo').value.trim();
       const r = await post('/api/diag/fila', body);
       if (r.blocked) { blockedNote(note, r); return; }
