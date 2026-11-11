@@ -94,6 +94,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram check` (confere um `.process` editado fora do Studio: referências do Graphiti, fluxos × formas, textos sem fonte, losangos sem pontos e formas sem o visual do Studio (`--fix` acrescenta), elementos sem saída ou sem entrada e o padrão das service tasks; `--fix` também devolve ao canto da tarefa a bolinha de erro que o Studio deixou solta) | pronto; os 96 `.process` salvos pelo Studio nos workspaces passam sem erro de estrutura |
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
+| `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
 | `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
 | `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
@@ -1160,6 +1161,37 @@ marcado com `(preencher)`, e todo esqueleto sai em ES5 e ASCII e passa no `fluig
 O prefixo do script é o nome do `.process` que tem aquele id (como o `push process` espera), ou o próprio id se
 não houver diagrama. O esqueleto da service task **não** inclui o padrão de recuperação no diagrama (evento de erro,
 tarefa de tratamento, retorno): isso é do `diagram add`, e o `diagram check` confere.
+
+## Onde é usado (`fluigctl usages`)
+
+```sh
+fluigctl usages dsSTGReembolsoObterNaturezas          # quem chama o dataset
+fluigctl usages 00.00048.STG --indireto --so-codigo   # a sentença: que datasets a usam e quem chama esses datasets
+fluigctl usages MEC_STG_ALCADAS                       # um mecanismo (aparece nos diagramas)
+fluigctl usages dsX ~/projetos/outro-projeto --json
+```
+
+Responde "o que quebra se eu mudar isto?". Procura o nome no código do projeto (a pasta atual, ou a que você
+indicar) e agrupa por papel: dataset, formulário, evento de formulário, script de workflow, evento global,
+mecanismo, diagrama, sentença, widget e e-mail. Só lê o repositório local, sem servidor.
+
+No JS, o arquivo é lido como árvore, então o tipo de cada referência é exato:
+
+| Tipo | O que é |
+|---|---|
+| `chamada` | o nome é o primeiro argumento de `getDataset("...")`: um uso de verdade |
+| `texto` | outro texto com o nome, como `var SENTENCA = "00.00048.STG"` ou um `datasetId` num HTML |
+| `mensagem` | dentro de `log.*(...)` ou `throw`: cita o nome, não usa (comum em código copiado e colado) |
+| `comentario` | o nome num comentário |
+
+`--so-codigo` esconde `mensagem` e `comentario`. `--indireto` segue quem usa os datasets que usam o nome, até três
+níveis, e cada dataset aparece uma vez (o que quebra, sem repetir). O nome é inteiro: `dsA` não acha `dsAB`.
+Ficam de fora pastas ocultas (`.worktrees`, `.atlas`, `workflow/.resources`, que é cópia gerada), `node_modules`,
+binários e arquivos de mais de 2 MB.
+
+**O que ele não vê.** Um nome montado por concatenação ou guardado em variável (`getDataset(nome, ...)`) não dá para
+saber qual é. O comando conta essas chamadas e as lista no fim, porque **um "nenhum uso" não prova que ninguém
+usa**: em um dos projetos de cliente há mais de 500 delas. Também não vê o que só existe no servidor.
 
 ## O que mudou no git
 

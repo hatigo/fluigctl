@@ -66,6 +66,7 @@ import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
+import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
 import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
 
@@ -175,6 +176,8 @@ ${USO_COMPARE}
 ${USO_LOGS}
 
 ${USO_NOVO}
+
+${USO_USAGES}
 
   fluigctl changed [--since <ref>] [--server <nome>]
       lista o que mudou no git como artefatos do Fluig e sugere o comando de cada um; não envia nada
@@ -1640,6 +1643,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));
+  if (comando === 'usages') return comandoUsages(argv.slice(1));
   if (comando === 'script' && argv[1] === 'new') return comandoScriptNovo(argv.slice(2));
   if (comando === 'mechanism' && argv[1] === 'new') return comandoMecanismoNovo(argv.slice(2));
   if (comando === 'push') return comandoPush(argv.slice(1));
