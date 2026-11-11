@@ -246,6 +246,8 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/diag/comparar') return reply(res, 200, await context.run(contextHeader, async () => diag.comparar(await corpo())));
         if (url.pathname === '/api/diag/diferenca') return reply(res, 200, await context.run(contextHeader, async () => diag.diferenca(await corpo())));
         if (url.pathname === '/api/diag/log') return reply(res, 200, await context.run(contextHeader, async () => diag.log(await corpo())));
+        if (url.pathname === '/api/diag/fila') return reply(res, 200, await context.run(contextHeader, async () => diag.fila(await corpo())));
+        if (url.pathname === '/api/diag/solicitacao') return reply(res, 200, await context.run(contextHeader, async () => diag.solicitacao(await corpo())));
         return reply(res, 404, { error: 'Recurso não disponível.' });
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/sql/')) {

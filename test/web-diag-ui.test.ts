@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { Solicitacao } from '../src/commands/request.js';
+import { ErroFluigctl } from '../src/errors.js';
 import { ErroLogFluig } from '../src/fluig/logs.js';
 import type { Lido } from '../src/fluig/leitura.js';
 import { startWebApp } from '../src/web/server.js';
@@ -26,6 +28,16 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
       ler: async (server): Promise<Lido> => { lidos.push(server.host); return server.host === 'hml.exemplo'
         ? { datasets: new Map([['dsA', { codigo: 'a();\nb();\nc();' }], ['dsSoHml', { codigo: 'x();' }]]), eventos: new Map(), mecanismos: new Map() }
         : { datasets: new Map([['dsA', { codigo: 'a();\nB();\nc();' }], ['dsSoOutro', { codigo: 'y();' }]]), eventos: new Map(), mecanismos: new Map() }; },
+      fila: async () => ({
+        abertas: [{ 'workflowProcessPK.processInstanceId': 31, processId: 'p', version: 9, status: 0 }, { 'workflowProcessPK.processInstanceId': 32, processId: 'p', version: 9, status: 0 }],
+        movimentosAtivos: [{ 'processHistoryPK.processInstanceId': 31, 'processHistoryPK.movementSequence': 1, stateSequence: 12, movementDatetime: Date.now() - 5 * 86_400_000 }, { 'processHistoryPK.processInstanceId': 32, 'processHistoryPK.movementSequence': 1, stateSequence: 10, movementDatetime: Date.now() - 30 * 60_000 }],
+        tarefasAbertas: [{ 'processTaskPK.processInstanceId': 31, 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'Pool:Group:suporte', startDate: Date.now() - 5 * 86_400_000 }, { 'processTaskPK.processInstanceId': 32, 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'System:Auto', startDate: Date.now() - 30 * 60_000 }],
+        falhas: [], nomesDeEstado: async () => new Map([[10, 'Envia e-mail'], [12, 'Aprovar']]), versaoEmUso: async () => 9,
+      }),
+      solicitacao: async (_s, _p, id): Promise<{ solicitacao: Solicitacao; versaoEmUso?: number }> => {
+        if (id !== 32) throw new ErroFluigctl(`a solicitação ${id} não existe em x`, 3);
+        return { solicitacao: { id: 32, processId: 'p', versao: 9, status: 0, campos: {}, movimentos: [{ sequencia: 1, estado: 10, nomeEstado: 'Envia e-mail', ativo: true, thread: 0, quando: '', quandoMs: Date.now() - 30 * 60_000, tarefas: [{ responsavel: 'System:Auto', status: 0, observacao: '', desdeMs: Date.now() - 30 * 60_000 }] }] }, versaoEmUso: 9 };
+      },
       logs: async (o) => {
         if (!instalado) throw new ErroLogFluig('o dataset dsFluigctlLog não está instalado em x', 3);
         posicoes.push(o.parametros.aPartirDe);
@@ -120,9 +132,31 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await texto('#diag-log-note'), /a tela não instala: rode no terminal fluigctl logs install --server hml/);
   });
 
+  await t.test('fila do suporte e diagnóstico: lista o que pede atenção, abre o diagnóstico a partir da linha e bloqueia produção', async () => {
+    await b.click('#diag-kind-fila');
+    await b.waitFor('document.querySelectorAll("#diag-fila-server option").length === 4');
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled'), true);
+    await escolhe('diag-fila-server', 'hml');
+    await b.click('#diag-fila-run');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
+    assert.match(await texto('#diag-fila-summary'), /2 aberta\(s\) · 1 PARADA · 0 FALHOU · 1 SEM-DONO · 0 COM-PESSOA · 0 em versão anterior/);
+    const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-item")].map(li=>li.querySelector(".diag-where").textContent))')) as string[];
+    assert.match(linhas[0]!, /^#31 {2}p v9 {2}há 5 d$/);
+    assert.match(linhas[1]!, /^#32 {2}p v9 {2}há 30 min$/);
+    await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-item button")[1].click()');
+    await b.waitFor('!document.getElementById("diag-solicitacao").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
+    assert.match(await texto('#diag-sol-out'), /^solicitação 32 {2}p v9 \(em uso: v9\)\n\nRESUMO {2}aberta, na service task "Envia e-mail" há 30 min/);
+    assert.match(await texto('#diag-status'), /Solicitação 32: aberta\./);
+    await b.evaluate('(()=>{const n=document.getElementById("diag-sol-numero");n.value="999";})()');
+    await b.click('#diag-sol-run');
+    await b.waitFor('/não existe/.test(document.getElementById("diag-status").textContent)');
+    assert.equal(await b.evaluate('[...document.querySelectorAll("#diag-sol-server option, #diag-fila-server option")].filter(o=>o.value==="producao").every(o=>o.disabled)'), true, 'produção não é selecionável');
+  });
+
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".diag-diff,.diag-log,pre")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
-    for (const kind of ['lint', 'usos', 'comparar', 'log']) {
+    for (const kind of ['lint', 'usos', 'comparar', 'log', 'fila', 'solicitacao']) {
       await b.click(`#diag-kind-${kind}`);
       for (const [w, h] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
         await b.viewport(w, h);

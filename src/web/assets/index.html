@@ -274,6 +274,8 @@
         <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
         <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
         <button id="diag-kind-log" type="button" role="tab" aria-selected="false" aria-controls="diag-log" tabindex="-1">Log do servidor</button>
+        <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
+        <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
       </div>
       <p id="diag-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha uma ferramenta.</p>
       <div id="diag-lint" role="tabpanel" aria-labelledby="diag-kind-lint" class="diag-section">
@@ -320,6 +322,28 @@
         </div>
         <p id="diag-log-note" class="directory-note" hidden></p>
         <pre id="diag-log-out" class="diag-log" tabindex="0" aria-label="Entradas do log"></pre>
+      </div>
+      <div id="diag-fila" role="tabpanel" aria-labelledby="diag-kind-fila" class="diag-section" hidden>
+        <div class="sql-bar">
+          <label>Servidor<select id="diag-fila-server" aria-label="Servidor Fluig"></select></label>
+          <label>Processo<input id="diag-fila-processo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="todos" aria-label="Filtrar por processo"></label>
+          <label>Parada há<select id="diag-fila-parada" aria-label="Tarefa humana parada há"><option value="12h">12 horas</option><option value="3d" selected>3 dias</option><option value="7d">7 dias</option></select></label>
+          <label class="diag-check"><input type="checkbox" id="diag-fila-todas"> Incluir as que estão com pessoa</label>
+          <button id="diag-fila-run" type="button" class="button-primary" disabled>Listar</button>
+        </div>
+        <p id="diag-fila-note" class="directory-note" hidden></p>
+        <p id="diag-fila-summary" class="directory-note" role="status" hidden></p>
+        <ul id="diag-fila-list" class="diag-list" aria-label="Solicitações que pedem o suporte"></ul>
+      </div>
+      <div id="diag-solicitacao" role="tabpanel" aria-labelledby="diag-kind-solicitacao" class="diag-section" hidden>
+        <div class="sql-bar">
+          <label>Servidor<select id="diag-sol-server" aria-label="Servidor Fluig"></select></label>
+          <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
+          <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>
+          <button id="diag-sol-run" type="button" class="button-primary" disabled>Diagnosticar</button>
+        </div>
+        <p id="diag-sol-note" class="directory-note" hidden></p>
+        <pre id="diag-sol-out" class="diag-log" tabindex="0" aria-label="Diagnóstico da solicitação"></pre>
       </div>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>

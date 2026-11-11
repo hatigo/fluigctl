@@ -2,6 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { serverUrl, type Server } from '../config.js';
 import { lintarPasta } from '../commands/lint.js';
 import { lerProjeto } from '../commands/usages.js';
+import { carregarTodasAsVersoes, versoesDoProcesso } from '../commands/process-versions.js';
+import { carregarDados, montarFila, paraMs, type DadosDaFila } from '../commands/request-fila.js';
+import { diagnosticar, formatarDiagnostico } from '../commands/request-diagnose.js';
+import { lerSolicitacao, type Solicitacao } from '../commands/request.js';
 import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado } from '../compare/compare.js';
 import { ErroFluigctl } from '../errors.js';
 import { lerArtefatos, TIPOS, type Lido, type Tipo } from '../fluig/leitura.js';
@@ -23,6 +27,10 @@ export interface DiagnosticoOptions {
   /** Só para testes: troca a leitura do servidor (o navegador nunca fornece). */
   ler?: (server: Server, senha: string, tipos: readonly Tipo[]) => Promise<Lido>;
   logs?: (o: { server: Server; nome: string; senha: string; parametros: ParametrosDeLog }) => Promise<ResultadoLog>;
+  /** Só para testes: os dados em lote da fila do suporte. */
+  fila?: (server: Server, senha: string, processId?: string) => Promise<DadosDaFila>;
+  /** Só para testes: a solicitação e a versão que roda do processo dela. */
+  solicitacao?: (server: Server, senha: string, id: number) => Promise<{ solicitacao: Solicitacao; versaoEmUso?: number }>;
 }
 
 const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
@@ -54,6 +62,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
     if (erro instanceof ProjectError) throw erro;
     if (erro instanceof ErroLogFluig && (erro.codigo === 3 || erro.codigo === 7)) return fail(422, erro.message);
     if (erro instanceof ErroFluigctl && erro.codigo === 2) return fail(400, erro.message);
+    if (erro instanceof ErroFluigctl && erro.codigo === 3) return fail(404, erro.message);
     return fail(502, 'Não foi possível concluir a leitura do servidor. Confira a URL, a rede, as credenciais e o acesso.');
   };
 
@@ -112,6 +121,57 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
       if (diff.limited) return fail(413, 'Grande demais para mostrar a diferença aqui. Use pull nos dois servidores e compare os arquivos.');
       const trechos = trechosDeDiferenca(diff.rows).slice(0, 200);
       return { de: ultima.de, para: ultima.para, trechos, igual: trechos.length === 0 };
+    },
+
+    /** A fila do suporte: as solicitações abertas com problema, em consultas em lote. */
+    fila(body: unknown) {
+      const b = so(body, ['server', 'revision', 'processo', 'paradaHa', 'todas']);
+      if (b['processo'] !== undefined && (typeof b['processo'] !== 'string' || !/^[\w.-]{1,100}$/.test(b['processo']))) return fail(400, 'Processo inválido.');
+      let paradaHumanaMs: number;
+      try { paradaHumanaMs = paraMs(typeof b['paradaHa'] === 'string' ? b['paradaHa'] : '3d'); } catch { return fail(400, 'Prazo inválido: use 12h, 3d, 7d.'); }
+      return guarded(async () => {
+        const acesso = settings.access(b['server'], b['revision']);
+        const nome = String(b['server']);
+        if (acesso.server.prod) return bloqueado(nome, `fluigctl request stuck --server ${nome}`);
+        try {
+          const dados = await (options.fila ?? carregarDados)(acesso.server, acesso.password, typeof b['processo'] === 'string' ? b['processo'] : undefined);
+          const fila = await montarFila(dados, Date.now(), { paradaHumanaMs, todas: b['todas'] === true, nomesAte: 100, ...(typeof b['processo'] === 'string' ? { processId: b['processo'] } : {}) });
+          acesso.validate();
+          return { blocked: false as const, ...fila, itens: fila.itens.slice(0, 300), truncado: fila.itens.length > 300, totalItens: fila.itens.length };
+        } catch (erro) { return falha(erro); }
+      });
+    },
+
+    /** O diagnóstico de uma solicitação, já escrito como no terminal, com a seção de log se pedida. */
+    solicitacao(body: unknown) {
+      const b = so(body, ['server', 'revision', 'numero', 'log']);
+      if (typeof b['numero'] !== 'number' || !Number.isInteger(b['numero']) || b['numero'] < 1 || b['numero'] > 2_147_483_647) return fail(400, 'Informe o número da solicitação.');
+      const numero = b['numero'];
+      return guarded(async () => {
+        const acesso = settings.access(b['server'], b['revision']);
+        const nome = String(b['server']);
+        if (acesso.server.prod) return bloqueado(nome, `fluigctl request diagnose ${numero} --server ${nome}`);
+        try {
+          const lido = await (options.solicitacao ?? (async (server, senha, id) => {
+            const opcoes = { server, senha, prompt: async () => '' };
+            const solicitacao = await lerSolicitacao(opcoes, id);
+            let versaoEmUso: number | undefined;
+            try { versaoEmUso = (await versoesDoProcesso({ ...opcoes, linhas: await carregarTodasAsVersoes(server, senha) }, solicitacao.processId)).find((v) => v.emUso)?.versao; } catch { versaoEmUso = undefined; }
+            return { solicitacao, ...(versaoEmUso === undefined ? {} : { versaoEmUso }) };
+          }))(acesso.server, acesso.password, numero);
+          const agora = Date.now();
+          const d = diagnosticar(lido.solicitacao, agora, { servidor: nome, ...(lido.versaoEmUso === undefined ? {} : { versaoEmUso: lido.versaoEmUso }) });
+          let logs: { entradas: string[] } | { aviso: string } | undefined;
+          if (b['log'] === true) {
+            const maisAntigo = Math.min(...[...d.posicoes.map((p) => p.desdeMs), ...d.falhas.map((f) => f.quandoMs)].filter((x): x is number => typeof x === 'number'), agora);
+            const desdeMin = Math.min(Math.max(Math.ceil((agora - maisAntigo) / 60_000) + 5, 10), 1440);
+            try { logs = { entradas: (await (options.logs ?? (async (o) => abrirLeitorDeLog({ server: o.server, nome: o.nome, senha: o.senha }).ler(o.parametros)))({ server: acesso.server, nome, senha: acesso.password, parametros: { grep: String(numero), desdeMin, linhas: 15 } })).entradas }; }
+            catch (erro) { if (erro instanceof ErroLogFluig && erro.codigo === 3) logs = { aviso: `o dataset de log não está instalado neste servidor: rode no terminal fluigctl logs install --server ${nome}` }; else throw erro; }
+          }
+          acesso.validate();
+          return { blocked: false as const, diagnostico: d, texto: formatarDiagnostico(d, agora, logs) };
+        } catch (erro) { return falha(erro); }
+      });
     },
 
     /** O fim do server.log pelo dataset auxiliar; se faltar, devolve o comando, não instala. */

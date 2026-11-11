@@ -5,13 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { DadosDaFila } from '../src/commands/request-fila.js';
+import type { Solicitacao } from '../src/commands/request.js';
+import { ErroFluigctl } from '../src/errors.js';
 import { ErroLogFluig, type ParametrosDeLog, type ResultadoLog } from '../src/fluig/logs.js';
 import type { Lido } from '../src/fluig/leitura.js';
 import { startWebApp } from '../src/web/server.js';
 
 const SENHA = 'senha-diag-123';
 
-async function fixture(t: test.TestContext, seams: { ler?: (host: string) => Lido; logs?: (p: ParametrosDeLog, host: string) => Promise<ResultadoLog> } = {}) {
+type Seams = { ler?: (host: string) => Lido; logs?: (p: ParametrosDeLog, host: string) => Promise<ResultadoLog>; fila?: (host: string, processo?: string) => DadosDaFila; solicitacao?: (id: number) => Solicitacao | undefined };
+async function fixture(t: test.TestContext, seams: Seams = {}) {
   const home = mkdtempSync(join(tmpdir(), 'web-diag-')), root = join(home, 'project'), config = join(home, 'config');
   mkdirSync(root, { recursive: true });
   const lidos: string[] = [];
@@ -21,6 +25,8 @@ async function fixture(t: test.TestContext, seams: { ler?: (host: string) => Lid
     sqlHistory: { directory: join(home, 'hist') },
     diagnostico: {
       ler: async (server) => { lidos.push(server.host); return (seams.ler ?? (() => ({})))(server.host); },
+      fila: async (server, _s, processo) => (seams.fila ?? (() => ({ abertas: [], movimentosAtivos: [], tarefasAbertas: [], falhas: [], nomesDeEstado: async () => new Map(), versaoEmUso: async () => undefined })))(server.host, processo),
+      solicitacao: async (_server, _s, id) => { const s = (seams.solicitacao ?? (() => undefined))(id); if (!s) throw new ErroFluigctl(`a solicitação ${id} não existe em http://x`, 3); return { solicitacao: s, versaoEmUso: 9 }; },
       logs: async (o) => (seams.logs ?? (async () => ({ entradas: [], posicao: 0, tamanho: 0, rotacionado: false, pulado: 0, arquivo: 'server.log' })))(o.parametros, o.server.host),
     },
   });
@@ -130,11 +136,73 @@ test('log: devolve as entradas e a posição; sem o dataset auxiliar devolve o c
 
 test('as rotas exigem a sessão e a origem desta página', async (t) => {
   const h = await fixture(t), ctx = await h.contexto();
-  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log']) {
+  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/solicitacao']) {
     assert.equal((await h.post(rota, {}, ctx, {})).status, 403, `${rota} sem origem`);
     assert.equal((await h.post(rota, {}, ctx, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
     assert.equal((await fetch(h.origin + rota, { method: 'POST', headers: { origin: h.origin, 'content-type': 'application/json', ...ctx }, body: '{}' })).status, 401, `${rota} sem sessão`);
   }
   const regras = await (await h.post('/api/diag/regras', {}, ctx)).json();
   assert.ok(regras.regras.some((r: { id: string }) => r.id === 'campo-inexistente'));
+});
+
+const AGORA = Date.now();
+const MIN = 60_000, D = 86_400_000;
+const aberta = (id: number, processId: string, version: number) => ({ 'workflowProcessPK.processInstanceId': id, processId, version, status: 0 });
+const mov = (id: number, seq: number, estado: number, atraso: number) => ({ 'processHistoryPK.processInstanceId': id, 'processHistoryPK.movementSequence': seq, stateSequence: estado, movementDatetime: AGORA - atraso });
+const tarefa = (id: number, seq: number, quem: string, atraso: number) => ({ 'processTaskPK.processInstanceId': id, 'processTaskPK.movementSequence': seq, 'processTaskPK.colleagueId': quem, startDate: AGORA - atraso });
+
+test('fila: devolve as solicitações com problema, o resumo e o corte; filtra por processo e por prazo; bloqueia produção; valida', async (t) => {
+  const pedidos: Array<string | undefined> = [];
+  const h = await fixture(t, { fila: (_host, processo) => {
+    pedidos.push(processo);
+    return {
+      abertas: [aberta(1, 'p', 9), aberta(2, 'p', 9), aberta(3, 'q', 1)],
+      movimentosAtivos: [mov(1, 1, 12, 5 * D), mov(2, 1, 10, 30 * MIN), mov(3, 1, 12, D)],
+      tarefasAbertas: [tarefa(1, 1, 'Pool:Group:suporte', 5 * D), tarefa(2, 1, 'System:Auto', 30 * MIN), tarefa(3, 1, 'ana', D)],
+      falhas: [], nomesDeEstado: async () => new Map([[10, 'Envia e-mail'], [12, 'Aprovar']]), versaoEmUso: async (p) => (p === 'p' ? 9 : 5),
+    };
+  } });
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/fila', { server: 'hml', revision: lista.revision }, ctx)).json();
+  assert.equal(r.blocked, false);
+  assert.deepEqual(r.itens.map((i: { id: number; marcas: string[]; estados: string[] }) => [i.id, i.marcas, i.estados]), [[1, ['SEM-DONO'], ['Aprovar']], [2, ['PARADA'], ['Envia e-mail']]]);
+  assert.deepEqual([r.abertas, r.porMarca, r.desatualizadas, r.truncado], [3, { PARADA: 1, FALHOU: 0, 'SEM-DONO': 1, 'COM-PESSOA': 0 }, 1, false]);
+  assert.ok(!JSON.stringify(r).includes(SENHA));
+  const todas = await (await h.post('/api/diag/fila', { server: 'hml', revision: lista.revision, todas: true, paradaHa: '12h', processo: 'p' }, ctx)).json();
+  assert.deepEqual(pedidos.at(-1), 'p');
+  assert.deepEqual(todas.itens.map((i: { id: number }) => i.id), [1, 2], 'o filtro de processo vale; q fica fora');
+  const prod = await (await h.post('/api/diag/fila', { server: 'producao', revision: lista.revision }, ctx)).json();
+  assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl request stuck --server producao']);
+  assert.equal(pedidos.length, 2, 'produção não foi lida');
+  for (const ruim of [{ server: 'hml', revision: lista.revision, paradaHa: '3 dias' }, { server: 'hml', revision: lista.revision, processo: '../x' }, { server: 'hml', revision: lista.revision, extra: 1 }]) assert.equal((await h.post('/api/diag/fila', ruim, ctx)).status, 400, JSON.stringify(ruim));
+});
+
+test('solicitação: o diagnóstico escrito como no terminal, com o log se pedido; solicitação inexistente é 404; produção é bloqueada; valida', async (t) => {
+  const s: Solicitacao = { id: 77, processId: 'p', versao: 5, status: 0, campos: {}, movimentos: [{ sequencia: 2, estado: 7, nomeEstado: 'Envia e-mail', ativo: true, thread: 0, quando: '', quandoMs: AGORA - 25 * MIN, tarefas: [{ responsavel: 'System:Auto', status: 0, observacao: '', desdeMs: AGORA - 25 * MIN }] }] };
+  const pedidos: ParametrosDeLog[] = [];
+  let logInstalado = true;
+  const h = await fixture(t, {
+    solicitacao: (id) => (id === 77 ? s : undefined),
+    logs: async (p) => { pedidos.push(p); if (!logInstalado) throw new ErroLogFluig('o dataset dsFluigctlLog não está instalado em x', 3); return { entradas: ['2026-11-11 11:40:00,000 ERROR [x] (t) 77 falhou'], posicao: 1, tamanho: 1, rotacionado: false, pulado: 0, arquivo: 'server.log' }; },
+  });
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 77 }, ctx)).json();
+  assert.equal(r.diagnostico.situacao, 'aberta');
+  assert.match(r.texto, /^solicitação 77 {2}p v5 \(em uso: v9\)\n\nRESUMO {2}aberta, na service task "Envia e-mail" há 25 min, esperando o job do servidor/);
+  assert.match(r.texto, /ATENÇÃO\n(?:.*\n)* {2}parada na service task "Envia e-mail" há 25 min/);
+  assert.match(r.texto, /O QUE VALE RODAR \(nada disto foi executado\)/);
+  assert.ok(!r.texto.includes('LOG DO SERVIDOR'));
+  const comLog = await (await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 77, log: true }, ctx)).json();
+  assert.match(comLog.texto, /LOG DO SERVIDOR \(entradas que citam o número\)\n {2}2026-11-11 11:40:00,000 ERROR \[x\] \(t\) 77 falhou/);
+  assert.deepEqual([pedidos[0]!.grep, pedidos[0]!.linhas], ['77', 15]);
+  assert.ok(pedidos[0]!.desdeMin! >= 30 && pedidos[0]!.desdeMin! <= 32, 'a janela é a idade da parada mais uma margem');
+  logInstalado = false;
+  const semLog = await (await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 77, log: true }, ctx)).json();
+  assert.match(semLog.texto, /LOG DO SERVIDOR.*\n {2}o dataset de log não está instalado neste servidor: rode no terminal fluigctl logs install --server hml/);
+  const naoExiste = await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 5 }, ctx);
+  assert.equal(naoExiste.status, 404);
+  assert.match((await naoExiste.json()).error, /a solicitação 5 não existe/);
+  const prod = await (await h.post('/api/diag/solicitacao', { server: 'producao', revision: lista.revision, numero: 77 }, ctx)).json();
+  assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl request diagnose 77 --server producao']);
+  for (const ruim of [{ numero: '77' }, { numero: 0 }, { numero: 1.5 }, { numero: 2 ** 31 }, {}, { numero: 77, extra: 1 }]) assert.equal((await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
 });
