@@ -66,6 +66,7 @@ import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
+import { USO_PULL_ALL, comandoPullAll } from './commands/pull-all.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
 import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
@@ -178,6 +179,8 @@ ${USO_LOGS}
 ${USO_NOVO}
 
 ${USO_USAGES}
+
+${USO_PULL_ALL}
 
   fluigctl changed [--since <ref>] [--server <nome>]
       lista o que mudou no git como artefatos do Fluig e sugere o comando de cada um; não envia nada
@@ -908,6 +911,7 @@ const ehTipoPull = (t: string | undefined): t is TipoPull =>
   t !== undefined && (TIPOS_PULL as readonly string[]).includes(t);
 
 async function comandoPull(argv: string[]): Promise<void> {
+  if (argv[0] === 'all') return comandoPullAll(argv.slice(1));
   const tipo = argv[0];
   const uso =
     'uso: fluigctl pull process <processId> --server <nome> [--workflow <pasta>] [--dry-run] [--overwrite]\n' +
@@ -916,7 +920,8 @@ async function comandoPull(argv: string[]): Promise<void> {
     '     fluigctl pull diagram <processId> --server <nome> [--workflow <pasta>] [--name <nome>] [--dry-run] [--overwrite]\n' +
     '     fluigctl pull widget [<code>] --server <nome> [--dry-run] [--overwrite] [--instalar-helper]\n' +
     '     fluigctl pull event [<eventId>] --server <nome> [--dry-run] [--overwrite]\n' +
-    '     fluigctl pull mechanism [<id>] --server <nome> [--dry-run] [--overwrite]';
+    '     fluigctl pull mechanism [<id>] --server <nome> [--dry-run] [--overwrite]\n' +
+    '     fluigctl pull all --server <nome> --into <pasta> [--only datasets,eventos,mecanismos,processos] [--dry-run] [--allow-git]';
   if (!ehTipoPull(tipo)) throw new ErroFluigctl(uso, 2);
 
   const { values, positionals } = parseArgs({

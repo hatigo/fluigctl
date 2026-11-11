@@ -3,16 +3,10 @@ import { parseArgs } from 'node:util';
 import { loadConfig, resolvePassword, resolveServer, serverUrl, type Server } from '../config.js';
 import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado, type ResultadoGrupo } from '../compare/compare.js';
 import { ErroFluigctl } from '../errors.js';
-import { datasetClient, loadDataset } from '../fluig/dataset-service.js';
-import { globalEventClient } from '../fluig/global-event-service.js';
-import { mechanismClient } from '../fluig/mechanism-service.js';
-import { login } from '../fluig/session.js';
-import { workflowEngineClient } from '../fluig/workflow-service.js';
-import { eventosDoProcesso } from '../push/process-events.js';
+import { lerArtefatos, TIPOS, type Tipo } from '../fluig/leitura.js';
 import { lineDiff } from '../web/diff.js';
 
-export const TIPOS = ['datasets', 'eventos', 'mecanismos', 'processos'] as const;
-export type Tipo = (typeof TIPOS)[number];
+export { TIPOS, type Tipo };
 export type Lados = Partial<Record<Tipo, Lado>>;
 /** Lê do servidor o que o `compare` pediu; injetável nos testes. Só lê. */
 export type Leitor = (server: Server, senha: string, tipos: readonly Tipo[], progresso: (mensagem: string) => void) => Promise<Lados>;
@@ -24,55 +18,13 @@ export const USO_COMPARE = `  fluigctl compare --from <servidor> --to <servidor>
       estilo do git (- na origem, + no destino); o código mostrado pode ter dados sensíveis. Padrão: datasets,
       eventos e mecanismos`;
 
-async function emLotes<T>(itens: readonly T[], simultaneos: number, trabalho: (item: T) => Promise<void>): Promise<void> {
-  let proximo = 0;
-  await Promise.all(Array.from({ length: Math.min(simultaneos, itens.length) }, async () => {
-    while (proximo < itens.length) await trabalho(itens[proximo++]!);
-  }));
-}
-
 export const lerServidor: Leitor = async (server, senha, tipos, progresso) => {
-  const url = serverUrl(server);
+  const lido = await lerArtefatos(server, senha, tipos, progresso);
   const saida: Lados = {};
-  let falhas = 0;
-  /** O item vira "ilegível" na tabela, e o motivo das primeiras falhas vai para o erro padrão. */
-  const falha = (o: string, erro: unknown): void => {
-    if (++falhas <= 5) progresso(`${url}: não consegui ler ${o}: ${erro instanceof Error ? erro.message : String(erro)}`);
-  };
-  if (tipos.includes('datasets')) {
-    const cookie = await login(url, server.username, senha);
-    const nomes = await (await datasetClient(url, server.companyId, server.username, senha)).listCustom();
-    const lado: Lado = new Map();
-    let feitos = 0;
-    // Quatro por vez: o servidor atende poucas requisições ao mesmo tempo.
-    await emLotes(nomes, 4, async (nome) => {
-      try {
-        const d = await loadDataset(url, cookie, nome);
-        lado.set(nome, { codigo: d.impl, ...(d.description === undefined ? {} : { descricao: d.description }) });
-      } catch (erro) { lado.set(nome, { codigo: undefined }); falha(`dataset ${nome}`, erro); }
-      if (++feitos % 25 === 0) progresso(`${url}: ${feitos}/${nomes.length} datasets`);
-    });
-    saida.datasets = lado;
-  }
-  if (tipos.includes('eventos')) {
-    saida.eventos = new Map((await (await globalEventClient(url, server.companyId, server.username, senha)).listar()).map((e) => [e.eventId, { codigo: e.codigo }]));
-  }
-  if (tipos.includes('mecanismos')) {
-    saida.mecanismos = new Map((await (await mechanismClient(url, server.companyId, server.username, senha)).listar()).map((m) => [m.mecanismoId, { codigo: m.codigo, descricao: m.descricao }]));
-  }
-  if (tipos.includes('processos')) {
-    const motor = await workflowEngineClient(url, server.companyId, server.username, senha, server.userCode);
-    const ids = await motor.listProcessIds();
-    const lado: Lado = new Map();
-    let feitos = 0;
-    // Um por vez: duas exportações ao mesmo tempo falham ou se misturam (medido no homolog da Cetenco: 10 de 16 processos
-    // ilegíveis e um diferente do próprio servidor, contra 16 de 16 estáveis em fila).
-    await emLotes(ids, 1, async (id) => {
-      try { lado.set(id, { codigo: codigoDoProcesso(eventosDoProcesso((await motor.exportProcess(id)).toString('latin1'))) }); } catch (erro) { lado.set(id, { codigo: undefined }); falha(`processo ${id}`, erro); }
-      if (++feitos % 10 === 0) progresso(`${url}: ${feitos}/${ids.length} processos`);
-    });
-    saida.processos = lado;
-  }
+  if (lido.datasets) saida.datasets = new Map([...lido.datasets].map(([nome, d]) => [nome, d]));
+  if (lido.eventos) saida.eventos = new Map([...lido.eventos].map(([id, codigo]) => [id, { codigo }]));
+  if (lido.mecanismos) saida.mecanismos = new Map([...lido.mecanismos].map(([id, m]) => [id, { codigo: m.codigo, descricao: m.descricao }]));
+  if (lido.processos) saida.processos = new Map([...lido.processos].map(([id, eventos]) => [id, { codigo: eventos === undefined ? undefined : codigoDoProcesso(eventos) }]));
   return saida;
 };
 

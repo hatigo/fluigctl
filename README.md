@@ -94,6 +94,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram check` (confere um `.process` editado fora do Studio: referências do Graphiti, fluxos × formas, textos sem fonte, losangos sem pontos e formas sem o visual do Studio (`--fix` acrescenta), elementos sem saída ou sem entrada e o padrão das service tasks; `--fix` também devolve ao canto da tarefa a bolinha de erro que o Studio deixou solta) | pronto; os 96 `.process` salvos pelo Studio nos workspaces passam sem erro de estrutura |
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
+| `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
 | `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
@@ -1192,6 +1193,42 @@ binários e arquivos de mais de 2 MB.
 **O que ele não vê.** Um nome montado por concatenação ou guardado em variável (`getDataset(nome, ...)`) não dá para
 saber qual é. O comando conta essas chamadas e as lista no fim, porque **um "nenhum uso" não prova que ninguém
 usa**: em um dos projetos de cliente há mais de 500 delas. Também não vê o que só existe no servidor.
+
+## Backup do que é código no servidor (`fluigctl pull all`)
+
+```sh
+fluigctl pull all --server cetenco-hml --into ~/backups/cetenco-hml-2026-11-11 --dry-run   # só conta
+fluigctl pull all --server cetenco-hml --into ~/backups/cetenco-hml-2026-11-11
+fluigctl pull all --server cetenco-prod --into ~/backups/cetenco-prod-2026-11-11 --only datasets,mecanismos
+```
+
+Baixa de uma vez o que o servidor tem de código customizado, para guardar antes de mexer num cliente ou para ter
+uma cópia de referência. Só lê o servidor, produção inclusive, como o `pull`. Grava no layout do projeto e deixa
+um `manifesto.json` ao lado:
+
+```
+<pasta>/datasets/<nome>.js                      os datasets custom
+<pasta>/events/<eventId>.js                     os eventos globais
+<pasta>/mechanisms/<id>.js                      os mecanismos de atribuição
+<pasta>/workflow/scripts/<processId>.<evento>.js   os scripts de cada processo
+<pasta>/manifesto.json                          o que veio, o hash de cada arquivo, a descrição de cada dataset,
+                                                o nome e a descrição de cada mecanismo, e o que não deu para ler
+```
+
+- **Tipos.** `--only datasets,eventos,mecanismos,processos` (padrão: todos). **Não baixa** diagramas, formulários nem
+  widgets: para esses use `pull diagram`, `pull form` e `pull widget`.
+- **Descrição.** O servidor guarda a descrição do dataset e do mecanismo fora do código, e o `push` precisa dela
+  para não apagá-la; por isso ela vai no manifesto.
+- **O que não deu para ler** fica listado no manifesto e na saída, nunca some em silêncio.
+- **Velocidade.** Os datasets vêm quatro por vez e os processos um por vez (duas exportações ao mesmo tempo
+  falham ou se misturam). O homolog da Cetenco, com 184 datasets e 16 processos, leva cerca de 20 s.
+- **`--dry-run`** só lista e conta, sem ler o código dos datasets e dos processos.
+
+**Credenciais.** O código do servidor pode ter senha escrita (as regras do `lint` achavam isso em vários clientes).
+Por isso a pasta tem que ser **nova ou vazia e fora de um repositório git** (`--allow-git` libera, sabendo disso),
+as pastas saem com permissão 700 e os arquivos com 600, e no fim o comando lista os arquivos com possível
+credencial: só o caminho, a linha e o nome da variável, nunca o valor. Não coloque a pasta no git nem a
+compartilhe sem tirar isso.
 
 ## O que mudou no git
 
