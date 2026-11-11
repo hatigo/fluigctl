@@ -1,6 +1,6 @@
 ---
 name: fluig-deploy
-description: Use when publishing a Fluig artifact to a server or showing a process diagram while an agent changes it - "sobe esse dataset", "publica o formulário", "abre o diagrama", "quero acompanhar as mudanças", "publica o processo", "subir no homolog", "exportar para o Fluig", deploy, push, fluigctl. Covers the local live diagram viewer; registering servers; pushing datasets, forms, widgets, WCM layouts, global events, attribution mechanisms, diagrams and workflow scripts; and pulling those artifacts back from a server. Also the rules that production pushes and the server-registration screen belong to the human.
+description: Use when publishing a Fluig artifact to a server or showing a process diagram while an agent changes it - "sobe esse dataset", "publica o formulário", "abre o diagrama", "quero acompanhar as mudanças", "publica o processo", "subir no homolog", "exportar para o Fluig", deploy, push, fluigctl. Covers the local live diagram viewer; registering servers; pushing datasets, forms, widgets, WCM layouts, global events, attribution mechanisms, diagrams and workflow scripts; and pulling those artifacts back from a server. Also comparing two servers, backing one up, reading its log and finding where something is used ("compara hml com prod", "backup do servidor", "ver o log", "onde esse dataset é usado"). Also the rules that production pushes and the server-registration screen belong to the human.
 ---
 
 # Publishing to a Fluig server
@@ -234,6 +234,12 @@ fluigctl push dataset datasets/dsFoo.js --server <servidor>
 
 A dataset that does not exist on the server is refused; add `--create` and
 `--description` only when creating one is actually intended.
+
+Before it sends anything, `push dataset`, `event`, `mechanism`, `process`, `diagram`
+and `form` run `fluigctl lint` on the files they are about to publish and print the
+findings on stderr, errors first. That is a warning, never a block: read it, fix
+what is an error (a test switch left on, `disabled`, ES5 syntax, a `const` in a
+loop) and push again. `--no-lint` turns it off, and only the human decides that.
 
 Forms **must** state what happens to the version — there is no default:
 
@@ -607,6 +613,35 @@ A local file that differs from the server is never replaced silently: without
 the difference before adding `--overwrite` — the local one may be unpublished
 work.
 
+## Around a push: compare, back up, read the log, find the users
+
+```sh
+fluigctl compare --from <origem> --to <destino> [--only datasets,eventos,mecanismos,processos] [--show datasets:dsFoo]
+fluigctl pull all --server <servidor> --into <pasta nova fora do git> [--dry-run]
+fluigctl logs --server <servidor> [--lines N] [--grep texto] [--level ERROR] [--since 10m] [--follow]
+fluigctl usages <dataset | código de sentença | mecanismo | processo> [--indireto] [--so-codigo]
+```
+
+- **`compare`** says what differs between two servers (datasets, global events,
+  mechanisms and, with `--only processos`, process scripts): what is only at the
+  origin is what is missing at the destination. It only reads, production included.
+  Run it before promoting from homologation to production, and read "ilegível"
+  items as "not compared", never as equal.
+- **`pull all`** is the backup to take before changing a client's server. The folder
+  must be new or empty and **outside a git repository** (server code often has a
+  password written in it): the command lists the files that look like that, by
+  name only. Never copy a backup folder into the repository, and never print the
+  values it points at.
+- **`logs`** reads the end of the server's `server.log` through the dataset
+  `dsFluigctlLog`, to see what your `log.info`/`log.error` wrote after a test. The
+  dataset has no key or user restriction: it is installed with `fluigctl logs
+  install --server <servidor>` only when the human asked, and never on a
+  production server from a session (the install asks for a typed password).
+  `dsFluigctlSql` (`fluigctl sql install`) is the same kind of dataset.
+- **`usages`** finds where something is used in the local repository before you
+  change it. `getDataset(variavel)` calls cannot be resolved, so "no use found" is
+  not proof that nobody uses it; the command lists those calls.
+
 ## Production is the human's
 
 A server marked `prod` requires the password typed at a terminal. A session has
@@ -628,6 +663,8 @@ path to the same write.
 | 5 | needs a human at a terminal — the production gate, and `server ui` |
 | 6 | ambiguous or missing match; the message names the flag that resolves it |
 | 7 | the Fluig server refused the operation |
+
+`fluigctl lint` exits 1 when it finds an error (a warning only with `--strict`); that is a finding, not a failure of the tool.
 
 Codes 2 to 6 are decided before anything is sent, so nothing was written. Code
 7 means the server was called and refused. Report the message as it came; do

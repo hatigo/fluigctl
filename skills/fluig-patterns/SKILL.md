@@ -33,11 +33,17 @@ this skill wins for the rules below, which each cost a production incident.
 ## Rules that are not negotiable
 
 **Server-side JavaScript is Rhino, so write ES5.** Use `var` and `function`, with
-no arrow functions, template literals, `let`/`const`, destructuring or
-`forEach`. Rhino keeps the first iteration's value in a `const` declared inside a
-loop. Convert Java strings with `String(x)` or `x + ""` before comparing them.
-This applies to datasets, `events/*.js` of forms, workflow scripts and
-mechanisms.
+no arrow functions, template literals, destructuring or `forEach`. `let` is
+allowed. Avoid `const`: Rhino keeps the first iteration's value in a `const`
+declared inside a loop, so a `const` in a loop is an error and one outside a loop is
+only a warning (use `let` or `var` instead). Convert Java strings with `String(x)`
+or `x + ""` before comparing them. This applies to datasets, `events/*.js` of forms,
+workflow scripts and mechanisms.
+
+`fluigctl lint` checks this and the rules below (and, in a `.process`, what `fluigctl diagram check` finds) without a server, and `push`
+shows its findings before publishing (it never blocks). Run `fluigctl lint
+--changed` before you finish. To start a file already in this pattern, use
+`fluigctl dataset new`, `fluigctl script new` and `fluigctl mechanism new`.
 
 **Never `disabled`, never `form.setEnabled(false)`.** A disabled field is not
 POSTed, and Fluig wipes its value from the card. Lock fields like this:
@@ -124,6 +130,6 @@ In the Cetenco repo, the newest and cleanest code to imitate:
 
 Do not imitate:
 - `forms/NNN - formX/` folders, which are Studio-exported copies;
-- the Minutas forms (looser style, `let`/arrows);
+- the Minutas forms (looser style: arrows and template literals);
 - `enableFields` with `setEnabled`;
 - `throwAlerta` copied into 16 files.
