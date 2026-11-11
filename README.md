@@ -708,7 +708,8 @@ definição trouxer um tipo ou uma referência incoerente que não possa ser
 representada no `.process`, ele recusa antes de gravar.
 
 **O `lint` avisa antes de publicar.** `push dataset`, `event`, `mechanism`, `process`, `diagram` e `form` conferem só os
-arquivos que vão ser enviados (o código de servidor em ES5, o formulário em `disabled` e interruptor de teste) e mostram o
+arquivos que vão ser enviados (o código de servidor em ES5, o formulário em `disabled` e interruptor de teste, e o próprio
+diagrama no `push diagram`) e mostram o
 que acharam no erro padrão, antes de falar com o servidor. **Não bloqueia**: o código antigo tem milhares de erros de
 ES5, e bloquear tornaria o `push` inutilizável. Fica quieto quando não há nada. `--no-lint` desliga.
 
@@ -1094,6 +1095,8 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 | `const-em-laco` | erro | `const` dentro de `for`, `for-in`, `for-of`, `while` ou `do-while`: **o Rhino guarda o valor da primeira iteração e as seguintes não o trocam**. Use `let` ou `var` |
 | `convencao-const` | aviso | `const` fora de laço no código do servidor: prefira `let` ou `var`, porque dentro de um laço ele dá problema |
 | `declaracao-repetida` | aviso | `let`/`const` declarado duas vezes no mesmo escopo: é erro em JS moderno e o Rhino pode aceitar; as outras regras não rodam nesse arquivo |
+| `diagrama-estrutura` | erro | nos `.process`, o que o `diagram check` acha de estrutura: referência que não resolve, fluxo sem desenho ou sem ponta, fonte ou ponto que falta (o Studio abre em branco ou quebra) |
+| `diagrama-padrao` | aviso | nos `.process`, o que o `diagram check` acha de padrão: service task sem evento de erro, tarefa de tratamento e retorno. É sempre aviso porque o `lint` não recebe o `--except` com que você libera uma service task: use `diagram check --except` para isso |
 | `convencao-forEach` | aviso | `forEach` no servidor: é ES5 válido, mas a skill da equipe manda usar `for` |
 
 O que **não** confere: comparação de `String(x)` com texto Java, comentários só em ASCII, e o que depende de

@@ -55,7 +55,7 @@ export async function arquivosDoPush(tipo: string, argv: string[]): Promise<Entr
   if (tipo === 'diagram') {
     if (!existsSync(alvo)) return [];
     const abs = resolve(alvo);
-    return scriptsDe(join(dirname(dirname(abs)), 'scripts'), basename(abs).replace(/\.process$/i, ''));
+    return [{ arquivo: alvo, classe: 'diagrama' }, ...scriptsDe(join(dirname(dirname(abs)), 'scripts'), basename(abs).replace(/\.process$/i, ''))];
   }
   if (tipo === 'form') {
     if (!existsSync(alvo) || !statSync(alvo).isDirectory()) return [];

@@ -40,8 +40,8 @@ test('arquivosDoPush: o que cada push publica e como conferir, esteja o arquivo 
     assert.deepEqual(nomes(await arquivosDoPush('process', ['Ressarcimento_v2', '--server', 'hml'])), ['scripts/AdiantamentoRessarcimento.beforeStateEntry.js:rhino', 'scripts/AdiantamentoRessarcimento.servicetask1.js:rhino']);
     assert.deepEqual(nomes(await arquivosDoPush('process', ['semDiagrama', '--server', 'hml'])), [], 'sem diagrama o prefixo é o id, e não há scripts com ele');
     assert.deepEqual(nomes(await arquivosDoPush('process', ['p1', '--workflow', 'outro/workflow', '--server', 'hml'])), ['scripts/p1.servicetask1.js:rhino'], 'p1. não pega p10.');
-    // diagram: os scripts ao lado do diagrama, com o nome do arquivo
-    assert.deepEqual(nomes(await arquivosDoPush('diagram', ['outro/workflow/diagrams/p1.process', '--server', 'hml'])), ['scripts/p1.servicetask1.js:rhino']);
+    // diagram: o próprio diagrama e os scripts ao lado dele, com o nome do arquivo
+    assert.deepEqual(nomes(await arquivosDoPush('diagram', ['outro/workflow/diagrams/p1.process', '--server', 'hml'])), ['diagrams/p1.process:diagrama', 'scripts/p1.servicetask1.js:rhino'], 'o diagrama também é conferido');
     // form: eventos no servidor, o resto no navegador, HTML à parte, .min.js fora
     assert.deepEqual(nomes(await arquivosDoPush('form', ['forms/formA', '--server', 'hml', '--keep-version'])).sort(), ['events/validateForm.js:rhino', 'formA/formA.html:html', 'formA/main.js:cliente']);
     for (const t of ['widget', 'layout', 'sentence']) assert.deepEqual(await arquivosDoPush(t, ['x', '--server', 'hml']), [], t);

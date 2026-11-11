@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { comandoLint } from '../src/commands/lint.js';
 import { classeDoArquivo, lintarArquivo, REGRAS } from '../src/lint/lint.js';
 
@@ -14,7 +15,9 @@ test('classeDoArquivo: o que roda no servidor, o que roda no navegador e o que f
   for (const c of ['datasets/dsA.js', 'datasets/solicitação de compras/dsA.js', 'forms/formA/events/displayFields.js', 'forms/001 - formB/events/validateForm.js', 'events/afterProcessCreate.js', 'mechanisms/MEC_STG_X.js', 'workflow/scripts/p.servicetask1.js']) assert.equal(classeDoArquivo(c), 'rhino', c);
   assert.equal(classeDoArquivo('forms/formA/main.js'), 'cliente');
   assert.equal(classeDoArquivo('forms/formA/formA.html'), 'html');
-  for (const c of ['wcm/widget/w/src/main/webapp/resources/js/app.js', 'forms/formA/lib.min.js', 'node_modules/x/datasets/a.js', 'README.md', 'sentencas/a.sql', 'workflow/diagrams/p.process', 'pagina.html']) assert.equal(classeDoArquivo(c), undefined, c);
+  for (const c of ['wcm/widget/w/src/main/webapp/resources/js/app.js', 'forms/formA/lib.min.js', 'node_modules/x/datasets/a.js', 'README.md', 'sentencas/a.sql', 'pagina.html']) assert.equal(classeDoArquivo(c), undefined, c);
+  assert.equal(classeDoArquivo('workflow/diagrams/p.process'), 'diagrama');
+  assert.equal(classeDoArquivo('node_modules/x/p.process'), undefined);
 });
 
 test('ES5: cada sintaxe posterior ao ES5 vira um erro com linha e coluna, e o código ES5 passa limpo', () => {
@@ -141,7 +144,7 @@ test('credencial no código é aviso, e a mensagem não repete o valor', () => {
 test('todas as regras que o lint emite estão listadas em REGRAS', () => {
   const ids = new Set(REGRAS.map((r) => r.id));
   assert.equal(ids.size, REGRAS.length);
-  for (const id of ['sintaxe', 'es5-sintaxe', 'const-em-laco', 'convencao-const', 'declaracao-repetida', 'convencao-forEach', 'campo-desabilitado', 'interruptor-de-teste', 'default-fixo', 'service-task-vazia', 'evento-lanca', 'credencial-no-codigo']) assert.ok(ids.has(id), id);
+  for (const id of ['sintaxe', 'es5-sintaxe', 'diagrama-estrutura', 'diagrama-padrao', 'const-em-laco', 'convencao-const', 'declaracao-repetida', 'convencao-forEach', 'campo-desabilitado', 'interruptor-de-teste', 'default-fixo', 'service-task-vazia', 'evento-lanca', 'credencial-no-codigo']) assert.ok(ids.has(id), id);
 });
 
 test('comando lint: confere a pasta, ignora pastas ocultas, sai com 1 com erro e aceita --changed no git', () => {
@@ -196,4 +199,28 @@ test('comando lint: confere a pasta, ignora pastas ocultas, sai com 1 com erro e
     console.log = log; console.error = err;
     rmSync(pasta, { recursive: true, force: true });
   }
+});
+
+const diagrama = (nome: string): string => readFileSync(fileURLToPath(new URL(`./fixtures/diagrams/${nome}`, import.meta.url)), 'latin1');
+
+test('diagrama: o que passa no diagram check passa limpo no lint; estrutura quebrada é erro com a linha do elemento; padrão vira aviso', () => {
+  const CONTRATACAO = diagrama('contratacao.process');
+  const caminho = 'workflow/diagrams/contratacao.process';
+  assert.deepEqual(lintarArquivo(caminho, CONTRATACAO), []);
+
+  // estrutura: um fluxo do modelo sem desenho é erro (o Studio abre em branco ou quebra)
+  const estrutura = lintarArquivo('workflow/diagrams/processoFase1.process', diagrama('processoFase1.process')).filter((a) => a.regra === 'diagrama-estrutura');
+  const semDesenho = estrutura.filter((a) => /SequenceFlow sem desenho/.test(a.mensagem));
+  assert.ok(semDesenho.length > 0 && semDesenho.every((a) => a.severidade === 'erro'));
+  assert.ok(semDesenho.every((a) => a.linha > 1 && a.mensagem.startsWith('[')), 'a linha é a do elemento (id="...") e a mensagem diz qual');
+
+  // padrão: a service task sem evento de erro é aviso, porque o lint não recebe o --except
+  const semPai = CONTRATACAO.replace(/\s*parentTask="[^"]*"/, '').replace(/\s*sequenceAttached="[^"]*"/, '');
+  const padrao = lintarArquivo(caminho, semPai).filter((a) => a.regra === 'diagrama-padrao');
+  assert.ok(padrao.length > 0, 'achou o desvio de padrão');
+  assert.ok(padrao.every((a) => a.severidade === 'aviso'), 'padrão é sempre aviso no lint');
+
+  // não é um diagrama: não lança, vira erro
+  const lixo = lintarArquivo(caminho, 'isto nao e um diagrama');
+  assert.ok(lixo.length > 0 && lixo.every((a) => a.regra === 'diagrama-estrutura'));
 });

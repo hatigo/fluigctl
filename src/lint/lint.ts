@@ -1,14 +1,16 @@
 import { parse as parseJs, type Node } from 'acorn';
 import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5';
 
+import { checarDiagrama } from '../diagram/check.js';
+
 /**
  * Confere o código de um projeto Fluig contra as regras mecânicas da skill fluig-patterns, sem rede.
  * O script do servidor roda em Rhino (ES5): sintaxe moderna só falha quando o Fluig executa. Módulo puro,
  * texto entra e achados saem; ler arquivos e imprimir é do comando.
  */
 export type Severidade = 'erro' | 'aviso';
-/** `rhino`: roda no servidor (ES5 obrigatório). `cliente`: roda no navegador. `html`: página de formulário. */
-export type Classe = 'rhino' | 'cliente' | 'html';
+/** `rhino`: roda no servidor (ES5 obrigatório). `cliente`: roda no navegador. `html`: página de formulário. `diagrama`: um `.process`. */
+export type Classe = 'rhino' | 'cliente' | 'html' | 'diagrama';
 
 export interface Achado {
   arquivo: string;
@@ -33,6 +35,8 @@ export const REGRAS: RegraInfo[] = [
   { id: 'default-fixo', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'getConstraintValue com valor padrão literal: padrão de teste esquecido no código' },
   { id: 'service-task-vazia', severidade: 'aviso', aplica: 'workflow/scripts', descricao: 'função servicetaskN sem comando e sem comentário' },
   { id: 'evento-lanca', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'throw fora de try/catch em beforeStateEntry, beforeTaskSave, afterProcessCreate ou createDataset' },
+  { id: 'diagrama-estrutura', severidade: 'erro', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de estrutura: referência que não resolve, fluxo sem ponta, fonte ou ponto que falta (o Studio abre em branco ou quebra)' },
+  { id: 'diagrama-padrao', severidade: 'aviso', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de padrão: service task sem evento de erro, tarefa de tratamento e retorno (use `diagram check --except` para uma exceção)' },
   { id: 'credencial-no-codigo', severidade: 'aviso', aplica: 'todo .js', descricao: 'senha, token ou segredo escrito no código' },
 ];
 
@@ -44,6 +48,7 @@ export function classeDoArquivo(caminho: string): Classe | undefined {
   const partes = caminho.split('/').filter(Boolean);
   const nome = partes[partes.length - 1] ?? '';
   if (/(^|\/)(node_modules|\.git|dist)\//.test(`/${caminho}`)) return undefined;
+  if (/\.process$/i.test(nome)) return 'diagrama';
   if (/\.html?$/i.test(nome)) return partes.includes('forms') ? 'html' : undefined;
   if (!/\.js$/i.test(nome) || /\.min\.js$/i.test(nome)) return undefined;
   const pai = partes[partes.length - 2];
@@ -228,6 +233,30 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
   return achados;
 }
 
+/** A linha do elemento com esse id no XML (1 quando o `onde` é um caminho do pictograma, que não tem linha própria). */
+function linhaDoId(texto: string, onde: string): number {
+  if (!/^[A-Za-z_][\w.-]*$/.test(onde)) return 1;
+  const i = texto.indexOf(`id="${onde}"`);
+  return i < 0 ? 1 : texto.slice(0, i).split('\n').length;
+}
+
+/**
+ * O `diagram check` como achados do lint. A estrutura mantém o nível que ele dá; o padrão (a service task e o seu tratamento de
+ * erro) vira aviso, porque o lint não recebe o `--except` com que o humano libera uma service task do padrão.
+ */
+function lintarDiagrama(arquivo: string, texto: string): Achado[] {
+  let achados: ReturnType<typeof checarDiagrama>;
+  try { achados = checarDiagrama(texto); } catch (erro) {
+    return [{ arquivo, linha: 1, coluna: 1, regra: 'diagrama-estrutura', severidade: 'erro', mensagem: `não consegui ler o diagrama: ${erro instanceof Error ? erro.message : String(erro)}` }];
+  }
+  return achados.map((a) => ({
+    arquivo, linha: linhaDoId(texto, a.onde), coluna: 1,
+    regra: a.grupo === 'estrutura' ? 'diagrama-estrutura' : 'diagrama-padrao',
+    severidade: a.grupo === 'padrao' ? 'aviso' : a.nivel,
+    mensagem: `${a.onde ? `[${a.onde}] ` : ''}${a.mensagem}`,
+  }));
+}
+
 const CAMPOS = new Set(['input', 'select', 'textarea']);
 
 function lintarHtml(arquivo: string, texto: string): Achado[] {
@@ -257,6 +286,7 @@ function lintarHtml(arquivo: string, texto: string): Achado[] {
 export function lintarArquivo(caminho: string, texto: string, classeForcada?: Classe): Achado[] {
   const classe = classeForcada ?? classeDoArquivo(caminho);
   if (!classe) return POR_ARQUIVO_VAZIO;
+  if (classe === 'diagrama') return lintarDiagrama(caminho, texto).sort((a, b) => a.linha - b.linha);
   if (classe === 'html') return lintarHtml(caminho, texto);
   const achados = lintarJs(caminho, texto, classe);
   return achados.sort((a, b) => a.linha - b.linha || a.coluna - b.coluna);

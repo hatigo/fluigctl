@@ -9,8 +9,9 @@ import { arquivosAlterados, raizDoRepositorio } from './changed.js';
 export const USO_LINT = `  fluigctl lint [caminho...] [--changed [--since <ref>]] [--strict] [--json] [--regras]
       confere o código do projeto contra as regras da skill fluig-patterns, sem servidor: ES5 (Rhino) nos
       scripts do servidor, campo disabled/setEnabled(false), interruptor de teste ligado, throw que escapa de
-      evento, service task vazia e senha no código. Sem caminho, confere a pasta atual. --changed só o que o
-      git alterou. Sai com 1 se achar erro (aviso só com --strict); --regras lista as regras`;
+      evento, service task vazia, senha no código e, nos diagramas (.process), o que o "diagram check" acha.
+      Sem caminho, confere a pasta atual. --changed só o que o git alterou. Sai com 1 se achar erro
+      (aviso só com --strict); --regras lista as regras`;
 
 /** Pastas ocultas (`.git`, `.worktrees`, `.atlas`, `workflow/.resources`) ficam de fora: são cópias e arquivos gerados. */
 const IGNORADAS = new Set(['node_modules', 'dist']);
@@ -23,7 +24,7 @@ function arquivosDe(alvo: string): string[] {
     if (IGNORADAS.has(entrada.name) || entrada.name.startsWith('.')) continue;
     const caminho = join(alvo, entrada.name);
     if (entrada.isDirectory()) saida.push(...arquivosDe(caminho));
-    else if (/\.(js|html?)$/i.test(entrada.name)) saida.push(caminho);
+    else if (/\.(js|html?|process)$/i.test(entrada.name)) saida.push(caminho);
   }
   return saida;
 }
