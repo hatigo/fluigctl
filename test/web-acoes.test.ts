@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import type { PortaSolicitacao } from '../src/commands/request.js';
+import type { Restricao } from '../src/fluig/dataset-rest.js';
+import { startWebApp } from '../src/web/server.js';
+
+const SENHA = 'senha-do-ambiente';
+const mov = (seq: number, estado: number, ativo: boolean) => ({ 'processHistoryPK.movementSequence': seq, stateSequence: estado, active: ativo, threadSequence: 0, movementHour: '10:00:00' });
+const tarefa = (seq: number, quem: string, status: number) => ({ 'processTaskPK.movementSequence': seq, 'processTaskPK.colleagueId': quem, status, taskObservation: '' });
+
+/** Uma solicitação 77 de `p` v5, parada na tarefa de tratamento (pool) depois da service task 7; uma 88 na service task, rodando. */
+function porta(chamadas: string[], estado: { status: number }): PortaSolicitacao {
+  const valor = (rs: Restricao[], campo: string) => rs.find((r) => r.campo === campo)?.inicial;
+  return {
+    async dataset(nome, rs) {
+      const id = valor(rs, 'workflowProcessPK.processInstanceId') ?? valor(rs, 'processHistoryPK.processInstanceId') ?? valor(rs, 'processTaskPK.processInstanceId');
+      if (nome === 'workflowProcess') return id === '77' || id === '88' ? [{ processId: 'p', version: 5, status: estado.status }] : [];
+      if (nome === 'processHistory') return id === '88' ? [mov(1, 7, true)] : [mov(1, 7, false), mov(2, 8, true)];
+      if (nome === 'processTask') return id === '88' ? [tarefa(1, 'System:Auto', 0)] : [tarefa(1, 'System:Auto', 2), tarefa(2, 'Pool:Group:suporte', 0)];
+      if (nome === 'processState') return [{ 'processStatePK.sequence': 7, stateName: 'Envia ao RM' }, { 'processStatePK.sequence': 8, stateName: 'Tratar erro' }];
+      throw new Error(nome);
+    },
+    async iniciar() { throw new Error('não deveria iniciar'); },
+    async mover(id, corpo) { chamadas.push(`mover ${id} ${JSON.stringify(corpo)}`); },
+    async assumir(id, thread) { chamadas.push(`assumir ${id} ${thread}`); },
+    async cancelar(id, motivo) { chamadas.push(`cancelar ${id} ${motivo}`); estado.status = 1; },
+    async campos() { return {}; },
+  };
+}
+
+async function fixture(t: test.TestContext, agora: () => number = Date.now) {
+  const home = mkdtempSync(join(tmpdir(), 'web-acoes-')), root = join(home, 'project'), config = join(home, 'config');
+  mkdirSync(root, { recursive: true });
+  const chamadas: string[] = [];
+  const estado = { status: 0 };
+  const app = await startWebApp(root, {
+    servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
+    rm: { servers: { directory: config } },
+    sqlHistory: { directory: join(home, 'hist') },
+    acoes: { porta: porta(chamadas, estado), agora, etapas: async (_s, _p, processo, versao) => (processo === 'p' && versao === 5 ? [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }] : []) },
+  });
+  const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
+  const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
+  const get = (caminho: string) => fetch(url.origin + caminho, { headers });
+  t.after(async () => { await app.close(); rmSync(home, { recursive: true, force: true }); });
+  async function cadastrar(nome: string, prod = false) {
+    const lista = await (await get('/api/servers')).json();
+    const r = await post('/api/servers/save', { revision: lista.revision, mode: 'create', name: nome, host: `${nome}.exemplo`, port: 8080, ssl: false, username: 'u', password: SENHA, prod });
+    assert.equal(r.status, 200, await r.clone().text());
+    return (await (await get('/api/servers')).json()) as { revision: string };
+  }
+  const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
+  return { post, cadastrar, contexto, chamadas, estado };
+}
+
+test('etapas: as etapas da versão do processo, validadas, e só leitura', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/etapas', { server: 'hml', revision: lista.revision, processo: 'p', versao: 5 }, ctx)).json();
+  assert.deepEqual(r.etapas, [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }]);
+  for (const ruim of [{ processo: '../x', versao: 5 }, { processo: 'p', versao: 0 }, { processo: 'p' }, { processo: 'p', versao: 5, extra: 1 }]) assert.equal((await h.post('/api/diag/etapas', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
+  assert.deepEqual(h.chamadas, []);
+});
+
+test('mover: simular não escreve; executar em hml escreve (assumindo a tarefa do pool); a service task rodando é recusada', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const base = { server: 'hml', revision: lista.revision, numero: 77, acao: 'mover', para: 7, comentario: 'refaturar' };
+  const sim = await (await h.post('/api/diag/acao', { ...base, simular: true }, ctx)).json();
+  assert.deepEqual([sim.simulado, sim.executado, sim.producao, sim.de.estado, sim.de.nome, sim.de.responsavel, sim.assumida, sim.para], [true, false, false, 8, 'Tratar erro', 'Pool:Group:suporte', true, 7]);
+  assert.deepEqual(h.chamadas, [], 'simular não escreve nada');
+  const exec = await (await h.post('/api/diag/acao', { ...base, simular: false }, ctx)).json();
+  assert.deepEqual([exec.executado, exec.simulado], [true, false]);
+  assert.deepEqual(h.chamadas, ['assumir 77 0', `mover 77 ${JSON.stringify({ movementSequence: 2, targetState: 7, formFields: {}, comment: 'refaturar' })}`]);
+  h.chamadas.length = 0;
+  const rodando = await h.post('/api/diag/acao', { ...base, numero: 88, simular: false }, ctx);
+  assert.equal(rodando.status, 409);
+  assert.match((await rodando.json()).error, /service task 7 "Envia ao RM", que o job do servidor ainda vai rodar/);
+  const naoExiste = await h.post('/api/diag/acao', { ...base, numero: 5, simular: true }, ctx);
+  assert.equal(naoExiste.status, 404);
+  assert.deepEqual(h.chamadas, [], 'nada foi escrito nos casos recusados');
+});
+
+test('cancelar: pede o motivo, simula sem escrever e cancela conferindo no servidor', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  assert.equal((await h.post('/api/diag/acao', { server: 'hml', revision: lista.revision, numero: 77, acao: 'cancelar', simular: true }, ctx)).status, 400, 'sem motivo');
+  const base = { server: 'hml', revision: lista.revision, numero: 77, acao: 'cancelar', comentario: 'duplicada' };
+  const sim = await (await h.post('/api/diag/acao', { ...base, simular: true }, ctx)).json();
+  assert.deepEqual([sim.simulado, sim.processId, sim.versao], [true, 'p', 5]);
+  assert.deepEqual(h.chamadas, []);
+  const exec = await (await h.post('/api/diag/acao', { ...base, simular: false }, ctx)).json();
+  assert.equal(exec.executado, true);
+  assert.deepEqual(h.chamadas, ['cancelar 77 duplicada']);
+  const depois = await h.post('/api/diag/acao', { ...base, simular: true }, ctx);
+  assert.equal(depois.status, 409, 'já cancelada');
+});
+
+test('produção: simular é livre; executar exige a senha digitada, que confere com a do ambiente; nunca devolve a senha', async (t) => {
+  const h = await fixture(t);
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const base = { server: 'producao', revision: lista.revision, numero: 77, acao: 'mover', para: 7 };
+  const sim = await h.post('/api/diag/acao', { ...base, simular: true }, ctx);
+  assert.equal(sim.status, 200);
+  assert.equal((await sim.json()).producao, true);
+  const semSenha = await h.post('/api/diag/acao', { ...base, simular: false }, ctx);
+  assert.equal(semSenha.status, 400);
+  assert.match((await semSenha.json()).error, /escreve em produção: digite a senha/);
+  const errada = await h.post('/api/diag/acao', { ...base, simular: false, senha: 'errada' }, ctx);
+  assert.equal(errada.status, 403);
+  assert.ok(!JSON.stringify(await errada.json()).includes('errada'));
+  assert.deepEqual(h.chamadas, [], 'senha errada não escreve');
+  const certa = await h.post('/api/diag/acao', { ...base, simular: false, senha: SENHA }, ctx);
+  assert.equal(certa.status, 200);
+  assert.ok(!JSON.stringify(await certa.json()).includes(SENHA));
+  assert.equal(h.chamadas.length, 2, 'assumiu e moveu');
+});
+
+test('produção: cinco senhas erradas travam por um minuto, mesmo com a certa', async (t) => {
+  let agora = Date.UTC(2026, 10, 12, 12, 0, 0);
+  const h = await fixture(t, () => agora);
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const exec = (senha: string) => h.post('/api/diag/acao', { server: 'producao', revision: lista.revision, numero: 77, acao: 'mover', para: 7, simular: false, senha }, ctx);
+  for (let i = 0; i < 5; i++) assert.equal((await exec(`x${i}`)).status, 403);
+  assert.equal((await exec(SENHA)).status, 429);
+  agora += 60_001;
+  assert.equal((await exec(SENHA)).status, 200);
+});
+
+test('validação e sessão: campos fora do contrato, ação inválida, simular obrigatório e rotas exigem a sessão e a origem', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const base = { server: 'hml', revision: lista.revision, numero: 77, acao: 'mover', para: 7, simular: true };
+  for (const ruim of [{ acao: 'apagar' }, { simular: undefined }, { simular: 'sim' }, { numero: 0 }, { numero: '77' }, { para: undefined }, { comentario: 'x'.repeat(501) }, { senha: 7 }, { extra: 1 }]) assert.equal((await h.post('/api/diag/acao', { ...base, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
+});

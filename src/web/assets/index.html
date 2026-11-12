@@ -374,7 +374,24 @@
           <div class="sup-dir" id="sup-detalhe">
             <p id="sup-vazio" class="directory-note">Escolha uma solicitação na fila ou digite o número.</p>
             <p id="sup-frase" class="sup-frase" hidden></p>
-            <div id="sup-acoes" class="sup-acoes" hidden><button id="sup-copiar-diagnostico" type="button" class="button-small">Copiar diagnóstico</button> <button id="sup-copiar-rat" type="button" class="button-small">Copiar descrição do RAT</button></div>
+            <div id="sup-acoes" class="sup-acoes" hidden>
+              <button id="sup-mover" type="button" class="button-small">Mover para outra etapa…</button>
+              <button id="sup-repetir" type="button" class="button-small">Repetir a etapa de erro…</button>
+              <button id="sup-cancelar" type="button" class="button-small sup-perigo">Cancelar a solicitação…</button>
+              <button id="sup-copiar-diagnostico" type="button" class="button-small">Copiar diagnóstico</button>
+              <button id="sup-copiar-rat" type="button" class="button-small">Copiar descrição do RAT</button>
+            </div>
+            <section id="sup-acao" class="sup-acao" aria-labelledby="sup-acao-titulo" hidden>
+              <h3 id="sup-acao-titulo" class="diag-subtitle"></h3>
+              <label id="sup-acao-para-rotulo">Para a etapa<select id="sup-acao-para"></select></label>
+              <p id="sup-acao-fixo" class="directory-note" hidden></p>
+              <label id="sup-acao-texto-rotulo"><span id="sup-acao-texto-nome">Comentário (opcional)</span><input id="sup-acao-texto" type="text" maxlength="500" autocomplete="off"></label>
+              <p><button id="sup-acao-simular" type="button" class="button-small button-primary">Simular</button></p>
+              <pre id="sup-acao-plano" class="diag-log" tabindex="0" aria-label="O que será feito" hidden></pre>
+              <label id="sup-acao-senha-rotulo" hidden>Senha de produção, para confirmar<input id="sup-acao-senha" type="password" autocomplete="off" spellcheck="false" maxlength="4096"></label>
+              <p><button id="sup-acao-confirmar" type="button" class="button-small button-primary" disabled>Confirmar</button> <button id="sup-acao-fechar" type="button" class="button-small">Fechar</button></p>
+              <p id="sup-acao-resultado" class="feedback" role="status" aria-live="polite" hidden></p>
+            </section>
               <div class="sql-bar">
                 <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
                 <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>

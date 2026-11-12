@@ -1409,6 +1409,15 @@ Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
   recolhíveis da mesma tela. As situações têm nome de situação, e só o erro de integração é vermelho (a regra e o nome técnico
   ficam na dica).
 
+- **Ações no detalhe da solicitação** (as únicas que escrevem nesta área): **Mover para outra etapa**, **Repetir a etapa de erro**
+  (volta para a service task que falhou por último) e **Cancelar a solicitação** (pede o motivo, que fica no histórico, e avisa que
+  não tem volta). Toda ação tem dois passos: **Simular** mostra de onde para onde, o que acontece antes (assumir a tarefa do grupo)
+  e em que servidor, sem escrever nada; **Confirmar** só vale para a simulação que está na tela (mudar o formulário a invalida). Em
+  **produção** o Confirmar pede a **senha digitada**, que confere com a do ambiente; errar cinco vezes trava por um minuto, e a senha
+  nunca é guardada nem devolvida. Os botões já ficam desabilitados, com a razão na dica, quando a solicitação não está aberta ou está
+  numa etapa automática (o job do servidor ainda vai rodar). Trocar de cliente fecha o detalhe, para nenhuma ação apontar a
+  solicitação de outro servidor.
+
 As ferramentas, uma a uma:
 
 - **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de

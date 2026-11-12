@@ -676,3 +676,9 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diag-log:empty { display: none; }
 .sup-busca { flex: 1 1 220px; }
 .sup-busca input { width: 100%; }
+
+.sup-perigo { color: var(--danger); border-color: var(--danger-line); }
+.sup-acao { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); }
+.sup-acao[hidden], .sup-acao [hidden] { display: none; }
+.sup-acao label { display: grid; gap: 4px; font-size: 13px; }
+.sup-acao .feedback[data-tone="error"] { color: var(--danger); }

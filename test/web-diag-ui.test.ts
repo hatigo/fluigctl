@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import type { Solicitacao } from '../src/commands/request.js';
+import type { PortaSolicitacao, Solicitacao } from '../src/commands/request.js';
+import type { Restricao } from '../src/fluig/dataset-rest.js';
 import { ErroFluigctl } from '../src/errors.js';
 import { ErroLogFluig } from '../src/fluig/logs.js';
 import type { Lido } from '../src/fluig/leitura.js';
@@ -18,6 +19,8 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   writeFileSync(join(root, 'datasets', 'dsA.js'), 'var S = "00.1.STG";\n');
   writeFileSync(join(root, 'workflow', 'scripts', 'p.servicetask1.js'), 'DatasetFactory.getDataset("dsA", null, [], null);\nlog.info("dsA");\n');
   let instalado = true;
+  let movida40 = false;
+  const escritas: string[] = [];
   let filaMaisUma = false;
   const lidos: string[] = [];
   const posicoes: Array<number | undefined> = [];
@@ -25,6 +28,27 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
+    acoes: {
+      etapas: async () => [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }],
+      porta: ((): PortaSolicitacao => {
+        const valor = (rs: Restricao[], campo: string) => rs.find((r) => r.campo === campo)?.inicial;
+        return {
+          async dataset(nome, rs) {
+            const id = valor(rs, 'workflowProcessPK.processInstanceId') ?? valor(rs, 'processHistoryPK.processInstanceId') ?? valor(rs, 'processTaskPK.processInstanceId');
+            if (nome === 'workflowProcess') return id === '40' ? [{ processId: 'p', version: 5, status: movida40 ? 1 : 0 }] : [];
+            if (nome === 'processHistory') return [{ 'processHistoryPK.movementSequence': 1, stateSequence: 7, active: false, threadSequence: 0 }, { 'processHistoryPK.movementSequence': 2, stateSequence: 8, active: true, threadSequence: 0 }];
+            if (nome === 'processTask') return [{ 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'System:Auto', status: 2, taskObservation: '' }, { 'processTaskPK.movementSequence': 2, 'processTaskPK.colleagueId': 'Pool:Group:suporte', status: 0, taskObservation: '' }];
+            if (nome === 'processState') return [{ 'processStatePK.sequence': 7, stateName: 'Envia ao RM' }, { 'processStatePK.sequence': 8, stateName: 'Tratar erro' }];
+            throw new Error(nome);
+          },
+          async iniciar() { throw new Error('não inicia'); },
+          async mover(id, corpo) { escritas.push(`mover ${id} ${JSON.stringify(corpo)}`); },
+          async assumir(id, thread) { escritas.push(`assumir ${id} ${thread}`); },
+          async cancelar(id, motivo) { escritas.push(`cancelar ${id} ${motivo}`); movida40 = true; },
+          async campos() { return {}; },
+        };
+      })(),
+    },
     diagnostico: {
       ler: async (server): Promise<Lido> => { lidos.push(server.host); return server.host === 'hml.exemplo'
         ? { datasets: new Map([['dsA', { codigo: 'a();\nb();\nc();' }], ['dsSoHml', { codigo: 'x();' }]]), eventos: new Map(), mecanismos: new Map() }
@@ -37,6 +61,13 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
         falhas: [], nomesDeEstado: async () => new Map([[10, 'Envia e-mail'], [12, 'Aprovar']]), versaoEmUso: async () => 9,
       }),
       solicitacao: async (_s, _p, id): Promise<{ solicitacao: Solicitacao; versaoEmUso?: number }> => {
+        if (id === 40) {
+          const falha = 'Atividade de serviço executada com falha: Tentativa: 1 - Erro java.lang.Exception: movimento destino não encontrado - Tempo 2 s';
+          return { solicitacao: { id: 40, processId: 'p', versao: 5, status: movida40 ? 1 : 0, campos: {}, movimentos: [
+            { sequencia: 1, estado: 7, nomeEstado: 'Envia ao RM', ativo: false, thread: 0, quando: '', quandoMs: Date.now() - 3_600_000, tarefas: [{ responsavel: 'System:Auto', status: 2, observacao: falha }] },
+            { sequencia: 2, estado: 8, nomeEstado: 'Tratar erro', ativo: true, thread: 0, quando: '', quandoMs: Date.now() - 3_000_000, tarefas: [{ responsavel: 'Pool:Group:suporte', status: 0, observacao: '', desdeMs: Date.now() - 3_000_000 }] },
+          ] }, versaoEmUso: 5 };
+        }
         if (id !== 32) throw new ErroFluigctl(`a solicitação ${id} não existe em x`, 3);
         return { solicitacao: { id: 32, processId: 'p', versao: 9, status: 0, campos: {}, movimentos: [{ sequencia: 1, estado: 10, nomeEstado: 'Envia e-mail', ativo: true, thread: 0, quando: '', quandoMs: Date.now() - 30 * 60_000, tarefas: [{ responsavel: 'System:Auto', status: 0, observacao: '', desdeMs: Date.now() - 30 * 60_000 }] }] }, versaoEmUso: 9 };
       },
@@ -323,6 +354,80 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("prod-banner").hidden'), true, 'a faixa some quando a conexão não é de produção');
     await b.click('#project-tab');
     assert.equal(await b.evaluate('getComputedStyle(document.getElementById("context-project-label")).display !== "none"'), true, 'em Desenvolver o workspace volta');
+  });
+
+  await t.test('ações no detalhe: simular mostra o que muda sem escrever; confirmar escreve; em produção pede a senha; cancelar pede o motivo', async () => {
+    await abre('fila');
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'hml');
+    await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
+    await b.evaluate('document.getElementById("diag-sol-numero").value = "40"');
+    await b.click('#diag-sol-run');
+    await b.waitFor('!document.getElementById("sup-acoes").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify(["sup-mover","sup-repetir","sup-cancelar"].map(id=>document.getElementById(id).disabled))')), [false, false, false]);
+    assert.equal(await texto('#sup-repetir'), 'Repetir "Envia ao RM"…');
+    // Repetir a etapa que falhou: o destino já vem do diagnóstico.
+    await b.click('#sup-repetir');
+    assert.match(await texto('#sup-acao-fixo'), /Volta para a etapa "Envia ao RM" \(estado 7\), que falhou por último\./);
+    assert.equal(await b.evaluate('document.getElementById("sup-acao-confirmar").disabled'), true, 'sem simular, não confirma');
+    await b.click('#sup-acao-simular');
+    await b.waitFor('!document.getElementById("sup-acao-plano").hidden');
+    assert.match(await texto('#sup-acao-plano'), /^Solicitação 40\nDe: {3}"Tratar erro" \(estado 8, com Pool:Group:suporte\)\nPara: "Envia ao RM" \(estado 7\)\nAntes de mover, assume a tarefa do grupo\.\nServidor: hml\nNada foi alterado ainda\.$/);
+    assert.deepEqual(escritas, [], 'simular não escreve');
+    assert.equal(await b.evaluate('document.getElementById("sup-acao-senha-rotulo").hidden'), true, 'em hml não há senha');
+    await b.fill('sup-acao-texto', 'refaturar');
+    assert.equal(await b.evaluate('document.getElementById("sup-acao-confirmar").disabled && document.getElementById("sup-acao-plano").hidden'), true, 'mudar o formulário invalida a simulação');
+    await b.click('#sup-acao-simular');
+    await b.waitFor('!document.getElementById("sup-acao-confirmar").disabled');
+    await b.click('#sup-acao-confirmar');
+    await b.waitFor('/Ação executada/.test(document.getElementById("diag-status").textContent)');
+    assert.deepEqual(escritas, ['assumir 40 0', `mover 40 ${JSON.stringify({ movementSequence: 2, targetState: 7, formFields: {}, comment: 'refaturar' })}`]);
+    escritas.length = 0;
+    // Mover para outra etapa: o destino é escolhido entre as etapas do processo.
+    await b.click('#sup-mover');
+    await b.waitFor('document.querySelectorAll("#sup-acao-para option").length === 3');
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sup-acao-para option")].map(o=>o.textContent))')), ['Escolha a etapa de destino…', 'Envia ao RM · estado 7', 'Tratar erro · estado 8']);
+    await b.click('#sup-acao-simular');
+    await b.waitFor('!document.getElementById("sup-acao-resultado").hidden');
+    assert.match(await texto('#sup-acao-resultado'), /Escolha a etapa de destino/);
+    // Cancelar pede o motivo e avisa que não tem volta.
+    await b.click('#sup-cancelar');
+    await b.click('#sup-acao-simular');
+    await b.waitFor('/Informe o motivo do cancelamento/.test(document.getElementById("sup-acao-resultado").textContent)');
+    await b.fill('sup-acao-texto', 'duplicada');
+    await b.click('#sup-acao-simular');
+    await b.waitFor('!document.getElementById("sup-acao-plano").hidden');
+    assert.match(await texto('#sup-acao-plano'), /^Cancelar a solicitação 40 \(p v5\)\.\nCancelar não tem volta\.\nMotivo: duplicada\nServidor: hml/);
+    assert.deepEqual(escritas, []);
+    // Em produção a mesma ação pede a senha digitada.
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'producao');
+    await b.waitFor('document.getElementById("context-environment").textContent === "PRODUÇÃO"');
+    await b.waitFor('document.getElementById("sup-acoes").hidden');
+    await b.evaluate('document.getElementById("diag-sol-numero").value = "40"');
+    await b.click('#diag-sol-run');
+    await b.waitFor('!document.getElementById("sup-acoes").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
+    await b.click('#sup-cancelar');
+    await b.fill('sup-acao-texto', 'duplicada');
+    await b.click('#sup-acao-simular');
+    await b.waitFor('!document.getElementById("sup-acao-plano").hidden');
+    assert.match(await texto('#sup-acao-plano'), /Servidor: producao · PRODUÇÃO/);
+    assert.equal(await b.evaluate('document.getElementById("sup-acao-senha-rotulo").hidden'), false, 'em produção pede a senha');
+    await b.click('#sup-acao-confirmar');
+    await b.waitFor('/escreve em produção: digite a senha/.test(document.getElementById("sup-acao-resultado").textContent)');
+    await b.fill('sup-acao-senha', 'errada');
+    await b.click('#sup-acao-confirmar');
+    await b.waitFor('/A senha digitada não confere/.test(document.getElementById("sup-acao-resultado").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("sup-acao-senha").value'), '', 'a senha some do campo depois de enviada');
+    assert.deepEqual(escritas, [], 'senha errada não escreve');
+    await b.fill('sup-acao-senha', 'fake');
+    await b.click('#sup-acao-confirmar');
+    await b.waitFor('/Ação executada/.test(document.getElementById("diag-status").textContent)');
+    assert.deepEqual(escritas, ['cancelar 40 duplicada']);
+    assert.equal(await b.evaluate('[document.getElementById("sup-cancelar").disabled, document.getElementById("sup-mover").disabled].join()'), 'true,true', 'cancelada: nenhuma ação sobra');
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'hml');
+    await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
   });
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {

@@ -249,6 +249,96 @@ export function initDiag({ $, api, context }) {
   $('diag-log-follow').addEventListener('click', () => void toggleFollow());
   for (const id of ['diag-log-grep', 'diag-log-nivel', 'diag-log-desde', 'diag-log-linhas']) $(id).addEventListener('change', () => { stopFollow(); position = null; });
 
+
+  /* ------------------------------ Ações que escrevem na solicitação (simular, ver o que muda, confirmar) ------------------------------ */
+  let diagnosticoAtual = null, acaoAtual = null, planoFeito = false;
+  const resultadoAcao = (texto, tom = 'info') => { const e = $('sup-acao-resultado'); e.hidden = !texto; e.textContent = texto; e.dataset.tone = tom; };
+  function fecharAcao() { acaoAtual = null; planoFeito = false; $('sup-acao').hidden = true; $('sup-acao-senha').value = ''; $('sup-acao-plano').hidden = true; $('sup-acao-confirmar').disabled = true; resultadoAcao(''); }
+  /** O que cada botão pode fazer com o que o diagnóstico viu (o servidor ainda confere tudo de novo na hora). */
+  function renderBotoesDeAcao(dg) {
+    diagnosticoAtual = dg; fecharAcao();
+    const aberta = dg.situacao === 'aberta';
+    const comPessoa = dg.posicoes.some((p) => p.tipo === 'pessoa' || p.tipo === 'pool');
+    const emAutomatica = dg.posicoes.some((p) => p.tipo === 'automatica');
+    const regra = (botao, ok, porque) => { botao.disabled = !ok; botao.title = ok ? '' : porque; };
+    const motivoMover = !aberta ? 'A solicitação não está aberta.' : emAutomatica && !comPessoa ? 'Está numa etapa automática: o job do servidor ainda vai rodar.' : !comPessoa ? 'Não há tarefa aberta para mover.' : '';
+    regra($('sup-mover'), !motivoMover, motivoMover);
+    regra($('sup-repetir'), !motivoMover && dg.falhas.length > 0, motivoMover || 'Não há falha de etapa automática registrada para repetir.');
+    regra($('sup-cancelar'), aberta, 'A solicitação não está aberta.');
+    if (dg.falhas.length) $('sup-repetir').textContent = `Repetir "${dg.falhas[0].nomeEstado}"…`; else $('sup-repetir').textContent = 'Repetir a etapa de erro…';
+  }
+  /** O detalhe é de uma solicitação de UM servidor: ao trocar de cliente ele sai, para nenhuma ação apontar a solicitação errada. */
+  function limparDetalhe() {
+    diagnosticoAtual = null; fecharAcao(); selecionada = null;
+    $('diag-sol-out').textContent = ''; $('sup-frase').hidden = true; $('sup-acoes').hidden = true; $('sup-vazio').hidden = false; $('diag-sol-numero').value = '';
+    for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true;
+  }
+  async function abrirAcao(tipo) {
+    const dg = diagnosticoAtual; if (!dg) return;
+    fecharAcao(); acaoAtual = { tipo, de: dg.posicoes.find((p) => p.tipo === 'pessoa' || p.tipo === 'pool')?.estado };
+    $('sup-acao').hidden = false;
+    $('sup-acao-titulo').textContent = tipo === 'mover' ? `Mover a solicitação ${dg.id} para outra etapa` : tipo === 'repetir' ? `Repetir "${dg.falhas[0].nomeEstado}" na solicitação ${dg.id}` : `Cancelar a solicitação ${dg.id}`;
+    $('sup-acao-para-rotulo').hidden = tipo !== 'mover';
+    $('sup-acao-fixo').hidden = tipo !== 'repetir';
+    if (tipo === 'repetir') { acaoAtual.para = dg.falhas[0].estado; $('sup-acao-fixo').textContent = `Volta para a etapa "${dg.falhas[0].nomeEstado}" (estado ${dg.falhas[0].estado}), que falhou por último.`; }
+    $('sup-acao-texto-nome').textContent = tipo === 'cancelar' ? 'Motivo (obrigatório; fica no histórico)' : 'Comentário (opcional)';
+    $('sup-acao-texto').value = '';
+    if (tipo === 'mover') {
+      const select = $('sup-acao-para'); clear(select); select.append(new Option('Carregando as etapas…', ''));
+      try {
+        const r = await post('/api/diag/etapas', { server: contextServer(), revision: catalog.revision, processo: dg.processId, versao: dg.versao });
+        clear(select); select.append(new Option('Escolha a etapa de destino…', ''));
+        for (const e of r.etapas) select.append(new Option(`${e.nome || '(sem nome)'} · estado ${e.estado}`, String(e.estado)));
+      } catch (error) { resultadoAcao(error.message, 'error'); }
+    }
+    $('sup-acao').scrollIntoView({ block: 'nearest' });
+  }
+  const corpoDaAcao = (simular) => ({
+    server: contextServer(), revision: catalog.revision, numero: diagnosticoAtual.id, acao: acaoAtual.tipo === 'cancelar' ? 'cancelar' : 'mover', simular,
+    ...(acaoAtual.tipo === 'cancelar' ? {} : { para: acaoAtual.tipo === 'repetir' ? acaoAtual.para : Number($('sup-acao-para').value) || undefined, ...(acaoAtual.de ? { de: acaoAtual.de } : {}) }),
+    ...($('sup-acao-texto').value.trim() ? { comentario: $('sup-acao-texto').value.trim() } : {}),
+  });
+  /** Qualquer mudança no formulário invalida a simulação: é preciso simular de novo antes de confirmar. */
+  function invalidarPlano() { planoFeito = false; $('sup-acao-confirmar').disabled = true; $('sup-acao-plano').hidden = true; $('sup-acao-senha-rotulo').hidden = true; }
+  async function simularAcao() {
+    if (!acaoAtual) return;
+    $('sup-acao-simular').disabled = true; resultadoAcao('Simulando…', 'info');
+    try {
+      const r = await post('/api/diag/acao', corpoDaAcao(true));
+      const nomePara = acaoAtual.tipo === 'cancelar' ? '' : acaoAtual.tipo === 'repetir' ? `"${diagnosticoAtual.falhas[0].nomeEstado}" (estado ${acaoAtual.para})` : `"${$('sup-acao-para').selectedOptions[0]?.textContent || ''}"`;
+      const linhas = acaoAtual.tipo === 'cancelar'
+        ? [`Cancelar a solicitação ${r.numero} (${r.processId} v${r.versao}).`, 'Cancelar não tem volta.', `Motivo: ${$('sup-acao-texto').value.trim()}`]
+        : [`Solicitação ${r.numero}`, `De:   "${r.de.nome}" (estado ${r.de.estado}, com ${r.de.responsavel || '—'})`, `Para: ${nomePara}`, ...(r.assumida ? ['Antes de mover, assume a tarefa do grupo.'] : []), ...($('sup-acao-texto').value.trim() ? [`Comentário: ${$('sup-acao-texto').value.trim()}`] : [])];
+      linhas.push(`Servidor: ${contextServer()}${r.producao ? ' · PRODUÇÃO' : ''}`, 'Nada foi alterado ainda.');
+      $('sup-acao-plano').textContent = linhas.join('\n'); $('sup-acao-plano').hidden = false;
+      $('sup-acao-senha-rotulo').hidden = !r.producao;
+      planoFeito = true; $('sup-acao-confirmar').disabled = false; resultadoAcao('');
+    } catch (error) { invalidarPlano(); resultadoAcao(error.message, 'error'); }
+    finally { $('sup-acao-simular').disabled = false; }
+  }
+  async function confirmarAcao() {
+    if (!acaoAtual || !planoFeito) return;
+    const senha = $('sup-acao-senha').value; $('sup-acao-senha').value = '';
+    $('sup-acao-confirmar').disabled = true; $('sup-acao-simular').disabled = true; resultadoAcao('Executando…', 'info');
+    try {
+      await post('/api/diag/acao', { ...corpoDaAcao(false), ...(senha ? { senha } : {}) });
+    } catch (error) {
+      // Nada garante que não escreveu (a resposta pode ter se perdido): confira o diagnóstico antes de tentar de novo.
+      planoFeito = true; $('sup-acao-confirmar').disabled = false; $('sup-acao-simular').disabled = false; resultadoAcao(error.message, 'error'); return;
+    }
+    $('sup-acao-simular').disabled = false;
+    await runSolicitacao();
+    if (fila) void runFila(true);
+    status('Ação executada; o diagnóstico foi atualizado.', 'success');
+  }
+  $('sup-mover').addEventListener('click', () => void abrirAcao('mover'));
+  $('sup-repetir').addEventListener('click', () => void abrirAcao('repetir'));
+  $('sup-cancelar').addEventListener('click', () => void abrirAcao('cancelar'));
+  $('sup-acao-simular').addEventListener('click', () => void simularAcao());
+  $('sup-acao-confirmar').addEventListener('click', () => void confirmarAcao());
+  $('sup-acao-fechar').addEventListener('click', fecharAcao);
+  for (const id of ['sup-acao-para', 'sup-acao-texto']) $(id).addEventListener('input', invalidarPlano);
+
   /* ------------------------------ Fila do suporte e diagnóstico de uma solicitação ------------------------------ */
   const idade = (ms) => (ms >= 86_400_000 ? `${Math.floor(ms / 86_400_000)} d` : ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`);
   let fila = null, achadas = null;
@@ -541,11 +631,11 @@ export function initDiag({ $, api, context }) {
     const numero = Number($('diag-sol-numero').value), note = $('diag-sol-note'); note.hidden = true;
     if (!Number.isInteger(numero) || numero < 1) { status('Informe o número da solicitação.', 'error'); return; }
     if (numero !== feitoDe) { $('diag-sol-feito').value = ''; feitoDe = numero; } // o que foi feito numa solicitação não vai para o RAT de outra
-    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; $('sup-frase').hidden = true; $('sup-acoes').hidden = true; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true;
+    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; $('sup-frase').hidden = true; $('sup-acoes').hidden = true; fecharAcao(); for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true;
     try {
       const r = await post('/api/diag/solicitacao', { server: contextServer(), revision: catalog.revision, numero, log: $('diag-sol-log').checked, feito: feitoDaTela() });
       $('diag-sol-out').textContent = r.texto; $('diag-sol-rat-out').textContent = r.rat; $('diag-sol-rat').hidden = false; renderDetalhes(r); $('sup-vazio').hidden = true;
-      $('sup-frase').hidden = false; $('sup-frase').textContent = `#${numero} · ${r.diagnostico.processId} v${r.diagnostico.versao} · ${r.diagnostico.resumo}`; $('sup-acoes').hidden = false;
+      renderBotoesDeAcao(r.diagnostico); $('sup-frase').hidden = false; $('sup-frase').textContent = `#${numero} · ${r.diagnostico.processId} v${r.diagnostico.versao} · ${r.diagnostico.resumo}`; $('sup-acoes').hidden = false;
       status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
@@ -564,6 +654,7 @@ export function initDiag({ $, api, context }) {
     hide() { stopFollow(); pararAtualizacao(); },
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
+      limparDetalhe();
       stopFollow(); pararAtualizacao(); anterior = null; diffFila = null; filaChave = ''; abertosFila.clear(); position = null; entries = []; renderLog();
       clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
