@@ -66,13 +66,13 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   const texto = (sel: string) => b.evaluate<string>(`document.querySelector(${JSON.stringify(sel)}).textContent`);
   const escolhe = (id: string, valor: string) => b.evaluate(`(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(valor)};s.dispatchEvent(new Event("change"))})()`);
   await b.waitFor('!document.querySelector("#context-project").disabled');
-  const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor', integracoes: 'servidor', comparar: 'servidor' };
+  const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor-log', integracoes: 'servidor-lentas', comparar: 'servidor-comparar' };
   /** Abre uma ferramenta: primeiro a área do menu a que ela pertence; no Suporte, busca e visão geral são blocos recolhíveis da mesma tela. */
   const abre = async (kind: string) => {
     await b.click(`#${AREA[kind]}-tab`); await b.waitFor(`!document.querySelector("#${AREA[kind]}-panel").hidden`);
     if (kind === 'busca') await b.evaluate('document.getElementById("sup-avancada").open = true');
     else if (kind === 'saude') await b.evaluate('document.getElementById("sup-geral").open = true');
-    else if (!['fila', 'solicitacao'].includes(kind)) await b.click(`#diag-kind-${kind}`);
+    else if (['lint', 'usos'].includes(kind)) await b.click(`#diag-kind-${kind}`);
   };
   await b.click('#qualidade-tab');
   await b.waitFor('!document.querySelector("#qualidade-panel").hidden');

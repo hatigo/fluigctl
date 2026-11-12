@@ -55,7 +55,9 @@
     </div>
     <span class="nav-group-label" aria-hidden="true">SERVIDOR</span>
     <div role="tablist" aria-label="Servidor" aria-orientation="vertical">
-      <button id="servidor-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-panel" tabindex="-1">Log e comparação</button>
+      <button id="servidor-log-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-log-panel" tabindex="-1">Log do servidor</button>
+      <button id="servidor-lentas-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-lentas-panel" tabindex="-1">Integrações lentas</button>
+      <button id="servidor-comparar-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-comparar-panel" tabindex="-1">Comparar servidores</button>
     </div>
     <span class="nav-group-label" aria-hidden="true">CONEXÕES</span>
     <div role="tablist" aria-label="Conexões" aria-orientation="vertical">
@@ -394,12 +396,10 @@
         </div>
       </div>
     </section>
-    <section id="servidor-panel" class="diag-panel" role="tabpanel" aria-labelledby="servidor-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>Servidor</h1><p>Leia o log, veja as chamadas lentas e compare servidores. Só lê, inclusive em produção.</p></div></div>
-      <div class="kind-switch" role="tablist" aria-label="Servidor">
+    <section id="servidor-log-panel" class="diag-panel" role="tabpanel" aria-labelledby="servidor-log-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>Log do servidor</h1><p>Leia o fim do server.log do cliente escolhido, filtrando por texto, nível e período. Só lê, inclusive em produção.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Log do servidor" hidden>
         <button id="diag-kind-log" type="button" role="tab" aria-selected="true" aria-controls="diag-log">Log do servidor</button>
-        <button id="diag-kind-integracoes" type="button" role="tab" aria-selected="false" aria-controls="diag-integracoes" tabindex="-1">Integrações lentas</button>
-        <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
       </div>
       <div class="diag-slot"></div>
       <div id="diag-log" role="tabpanel" aria-labelledby="diag-kind-log" class="diag-section">
@@ -414,7 +414,14 @@
         <p id="diag-log-note" class="directory-note" hidden></p>
         <pre id="diag-log-out" class="diag-log" tabindex="0" aria-label="Entradas do log"></pre>
       </div>
-      <div id="diag-integracoes" role="tabpanel" aria-labelledby="diag-kind-integracoes" class="diag-section" hidden>
+    </section>
+    <section id="servidor-lentas-panel" class="diag-panel" role="tabpanel" aria-labelledby="servidor-lentas-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>Integrações lentas</h1><p>As chamadas lentas e os erros de dataset que o próprio Fluig registra no log. Só lê, inclusive em produção.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Integrações lentas" hidden>
+        <button id="diag-kind-integracoes" type="button" role="tab" aria-selected="true" aria-controls="diag-integracoes">Integrações lentas</button>
+      </div>
+      <div class="diag-slot"></div>
+      <div id="diag-integracoes" role="tabpanel" aria-labelledby="diag-kind-integracoes" class="diag-section">
         <div class="sql-bar">
           <label>Período<select id="diag-int-desde" aria-label="Período do log"><option value="60">Última hora</option><option value="360">Últimas 6 horas</option><option value="1440" selected>Últimas 24 horas</option><option value="10080">Últimos 7 dias</option></select></label>
           <button id="diag-int-run" type="button" class="button-primary" disabled>Resumir</button>
@@ -427,7 +434,14 @@
         <h3 id="diag-int-erros-titulo" class="diag-subtitle" hidden>Erros e avisos que citam um dataset</h3>
         <ul id="diag-int-erros" class="diag-list" aria-label="Erros de dataset"></ul>
       </div>
-      <div id="diag-comparar" role="tabpanel" aria-labelledby="diag-kind-comparar" class="diag-section" hidden>
+    </section>
+    <section id="servidor-comparar-panel" class="diag-panel" role="tabpanel" aria-labelledby="servidor-comparar-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>Comparar servidores</h1><p>Compare datasets, formulários, eventos e mecanismos de dois servidores. Só lê, inclusive em produção.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Comparar servidores" hidden>
+        <button id="diag-kind-comparar" type="button" role="tab" aria-selected="true" aria-controls="diag-comparar">Comparar servidores</button>
+      </div>
+      <div class="diag-slot"></div>
+      <div id="diag-comparar" role="tabpanel" aria-labelledby="diag-kind-comparar" class="diag-section">
         <div class="sql-bar">
           <label>Origem<select id="diag-cmp-from" aria-label="Servidor de origem"></select></label>
           <label>Destino<select id="diag-cmp-to" aria-label="Servidor de destino"></select></label>

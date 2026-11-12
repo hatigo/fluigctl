@@ -638,10 +638,10 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 @media (max-width: 720px) { .prod-banner { margin: -12px -16px 4px; padding: 6px 16px; } }
 /* Suporte e Servidor não usam workspace: só o cliente (a conexão) aparece. */
 #workspace-context[data-area="suporte"] #context-project-label, #workspace-context[data-area="suporte"] #context-open, #workspace-context[data-area="suporte"] #context-status,
-#workspace-context[data-area="servidor"] #context-project-label, #workspace-context[data-area="servidor"] #context-open, #workspace-context[data-area="servidor"] #context-status { display: none; }
+#workspace-context[data-area^="servidor"] #context-project-label, #workspace-context[data-area^="servidor"] #context-open, #workspace-context[data-area^="servidor"] #context-status { display: none; }
 .rotulo-cliente { display: none; }
-#workspace-context[data-area="suporte"] .rotulo-cliente, #workspace-context[data-area="servidor"] .rotulo-cliente { display: inline; }
-#workspace-context[data-area="suporte"] .rotulo-dev, #workspace-context[data-area="servidor"] .rotulo-dev { display: none; }
+#workspace-context[data-area="suporte"] .rotulo-cliente, #workspace-context[data-area^="servidor"] .rotulo-cliente { display: inline; }
+#workspace-context[data-area="suporte"] .rotulo-dev, #workspace-context[data-area^="servidor"] .rotulo-dev { display: none; }
 
 /* Suporte: a fila à esquerda, o detalhe da solicitação à direita. */
 .sup-cols { display: grid; grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; min-width: 0; }

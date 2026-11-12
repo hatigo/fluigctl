@@ -71,10 +71,12 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.equal(await b.evaluate('document.activeElement.id'), 'suporte-tab');
     assert.equal(await ui('suporte-panel', 'hidden'), false);
     assert.equal(probes, 0);
-    await b.key('\uE014'); // Servidor: log e comparação, também só quando você pede.
-    assert.equal(await b.evaluate('document.activeElement.id'), 'servidor-tab');
-    assert.equal(await ui('servidor-panel', 'hidden'), false);
-    assert.equal(probes, 0);
+    for (const [id, painel] of [['servidor-log-tab', 'servidor-log-panel'], ['servidor-lentas-tab', 'servidor-lentas-panel'], ['servidor-comparar-tab', 'servidor-comparar-panel']] as const) {
+      await b.key('\uE014'); // Servidor: log, integrações lentas e comparação, uma área cada; só leem quando você pede.
+      assert.equal(await b.evaluate('document.activeElement.id'), id);
+      assert.equal(await ui(painel, 'hidden'), false);
+      assert.equal(probes, 0);
+    }
     await b.key('\uE014');
     await b.waitFor('document.querySelector("#servers-status").textContent.includes("Cadastro carregado")');
     assert.equal(await b.evaluate('document.activeElement.id'), 'servers-tab');

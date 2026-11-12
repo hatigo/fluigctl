@@ -1,16 +1,16 @@
 /**
- * Áreas Qualidade (lint e onde é usado), Solicitações (fila, busca, diagnóstico e visão geral) e Servidor (log, integrações lentas e comparação). Tudo só lê. O texto que vem do servidor, do banco ou
+ * Áreas Qualidade (lint e onde é usado), Solicitações (fila, busca, diagnóstico e visão geral) e Servidor (log, integrações lentas e comparação, uma área cada). Tudo só lê. O texto que vem do servidor, do banco ou
  * dos arquivos do projeto vai ao DOM por textContent, nunca como HTML.
  */
 import { paraXlsx } from '/xlsx.js';
 
 export function initDiag({ $, api, context }) {
   /** As ferramentas de cada área do menu (Qualidade, Solicitações e Servidor): cada área tem o seu painel, o seu seletor e as suas seções. */
-  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila'], servidor: ['log', 'integracoes', 'comparar'] };
+  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila'], 'servidor-log': ['log'], 'servidor-lentas': ['integracoes'], 'servidor-comparar': ['comparar'] };
   const kinds = Object.values(FERRAMENTAS).flat();
   const areaDe = (k) => Object.keys(FERRAMENTAS).find((a) => FERRAMENTAS[a].includes(k));
   /** Cada área volta à última ferramenta que você usou nela. */
-  const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', servidor: 'log' };
+  const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', 'servidor-log': 'log', 'servidor-lentas': 'integracoes', 'servidor-comparar': 'comparar' };
   const usaContexto = (k) => k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';

@@ -1398,7 +1398,7 @@ o `--dry-run` depois (produção pede a senha digitada).
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 
 O menu da esquerda é por tarefa: **Desenvolver** (Arquivos, Integrações, Consulta SQL, **Qualidade**), **Suporte** (**Solicitações**),
-**Servidor** (**Log e comparação**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
+**Servidor** (**Log do servidor**, **Integrações lentas** e **Comparar servidores**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
 Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
 
 - **Cabeçalho que segue a área.** Em Solicitações e Servidor aparece só o **Cliente** (a conexão), com os últimos usados primeiro;

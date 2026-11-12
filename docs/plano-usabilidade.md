@@ -18,7 +18,7 @@ ordem construir. O que ainda não foi decidido está no fim.
 ```
 DESENVOLVER   Arquivos · Integrações RM · Consulta SQL · Qualidade (lint, onde é usado)
 SUPORTE       Solicitações (fila, busca, detalhe)
-SERVIDOR      Log do servidor · Comparar servidores · Integrações lentas · Mudanças (publicar)
+SERVIDOR      Log do servidor · Integrações lentas · Comparar servidores · Mudanças (publicar)  (um item de menu para cada)
 CONEXÕES
 ```
 
