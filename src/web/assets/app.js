@@ -1076,6 +1076,14 @@ import { initArtifactPublisher } from '/artifacts.js';
     updateArtifactAction();
     workbench?.update();
   }
+  /** Os últimos clientes escolhidos (no máximo 6), do mais novo para o mais antigo; `atual` entra na frente. Só o navegador guarda. */
+  function lembrarCliente(atual) {
+    let lista = [];
+    try { lista = JSON.parse(localStorage.getItem('fluigctl.clientes-recentes') || '[]').filter((n) => typeof n === 'string'); } catch { lista = []; }
+    if (atual) lista = [atual, ...lista.filter((n) => n !== atual)].slice(0, 6);
+    try { localStorage.setItem('fluigctl.clientes-recentes', JSON.stringify(lista)); } catch { /* sem armazenamento: a lista só não persiste */ }
+    return lista;
+  }
   function adoptWorkspace(next) {
     const previous = workspace, projectChanged = previous && previous.project.id !== next.project.id;
     const comparisonOpen = activeTask === 'comparison' && !$('dataset-comparison').hidden;
@@ -1103,10 +1111,25 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('context-project').replaceChildren(...next.projects.map((project) => new Option(`${project.name} · ${project.path}`, project.path)));
     $('context-project').value = next.project.path;
     $('context-project').title = next.project.path;
+    // Os clientes usados por último vêm primeiro (a troca no suporte é frequente). A lista é só do navegador, uma conveniência.
+    const recentes = lembrarCliente(next.server);
+    const opcao = (server) => new Option(`${server.name} · ${server.url}${server.prod ? ' · PRODUÇÃO' : ''}`, server.name);
     $('catalog-server').replaceChildren(new Option('Sem conexão · trabalho local', ''));
-    for (const server of next.servers) $('catalog-server').appendChild(new Option(`${server.name} · ${server.url}${server.prod ? ' · PRODUÇÃO' : ''}`, server.name));
+    const dosRecentes = recentes.map((nome) => next.servers.find((server) => server.name === nome)).filter(Boolean);
+    if (dosRecentes.length) {
+      const grupo = document.createElement('optgroup'); grupo.label = 'Usados por último';
+      for (const server of dosRecentes) grupo.appendChild(opcao(server));
+      $('catalog-server').appendChild(grupo);
+    }
+    const outros = next.servers.filter((server) => !dosRecentes.includes(server));
+    if (outros.length) {
+      const grupo = document.createElement('optgroup'); grupo.label = dosRecentes.length ? 'Os demais' : 'Conexões';
+      for (const server of outros) grupo.appendChild(opcao(server));
+      $('catalog-server').appendChild(grupo);
+    }
     $('catalog-server').value = next.server || '';
     const target = next.servers.find((server) => server.name === next.server);
+    const faixa = $('prod-banner'); faixa.hidden = !target?.prod; faixa.textContent = target?.prod ? `PRODUÇÃO · ${target.name} · ler é livre; escrever pede a senha` : '';
     $('context-environment').textContent = target ? target.prod ? 'PRODUÇÃO' : 'Não marcado como produção' : 'Local';
     $('context-environment').dataset.tone = target?.prod ? 'warning' : 'info';
     $('context-status').textContent = next.serversError || (target ? 'Consultas usam a Conexão Fluig. Publicações exigem revisão e confirmação.' : 'Arquivos locais disponíveis. Selecione uma Conexão Fluig para consultas remotas.');
@@ -1710,6 +1733,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     if (area !== currentArea) clearStaleError();
     if (area !== 'servers') returnArea = area;
     currentArea = area;
+    $('workspace-context').dataset.area = area;
     for (const name of areas) {
       const active = name === area;
       $(`${name}-tab`).setAttribute('aria-selected', String(active));

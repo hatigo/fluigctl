@@ -32,10 +32,11 @@
     </section>
     <details class="operations-help"><summary>O que esta área não faz</summary><p>Não é uma fila nem permite repetir escritas. O histórico local é somente leitura e não reabre recibos. Não cria lock global nem mistura domínios independentes. Se um resultado não estiver disponível após recarregar a página, confira o destino original no domínio antes de preparar outra operação.</p></details>
   </section>
-  <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true">
-    <label>Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
+  <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true" data-area="project">
+    <div id="prod-banner" class="prod-banner" role="status" hidden></div>
+    <label id="context-project-label">Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
     <button id="context-open" type="button" class="button-small" disabled>Trocar workspace…</button>
-    <label>Conexão Fluig<select id="catalog-server" disabled aria-label="Conexão Fluig"><option value="">Sem conexão · trabalho local</option></select></label>
+    <label id="context-server-label"><span class="rotulo-dev">Conexão Fluig</span><span class="rotulo-cliente">Cliente</span><select id="catalog-server" disabled aria-label="Conexão Fluig"><option value="">Sem conexão · trabalho local</option></select></label>
     <span id="context-environment" class="badge">Local</span>
     <p id="context-status" role="status" aria-live="polite">Carregando contexto local…</p>
   </section>

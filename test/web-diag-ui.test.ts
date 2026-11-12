@@ -281,6 +281,13 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await abre('fila');
     await b.waitFor('/PRODUÇÃO\\. Aqui só se lê/.test(document.getElementById("diag-conn").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-conn").dataset.prod'), 'true');
+    assert.equal(await b.evaluate('document.getElementById("prod-banner").hidden'), false, 'a faixa de produção aparece em qualquer área');
+    assert.match(await texto('#prod-banner'), /^PRODUÇÃO · producao · ler é livre; escrever pede a senha$/);
+    const mostra = (id: string) => b.evaluate<boolean>(`getComputedStyle(document.getElementById(${JSON.stringify(id)})).display !== "none"`);
+    assert.equal(await mostra('context-project-label'), false, 'no suporte não há workspace: só o cliente');
+    assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".rotulo-cliente")).display !== "none" && getComputedStyle(document.querySelector(".rotulo-dev")).display === "none"'), true, 'o rótulo da conexão vira Cliente');
+    assert.equal(await b.evaluate('[...document.querySelectorAll("#catalog-server optgroup")][0].label'), 'Usados por último');
+    assert.equal(await b.evaluate('document.querySelector("#catalog-server optgroup option").value'), 'producao', 'o cliente escolhido por último vem primeiro');
     assert.equal(await b.evaluate('document.getElementById("diag-prod") === null'), true, 'não há mais campo de senha para ler');
     assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled'), false);
     await b.click('#diag-fila-run');
@@ -292,6 +299,9 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.waitFor('!document.getElementById("catalog-server").disabled');
     await escolhe('catalog-server', 'hml');
     await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
+    assert.equal(await b.evaluate('document.getElementById("prod-banner").hidden'), true, 'a faixa some quando a conexão não é de produção');
+    await b.click('#project-tab');
+    assert.equal(await b.evaluate('getComputedStyle(document.getElementById("context-project-label")).display !== "none"'), true, 'em Desenvolver o workspace volta');
   });
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {

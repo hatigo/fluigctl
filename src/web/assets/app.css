@@ -13,6 +13,7 @@
   --danger: #9c2d24; --danger-bg: #fbeceb; --danger-line: #e7c2bd;
   --code-bg: #fafbfc; --code-ink: #2d3b49;
   --input-bg: #fff; --input-ink: var(--ink);
+  --prod-bg: #f5c400; --prod-ink: #231a00;
   --top-bg: #1b2431; --top-ink: #f2f5f8; --top-muted: #a9b6c4; --top-btn: #273243; --top-btn-line: #3d4b5e; --top-good: #7fd4a9;
   --backdrop: rgba(9, 15, 22, .55);
   --shadow: 0 2px 8px rgba(20, 32, 45, .07);
@@ -31,6 +32,7 @@
   --danger: #f0a099; --danger-bg: #341b19; --danger-line: #65332e;
   --code-bg: #121920; --code-ink: #cdd8e3;
   --input-bg: #121920; --input-ink: var(--ink);
+  --prod-bg: #d9a900; --prod-ink: #140f00;
   --top-bg: #141c24; --top-ink: #eef3f8; --top-muted: #9fb0c0; --top-btn: #212b36; --top-btn-line: #3a4756; --top-good: #8adcb2;
   --backdrop: rgba(0, 0, 0, .66);
   --shadow: 0 2px 10px rgba(0, 0, 0, .35);
@@ -629,3 +631,14 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diag-cobertura[data-tone="warning"] { color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 6px; padding: 6px 10px; }
 .diag-nova { color: var(--accent-text); font-weight: 700; font-size: 11px; letter-spacing: .04em; }
 #diag-conn[data-prod="true"] { color: var(--warn); font-weight: 600; }
+
+/* A faixa de PRODUÇÃO: fixa no topo do contexto, em todas as áreas, enquanto a conexão escolhida for de produção. */
+.prod-banner { flex: 1 1 100%; margin: -12px -26px 4px; padding: 6px 26px; background: var(--prod-bg); color: var(--prod-ink); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.prod-banner[hidden] { display: none; }
+@media (max-width: 720px) { .prod-banner { margin: -12px -16px 4px; padding: 6px 16px; } }
+/* Suporte e Servidor não usam workspace: só o cliente (a conexão) aparece. */
+#workspace-context[data-area="suporte"] #context-project-label, #workspace-context[data-area="suporte"] #context-open, #workspace-context[data-area="suporte"] #context-status,
+#workspace-context[data-area="servidor"] #context-project-label, #workspace-context[data-area="servidor"] #context-open, #workspace-context[data-area="servidor"] #context-status { display: none; }
+.rotulo-cliente { display: none; }
+#workspace-context[data-area="suporte"] .rotulo-cliente, #workspace-context[data-area="servidor"] .rotulo-cliente { display: inline; }
+#workspace-context[data-area="suporte"] .rotulo-dev, #workspace-context[data-area="servidor"] .rotulo-dev { display: none; }
