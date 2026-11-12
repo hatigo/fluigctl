@@ -250,6 +250,8 @@ test('solicitação: traz os campos (credencial oculta), a linha do tempo e, da 
   const r = await (await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 90 }, ctx)).json();
   assert.ok(!JSON.stringify(r).includes('segredo-123'), 'o valor de um campo de senha não sai');
   assert.deepEqual(r.campos.map((c: { nome: string; valor: string }) => [c.nome, c.valor.length]), [['codColigada', 1], ['obs', 501], ['senhaRm', 8]]);
+  assert.equal(r.linhaDoTempo[1].tarefas[0].observacao, 'Atividade de serviço executada com falha: Tentativa: 1 - Erro java.lang.Exception: IDMOV não existe no RM', 'a observação da tarefa vem limpa, para ler o que a etapa registrou');
+  assert.equal(r.linhaDoTempo[0].tarefas[0].observacao, undefined, 'sem observação, sem o campo');
   assert.deepEqual(r.linhaDoTempo.map((m: { sequencia: number; estado: string; ativo: boolean }) => [m.sequencia, m.estado, m.ativo]), [[1, 'Início', false], [2, 'Envia ao RM', false], [3, 'Tratar erro', true]]);
   assert.deepEqual(r.codigo, [{ estado: 'Envia ao RM', arquivo: 'workflow/scripts/p.servicetask7.js', datasets: [{ nome: 'dsRm', arquivo: 'datasets/dsRm.js' }, { nome: 'dsFora' }], linha: 4, trecho: 'throw "IDMOV não existe no RM";' }]);
 });

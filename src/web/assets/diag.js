@@ -511,6 +511,7 @@ export function initDiag({ $, api, context }) {
     for (const m of r.linhaDoTempo) {
       const li = el('li', 'diag-item'), body = el('div');
       body.append(el('div', 'diag-where', `${m.sequencia}  ${quando(m.quandoMs)}${m.ativo ? '  (atual)' : ''}`), el('div', '', `${m.estado} · ${m.tarefas.map((t) => t.responsavel).join(', ') || '—'}`));
+      for (const t of m.tarefas) if (t.observacao) body.append(el('div', 'diag-cause', `${t.responsavel}: ${t.observacao}`));
       li.append(body); tempo.append(li);
     }
     $('diag-sol-tempo').hidden = r.linhaDoTempo.length === 0;

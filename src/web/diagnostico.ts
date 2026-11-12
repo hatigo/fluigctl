@@ -9,7 +9,7 @@ import { lerEResumir } from '../commands/logs-resumo.js';
 import { carregarSaude } from '../commands/request-saude.js';
 import { carregarBusca, lerFiltros, montarBusca, type FiltrosDaBusca } from '../commands/request-find.js';
 import { redigirRat } from '../commands/request-rat.js';
-import { diagnosticar, formatarDiagnostico, type Diagnostico } from '../commands/request-diagnose.js';
+import { diagnosticar, formatarDiagnostico, limparMensagem, type Diagnostico } from '../commands/request-diagnose.js';
 import { lerSolicitacao, type Solicitacao } from '../commands/request.js';
 import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado } from '../compare/compare.js';
 import { ErroFluigctl } from '../errors.js';
@@ -62,7 +62,7 @@ function detalhesDaSolicitacao(project: Project, s: Solicitacao, d: Diagnostico)
   const campos = Object.entries(s.campos).sort(([a], [b]) => a.localeCompare(b)).slice(0, MAX_CAMPOS)
     .map(([nome, valor]) => ({ nome, valor: CAMPO_SECRETO.test(nome) ? '(oculto)' : valor.length > MAX_VALOR ? `${valor.slice(0, MAX_VALOR)}…` : valor }));
   const linhaDoTempo = [...s.movimentos].sort((a, b) => a.sequencia - b.sequencia).slice(0, MAX_MOVIMENTOS)
-    .map((m) => ({ sequencia: m.sequencia, estado: m.nomeEstado || `estado ${m.estado}`, ativo: m.ativo, ...(m.quandoMs === undefined ? {} : { quandoMs: m.quandoMs }), tarefas: m.tarefas.map((t) => ({ responsavel: t.responsavel, status: t.status })) }));
+    .map((m) => ({ sequencia: m.sequencia, estado: m.nomeEstado || `estado ${m.estado}`, ativo: m.ativo, ...(m.quandoMs === undefined ? {} : { quandoMs: m.quandoMs }), tarefas: m.tarefas.map((t) => { const o = limparMensagem(t.observacao).slice(0, 300); return { responsavel: t.responsavel, status: t.status, ...(o ? { observacao: o } : {}) }; }) }));
   const codigo: Array<{ estado: string; arquivo?: string; datasets: Array<{ nome: string; arquivo?: string }>; linha?: number; trecho?: string }> = [];
   if (d.falhas.length) {
     let arquivos: ReadonlyArray<{ caminho: string; texto: string }> = [];
