@@ -1177,6 +1177,7 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 | `evento-lanca` | aviso | `throw` fora de `try/catch` em `beforeStateEntry`, `beforeTaskSave`, `afterProcessCreate` e `createDataset` (a service task lança de propósito e não entra) |
 | `default-fixo` | aviso | `getConstraintValue(c, "X", "valor")`: padrão literal, possível valor de teste esquecido |
 | `service-task-vazia` | aviso | `function servicetaskN` sem comando e sem comentário |
+| `retorno-ignorado` | aviso | chamada a `dsSetCardValue` (direta, ou por uma função do arquivo que devolve o resultado dela) cujo retorno é descartado: o dataset **nunca lança erro**, devolve uma linha `result=error`, e a gravação falha em silêncio (foi o que deixou três solicitações da Cetenco sem o `idmovDestino`) |
 | `credencial-no-codigo` | aviso | `password`, `senha`, `token`, `secret` ou `apiKey` recebendo um texto fixo (a mensagem diz o nome, nunca o valor) |
 | `const-em-laco` | erro | `const` dentro de `for`, `for-in`, `for-of`, `while` ou `do-while`: **o Rhino guarda o valor da primeira iteração e as seguintes não o trocam**. Use `let` ou `var` |
 | `convencao-const` | aviso | `const` fora de laço no código do servidor: prefira `let` ou `var`, porque dentro de um laço ele dá problema |

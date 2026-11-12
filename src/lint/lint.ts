@@ -38,6 +38,7 @@ export const REGRAS: RegraInfo[] = [
   { id: 'campo-inexistente', severidade: 'aviso', aplica: 'script de workflow', descricao: 'getCardValue/setCardValue com um nome que o formulário do processo não tem (só quando o cardIndex do .process liga ao formulário pelo .metadata do Studio)' },
   { id: 'diagrama-estrutura', severidade: 'erro', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de estrutura: referência que não resolve, fluxo sem ponta, fonte ou ponto que falta (o Studio abre em branco ou quebra)' },
   { id: 'diagrama-padrao', severidade: 'aviso', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de padrão: service task sem evento de erro, tarefa de tratamento e retorno (use `diagram check --except` para uma exceção)' },
+  { id: 'retorno-ignorado', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'chamada a dsSetCardValue (direta ou por uma função do arquivo que devolve o resultado dela) cujo retorno é descartado: o dataset nunca lança erro, devolve uma linha result=error, e a gravação falha em silêncio' },
   { id: 'credencial-no-codigo', severidade: 'aviso', aplica: 'todo .js', descricao: 'senha, token ou segredo escrito no código' },
 ];
 
@@ -82,6 +83,43 @@ function percorrer(no: N, visita: (n: N, pais: N[]) => void, pais: N[] = []): vo
 }
 
 const SWITCHES = new Set(['USAR_STUB', 'MODO_TESTE', 'MODO_DEBUG']);
+/** Datasets que contam a falha numa linha de retorno em vez de lançar erro: quem os chama e não lê o retorno não vê a falha. */
+const DATASETS_DE_RETORNO = new Set(['dsSetCardValue']);
+
+/** `DatasetFactory.getDataset("dsSetCardValue", ...)` (ou `getDataset(...)` solto): o nome do dataset de retorno, se for um. */
+function datasetDeRetorno(n: N | undefined): string | undefined {
+  if (!n || n.type !== 'CallExpression') return undefined;
+  const c = n['callee'] as N;
+  const nome = c.type === 'MemberExpression' && !c['computed'] ? nomeDe(c['property'] as N) : nomeDe(c);
+  const primeiro = (n['arguments'] as N[])[0];
+  if (nome !== 'getDataset' || !primeiro || primeiro.type !== 'Literal' || typeof primeiro['value'] !== 'string') return undefined;
+  return DATASETS_DE_RETORNO.has(primeiro['value']) ? primeiro['value'] : undefined;
+}
+
+/** As funções do arquivo que devolvem o resultado de um dataset de retorno (`return getDataset(...)` ou `var r = getDataset(...); return r`). */
+function funcoesQueDevolvemRetorno(ast: N): Map<string, string> {
+  const achadas = new Map<string, string>();
+  percorrer(ast, (n) => {
+    if (n.type !== 'FunctionDeclaration') return;
+    const nome = nomeDe(n['id'] as N);
+    if (!nome) return;
+    const variaveis = new Map<string, string>();
+    let devolve: string | undefined;
+    percorrer(n['body'] as N, (m) => {
+      if (m.type === 'VariableDeclarator' && nomeDe(m['id'] as N)) {
+        const ds = datasetDeRetorno(m['init'] as N | undefined);
+        if (ds) variaveis.set(nomeDe(m['id'] as N)!, ds);
+      }
+      if (m.type === 'ReturnStatement') {
+        const arg = m['argument'] as N | undefined;
+        devolve = datasetDeRetorno(arg) ?? (arg && arg.type === 'Identifier' ? variaveis.get(nomeDe(arg)!) : undefined) ?? devolve;
+      }
+    });
+    if (devolve) achadas.set(nome, devolve);
+  });
+  return achadas;
+}
+
 const EVENTOS_QUE_NAO_LANCAM = new Set(['beforeStateEntry', 'beforeTaskSave', 'afterProcessCreate', 'createDataset']);
 const NOME_DE_CREDENCIAL = /^(senha|password|passwd|pwd|secret|segredo|token|apikey|api_key)$/i;
 
@@ -148,6 +186,7 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
   }
   const loc = (n: N): Pos => (n['loc'] as { start: Pos }).start;
   const rhino = classe === 'rhino';
+  const devolvemRetorno = rhino ? funcoesQueDevolvemRetorno(ast) : new Map<string, string>();
   const es5 = (n: N, o: string): void => add(loc(n), 'es5-sintaxe', 'erro', `${o} não existe no Rhino do Fluig (ES5): escreva com var e function`);
 
   percorrer(ast, (n, pais) => {
@@ -184,6 +223,17 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
         if (c.type === 'MemberExpression' && !c['computed'] && nomeDe(c['property'] as N) === 'forEach') {
           add(loc(n), 'convencao-forEach', 'aviso', 'a skill da equipe manda usar for em vez de forEach no código do servidor');
         }
+      }
+    }
+
+    // O retorno de um dataset que conta a falha numa linha (dsSetCardValue) jogado fora: a gravação pode falhar e ninguém vê.
+    if (rhino && n.type === 'ExpressionStatement') {
+      const chamada = n['expression'] as N;
+      const direto = datasetDeRetorno(chamada);
+      const nomeLocal = chamada.type === 'CallExpression' && (chamada['callee'] as N).type === 'Identifier' ? nomeDe(chamada['callee'] as N) : undefined;
+      const ds = direto ?? (nomeLocal ? devolvemRetorno.get(nomeLocal) : undefined);
+      if (ds) {
+        add(loc(n), 'retorno-ignorado', 'aviso', `o retorno de ${ds} é descartado${direto ? '' : ` (${nomeLocal} devolve o resultado dele)`}: esse dataset nunca lança erro, devolve uma linha com result="error" e a mensagem; confira o result, senão a gravação falha em silêncio`);
       }
     }
 

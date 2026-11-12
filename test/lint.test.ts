@@ -224,3 +224,32 @@ test('diagrama: o que passa no diagram check passa limpo no lint; estrutura queb
   const lixo = lintarArquivo(caminho, 'isto nao e um diagrama');
   assert.ok(lixo.length > 0 && lixo.every((a) => a.regra === 'diagrama-estrutura'));
 });
+
+test('retorno-ignorado: o resultado de dsSetCardValue descartado, direto ou por uma função do arquivo, vira aviso; lido, não', () => {
+  const direto = 'function createDataset() {\n  DatasetFactory.getDataset("dsSetCardValue", null, [], null);\n}';
+  const achados = lintarArquivo(ds, direto).filter((a) => a.regra === 'retorno-ignorado');
+  assert.deepEqual(achados.map((a) => [a.linha, a.severidade]), [[2, 'aviso']]);
+  assert.match(achados[0]!.mensagem, /o retorno de dsSetCardValue é descartado: esse dataset nunca lança erro/);
+  const porFuncao = [
+    'function setCardValue(documentId, fieldName, fieldValue) {',
+    '  var c1 = DatasetFactory.createConstraint("documentid", documentId, documentId, ConstraintType.MUST);',
+    '  var result = DatasetFactory.getDataset("dsSetCardValue", null, [c1], null);',
+    '  return result;',
+    '}',
+    'function gravar(id) {',
+    '  setCardValue(id, "idmovDestino", "1");',
+    '  var r = setCardValue(id, "outro", "2");',
+    '  if (r.getValue(0, "result") != "success") { return false; }',
+    '}',
+  ].join('\n');
+  const ach2 = lintarArquivo(ds, porFuncao).filter((a) => a.regra === 'retorno-ignorado');
+  assert.deepEqual(ach2.map((a) => a.linha), [7], 'só a chamada que descarta; a que guarda o retorno passa');
+  assert.match(ach2[0]!.mensagem, /\(setCardValue devolve o resultado dele\)/);
+  const retornoDireto = 'function setCardValue(d, f, v) {\n  return DatasetFactory.getDataset("dsSetCardValue", null, [], null);\n}\nfunction g() {\n  setCardValue(1, "a", "b");\n}';
+  assert.deepEqual(lintarArquivo(ds, retornoDireto).filter((a) => a.regra === 'retorno-ignorado').map((a) => a.linha), [5], 'return direto também conta');
+  for (const limpo of ['function f() {\n  var r = DatasetFactory.getDataset("dsSetCardValue", null, [], null);\n  return r.rowsCount;\n}', 'function f() {\n  DatasetFactory.getDataset("dsOutro", null, [], null);\n}', 'function setCardValue() { return 1; }\nfunction g() { setCardValue(); }']) {
+    assert.deepEqual(lintarArquivo(ds, limpo).filter((a) => a.regra === 'retorno-ignorado'), [], limpo);
+  }
+  assert.deepEqual(lintarArquivo('forms/f/main.js', direto).filter((a) => a.regra === 'retorno-ignorado'), [], 'só vale no código do servidor');
+  assert.ok(REGRAS.some((r) => r.id === 'retorno-ignorado'));
+});

@@ -148,6 +148,12 @@ var data = {
 var result = clientService.invoke(JSON.stringify(data)).getResult();
 ```
 
+**Check every answer of a write, and never trust a bare "1".**
+- **`MovFaturamentoProc` answers `1` for "the process ran", not for "the movement was created".** After it, look for the destination movement (RM sentence on the origin) and fail the step with a clear message when it is not there. Otherwise the service task reports success and the request jams on the next step, which is what left three Cetenco requests without `idmovDestino`.
+- **`saveRecord` answers `coligada;idmov` when it saves** (for example `22;62194`). `Number("22;62194")` is `NaN`, so a numeric check turns every success into a failure; match `^[0-9]+;[0-9]+$`.
+- **`dsSetCardValue` never throws.** It returns a row with `result="error"` and the message. Read `result` after the call, or the card write fails in silence (`fluigctl lint` warns with `retorno-ignorado`).
+- **Make the step idempotent before offering a retry.** Look for the destination first (a "ja existe" guard) and only then bill, so sending the request back to the billing step cannot bill twice.
+
 Log the payload before sending it: `log.info("[BaixaEstoqueRM] payload=" + JSON.stringify(payload))`.
 Business values come from the RM, not from constants: a fixed `PRECOUNITARIO`
 once valued stock at R$ 1,00. Check stock balance before a write that consumes
