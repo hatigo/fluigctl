@@ -156,3 +156,11 @@ test('a recusa do validateForm sai numa linha, venha em JSON ou em texto entre c
   const json = erroDoRest(JSON.stringify({ message: 'Erro', detailedMessage: "<ul class='alert'>Preencha:\n- Cargo</ul>" }), 500, 'mover');
   assert.equal(json.message, 'o servidor recusou mover: Erro — Preencha: - Cargo (HTTP 500)');
 });
+
+test('formatarSolicitacao: uma linha com a data aparece quando o dia muda, para o histórico que atravessa a noite', () => {
+  const dia1 = new Date(2026, 10, 11, 19, 24, 1).getTime(), dia2 = new Date(2026, 10, 12, 9, 30, 13).getTime();
+  const mov = (sequencia: number, quandoMs: number, quando: string) => ({ sequencia, estado: 143, nomeEstado: 'Anexar', ativo: false, thread: 0, quando, quandoMs, tarefas: [] });
+  const texto = formatarSolicitacao({ id: 1, processId: 'p', versao: 1, status: 0, campos: {}, movimentos: [mov(1, dia1, '19:24:01'), mov(2, dia1 + 60_000, '19:25:01'), mov(3, dia2, '09:30:13')] });
+  assert.deepEqual(texto.split('\n').filter((l) => l.includes('──')), ['  ── 11/11/2026', '  ── 12/11/2026'], 'uma vez por dia, não por movimento');
+  assert.ok(texto.indexOf('── 12/11/2026') < texto.indexOf('09:30:13') && texto.indexOf('── 12/11/2026') > texto.indexOf('19:25:01'));
+});

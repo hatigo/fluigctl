@@ -302,7 +302,13 @@ const STATUS_SOLICITACAO: Record<number, string> = { 0: 'aberta', 1: 'cancelada'
 /** O histórico para o terminal, com a mensagem inteira das service tasks que falharam. */
 export function formatarSolicitacao(s: Solicitacao, comCampos = false): string {
   const linhas = [`solicitação ${s.id}  ${s.processId} v${s.versao}  ${STATUS_SOLICITACAO[s.status] ?? `status ${s.status}`}`];
+  let dia = '';
   for (const m of s.movimentos) {
+    // O servidor dá só a hora no `quando`; a data vem do `quandoMs`, e uma linha avisa quando o dia muda (o histórico atravessa a noite).
+    if (m.quandoMs !== undefined) {
+      const d = new Date(m.quandoMs), z = (n: number): string => String(n).padStart(2, '0'), texto = `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()}`;
+      if (texto !== dia) { linhas.push(`  ── ${texto}`); dia = texto; }
+    }
     const marca = m.ativo && tarefaAberta(m) ? '▶' : ' ';
     linhas.push(`${marca} ${String(m.sequencia).padStart(3)}  ${m.quando}  ${String(m.estado).padStart(3)} ${m.nomeEstado}`);
     for (const t of m.tarefas) {
