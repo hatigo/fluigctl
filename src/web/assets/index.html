@@ -313,75 +313,85 @@
       </div>
     </section>
     <section id="suporte-panel" class="diag-panel" role="tabpanel" aria-labelledby="suporte-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">SUPORTE</span><h1>Solicitações</h1><p>Acompanhe a fila do suporte, busque uma solicitação e entenda por que ela está parada. Só lê, inclusive em produção.</p></div></div>
-      <div class="kind-switch" role="tablist" aria-label="Solicitações">
-        <button id="diag-kind-saude" type="button" role="tab" aria-selected="true" aria-controls="diag-saude">Visão geral</button>
-        <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
-        <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
-        <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
+      <div class="page-heading"><div><span class="eyebrow">SUPORTE</span><h1>Solicitações</h1><p>A fila do que pede ajuda, à esquerda; ao escolher uma solicitação, o diagnóstico abre à direita. Só lê, inclusive em produção.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Solicitações" hidden>
+        <button id="diag-kind-fila" type="button" role="tab" aria-selected="true" aria-controls="diag-fila">Fila</button>
       </div>
       <div class="diag-slot"></div>
-      <div id="diag-saude" role="tabpanel" aria-labelledby="diag-kind-saude" class="diag-section">
-        <div class="sql-bar">
-          <label>Parada há<select id="diag-saude-parada" aria-label="Tarefa humana parada há"><option value="" selected>Prazo configurado (padrão 3 dias)</option><option value="12h">12 horas, todos os processos</option><option value="3d">3 dias, todos os processos</option><option value="7d">7 dias, todos os processos</option></select></label>
-          <button id="diag-saude-run" type="button" class="button-primary" disabled>Ver painel</button>
-        </div>
-        <p id="diag-saude-note" class="directory-note" hidden></p>
-        <p id="diag-saude-summary" class="directory-note" role="status" hidden></p>
-        <p><button id="diag-saude-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
-        <ul id="diag-saude-list" class="diag-list" aria-label="Saúde por processo"></ul>
-      </div>
-      <div id="diag-fila" role="tabpanel" aria-labelledby="diag-kind-fila" class="diag-section" hidden>
-        <div class="sql-bar">
-          <label>Processo<input id="diag-fila-processo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="todos" aria-label="Filtrar por processo"></label>
-          <label>Parada há<select id="diag-fila-parada" aria-label="Tarefa humana parada há"><option value="" selected>Prazo configurado (padrão 3 dias)</option><option value="12h">12 horas, todos os processos</option><option value="3d">3 dias, todos os processos</option><option value="7d">7 dias, todos os processos</option></select></label>
-          <label class="diag-check"><input type="checkbox" id="diag-fila-todas"> Incluir as que estão com pessoa</label>
-          <label class="diag-check"><input type="checkbox" id="diag-fila-auto"> Atualizar a cada 60 s</label>
-          <button id="diag-fila-run" type="button" class="button-primary" disabled>Listar</button>
-        </div>
-        <p id="diag-fila-note" class="directory-note" hidden></p>
-        <div class="sql-bar" id="diag-fila-view" hidden>
-          <label>Filtrar<input id="diag-fila-texto" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="número, processo, atividade, responsável ou erro" aria-label="Filtrar a lista"></label>
+      <div id="diag-fila" role="tabpanel" aria-labelledby="diag-kind-fila" class="diag-section sup-view">
+        <div id="sup-chips" class="sup-chips" aria-label="Resumo da fila" hidden></div>
+        <div class="sql-bar" id="diag-fila-view">
+          <label class="sup-busca">Buscar na fila<input id="diag-fila-texto" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="número, processo, atividade, responsável ou erro" aria-label="Filtrar a lista"></label>
           <label>Agrupar por<select id="diag-fila-agrupar" aria-label="Agrupar por"><option value="">Nada</option><option value="causa" selected>Causa do erro</option><option value="processo">Processo</option><option value="marca">Marca</option><option value="atividade">Atividade</option></select></label>
           <label>Ordenar por<select id="diag-fila-ordem" aria-label="Ordenar por"><option value="idade">Mais antigas primeiro</option><option value="recentes">Mais recentes primeiro</option><option value="numero">Número</option><option value="processo">Processo</option></select></label>
+          <button id="diag-fila-run" type="button" class="button-primary" disabled>Listar</button>
         </div>
-        <p id="diag-fila-summary" class="directory-note" role="status" hidden></p>
-        <p><button id="diag-fila-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
-        <ul id="diag-fila-list" class="diag-list" aria-label="Solicitações que pedem o suporte"></ul>
-      </div>
-      <div id="diag-busca" role="tabpanel" aria-labelledby="diag-kind-busca" class="diag-section" hidden>
-        <div class="sql-bar">
-          <label>Processo<input id="diag-busca-processo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="todos" aria-label="Processo"></label>
-          <label>Situação<select id="diag-busca-status" aria-label="Situação"><option value="todas">Todas</option><option value="aberta">Abertas</option><option value="finalizada">Finalizadas</option><option value="cancelada">Canceladas</option></select></label>
-          <label>Solicitante<input id="diag-busca-solicitante" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="login de quem abriu" aria-label="Solicitante"></label>
-          <label>Versão<input id="diag-busca-versao" type="number" min="1" step="1" aria-label="Versão do processo"></label>
-          <label>Aberta de<input id="diag-busca-desde" type="date" aria-label="Aberta a partir de"></label>
-          <label>até<input id="diag-busca-ate" type="date" aria-label="Aberta até"></label>
-          <button id="diag-busca-run" type="button" class="button-primary" disabled>Buscar</button>
-        </div>
-        <p id="diag-busca-note" class="directory-note" hidden></p>
-        <p id="diag-busca-summary" class="directory-note" role="status" hidden></p>
-        <p><button id="diag-busca-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
-        <ul id="diag-busca-list" class="diag-list" aria-label="Solicitações encontradas"></ul>
-      </div>
-      <div id="diag-solicitacao" role="tabpanel" aria-labelledby="diag-kind-solicitacao" class="diag-section" hidden>
-        <div class="sql-bar">
-          <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
-          <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>
-          <button id="diag-sol-run" type="button" class="button-primary" disabled>Diagnosticar</button>
-        </div>
-        <p id="diag-sol-note" class="directory-note" hidden></p>
-        <pre id="diag-sol-out" class="diag-log" tabindex="0" aria-label="Diagnóstico da solicitação"></pre>
-        <details id="diag-sol-rat" class="sql-box" hidden>
-          <summary>Descrição para o RAT</summary>
-          <p class="directory-note">Na estrutura do RAT da Strategi, em linguagem do cliente. O que o diagnóstico não sabe fica como [confirmar: ...]. Escreva abaixo o que você fez, um item por linha, e atualize.</p>
-          <label class="diag-rat-feito">O que foi feito além da análise<textarea id="diag-sol-feito" rows="3" maxlength="4000" spellcheck="true" aria-label="O que foi feito além da análise, um item por linha"></textarea></label>
-          <p><button id="diag-sol-rat-run" type="button" class="button-small">Atualizar descrição</button> <button id="diag-sol-rat-copy" type="button" class="button-small">Copiar</button></p>
-          <pre id="diag-sol-rat-out" class="diag-log" tabindex="0" aria-label="Descrição para o RAT"></pre>
+        <details id="sup-opcoes" class="sql-box">
+          <summary>Opções da leitura (processo, prazo, incluir quem está com pessoa, atualização automática)</summary>
+          <div class="sql-bar">
+            <label>Processo<input id="diag-fila-processo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="todos" aria-label="Filtrar por processo"></label>
+            <label>Parada há<select id="diag-fila-parada" aria-label="Tarefa humana parada há"><option value="" selected>Prazo configurado (padrão 3 dias)</option><option value="12h">12 horas, todos os processos</option><option value="3d">3 dias, todos os processos</option><option value="7d">7 dias, todos os processos</option></select></label>
+            <label class="diag-check"><input type="checkbox" id="diag-fila-todas"> Incluir as que estão com pessoa</label>
+            <label class="diag-check"><input type="checkbox" id="diag-fila-auto"> Atualizar a cada 60 s</label>
+          </div>
         </details>
-        <div id="diag-sol-codigo" hidden><h3 class="diag-subtitle">Código envolvido nas falhas</h3><ul id="diag-sol-codigo-list" class="diag-list"></ul></div>
-        <details id="diag-sol-tempo" class="sql-box" hidden><summary>Linha do tempo</summary><ul id="diag-sol-tempo-list" class="diag-list"></ul></details>
-        <details id="diag-sol-campos" class="sql-box" hidden><summary>Campos do formulário</summary><ul id="diag-sol-campos-list" class="diag-list"></ul></details>
+        <p id="diag-fila-note" class="directory-note" hidden></p>
+        <div class="sup-cols">
+          <div class="sup-esq">
+            <p id="diag-fila-summary" class="directory-note" role="status" hidden></p>
+            <p><button id="diag-fila-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
+            <ul id="diag-fila-list" class="diag-list" aria-label="Solicitações que pedem o suporte"></ul>
+            <details id="sup-avancada" class="sql-box">
+              <summary>Busca avançada (inclui finalizadas e canceladas)</summary>
+              <div class="sql-bar">
+                <label>Processo<input id="diag-busca-processo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="todos" aria-label="Processo"></label>
+                <label>Situação<select id="diag-busca-status" aria-label="Situação"><option value="todas">Todas</option><option value="aberta">Abertas</option><option value="finalizada">Finalizadas</option><option value="cancelada">Canceladas</option></select></label>
+                <label>Solicitante<input id="diag-busca-solicitante" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="login de quem abriu" aria-label="Solicitante"></label>
+                <label>Versão<input id="diag-busca-versao" type="number" min="1" step="1" aria-label="Versão do processo"></label>
+                <label>Aberta de<input id="diag-busca-desde" type="date" aria-label="Aberta a partir de"></label>
+                <label>até<input id="diag-busca-ate" type="date" aria-label="Aberta até"></label>
+                <button id="diag-busca-run" type="button" class="button-primary" disabled>Buscar</button>
+              </div>
+              <p id="diag-busca-note" class="directory-note" hidden></p>
+              <p id="diag-busca-summary" class="directory-note" role="status" hidden></p>
+              <p><button id="diag-busca-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
+              <ul id="diag-busca-list" class="diag-list" aria-label="Solicitações encontradas"></ul>
+            </details>
+            <details id="sup-geral" class="sql-box">
+              <summary>Visão geral por processo e versão</summary>
+              <div class="sql-bar">
+                <label>Parada há<select id="diag-saude-parada" aria-label="Tarefa humana parada há"><option value="" selected>Prazo configurado (padrão 3 dias)</option><option value="12h">12 horas, todos os processos</option><option value="3d">3 dias, todos os processos</option><option value="7d">7 dias, todos os processos</option></select></label>
+                <button id="diag-saude-run" type="button" class="button-primary" disabled>Ver painel</button>
+              </div>
+              <p id="diag-saude-note" class="directory-note" hidden></p>
+              <p id="diag-saude-summary" class="directory-note" role="status" hidden></p>
+              <p><button id="diag-saude-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
+              <ul id="diag-saude-list" class="diag-list" aria-label="Saúde por processo"></ul>
+            </details>
+          </div>
+          <div class="sup-dir" id="sup-detalhe">
+            <p id="sup-vazio" class="directory-note">Escolha uma solicitação na fila ou digite o número.</p>
+            <p id="sup-frase" class="sup-frase" hidden></p>
+            <div id="sup-acoes" class="sup-acoes" hidden><button id="sup-copiar-diagnostico" type="button" class="button-small">Copiar diagnóstico</button> <button id="sup-copiar-rat" type="button" class="button-small">Copiar descrição do RAT</button></div>
+              <div class="sql-bar">
+                <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
+                <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>
+                <button id="diag-sol-run" type="button" class="button-primary" disabled>Diagnosticar</button>
+              </div>
+              <p id="diag-sol-note" class="directory-note" hidden></p>
+              <pre id="diag-sol-out" class="diag-log" tabindex="0" aria-label="Diagnóstico da solicitação"></pre>
+              <details id="diag-sol-rat" class="sql-box" hidden>
+                <summary>Descrição para o RAT</summary>
+                <p class="directory-note">Na estrutura do RAT da Strategi, em linguagem do cliente. O que o diagnóstico não sabe fica como [confirmar: ...]. Escreva abaixo o que você fez, um item por linha, e atualize.</p>
+                <label class="diag-rat-feito">O que foi feito além da análise<textarea id="diag-sol-feito" rows="3" maxlength="4000" spellcheck="true" aria-label="O que foi feito além da análise, um item por linha"></textarea></label>
+                <p><button id="diag-sol-rat-run" type="button" class="button-small">Atualizar descrição</button> <button id="diag-sol-rat-copy" type="button" class="button-small">Copiar</button></p>
+                <pre id="diag-sol-rat-out" class="diag-log" tabindex="0" aria-label="Descrição para o RAT"></pre>
+              </details>
+              <div id="diag-sol-codigo" hidden><h3 class="diag-subtitle">Código envolvido nas falhas</h3><ul id="diag-sol-codigo-list" class="diag-list"></ul></div>
+              <details id="diag-sol-tempo" class="sql-box" hidden><summary>Linha do tempo</summary><ul id="diag-sol-tempo-list" class="diag-list"></ul></details>
+              <details id="diag-sol-campos" class="sql-box" hidden><summary>Campos do formulário</summary><ul id="diag-sol-campos-list" class="diag-list"></ul></details>
+          </div>
+        </div>
       </div>
     </section>
     <section id="servidor-panel" class="diag-panel" role="tabpanel" aria-labelledby="servidor-tab" hidden>

@@ -1395,9 +1395,21 @@ o `--dry-run` depois (produção pede a senha digitada).
   lugar do repositório (ambíguo, não se escolhe), item que não deu para ler, e o que existe só no destino (não se mexe).
 - **Não compara** formulários, diagramas (o desenho), widgets nem layouts: confira esses à parte.
 
-## Aba Diagnóstico na tela (`fluigctl ui`)
+## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 
-A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do terminal. As ferramentas são agrupadas em **Código**, **Servidor** e **Suporte**. Tudo nela **só lê**:
+O menu da esquerda é por tarefa: **Desenvolver** (Arquivos, Integrações, Consulta SQL, **Qualidade**), **Suporte** (**Solicitações**),
+**Servidor** (**Log e comparação**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
+Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
+
+- **Cabeçalho que segue a área.** Em Solicitações e Servidor aparece só o **Cliente** (a conexão), com os últimos usados primeiro;
+  o workspace só aparece em Desenvolver. Quando a conexão é de produção, uma **faixa amarela** fica fixa no topo em qualquer área.
+- **Solicitações é uma tela só, em duas colunas.** À esquerda a fila (lista sozinha ao abrir), com uma faixa de resumo (por situação
+  e por processo) que filtra, a busca (um número com Enter abre a solicitação), agrupar e ordenar; à direita, o diagnóstico da
+  solicitação escolhida. A busca avançada (inclui finalizadas e canceladas) e a visão geral por processo e versão são blocos
+  recolhíveis da mesma tela. As situações têm nome de situação, e só o erro de integração é vermelho (a regra e o nome técnico
+  ficam na dica).
+
+As ferramentas, uma a uma:
 
 - **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de
   erros e avisos e a lista do que cada regra confere. Mostra até 500 achados na tela (o resto, pelo terminal).
@@ -1410,8 +1422,8 @@ A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do t
   depois. **A tela não instala o dataset de log**: se faltar, ela mostra o comando `fluigctl logs install`.
 - **Integrações no log** é o `fluigctl logs summary`: as chamadas lentas por operação e os erros que citam um dataset, no período
   escolhido. Precisa do dataset de log; a tela não o instala.
-- **Saúde da fila** é o `fluigctl request health`: o painel por processo com o passivo de versão; *Ver fila* abre a fila daquele
-  processo e *Baixar planilha* leva o painel para o Excel.
+- **Visão geral por processo e versão** (em Solicitações) é o `fluigctl request health`: o painel por processo com o passivo de
+  versão; *Ver fila* abre a fila daquele processo e *Baixar planilha* leva o painel para o Excel.
 - **Fila do suporte** é o `fluigctl request stuck`: as solicitações abertas que pedem o suporte (parada, falhou, sem dono), com o
   resumo por marca e as que estão em versão anterior do processo; filtre por processo e pelo prazo de parada de tarefa humana, ou
   inclua as que estão com pessoa. *Baixar planilha* leva para o Excel **o que o filtro e a ordem deixam ver**. A segunda leitura com os mesmos filtros marca as **NOVAS** e diz quantas saíram desde a anterior; *Atualizar a cada 60 s* repete a leitura sozinha (só com a ferramenta aberta e a aba visível, e desliga ao sair dela, trocar a conexão ou dar erro). As leituras são só consulta, mas 60 s é o mínimo para não pesar no servidor. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do

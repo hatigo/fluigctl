@@ -67,8 +67,13 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   const escolhe = (id: string, valor: string) => b.evaluate(`(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(valor)};s.dispatchEvent(new Event("change"))})()`);
   await b.waitFor('!document.querySelector("#context-project").disabled');
   const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor', integracoes: 'servidor', comparar: 'servidor' };
-  /** Abre uma ferramenta: primeiro a área do menu a que ela pertence, depois a ferramenta. */
-  const abre = async (kind: string) => { await b.click(`#${AREA[kind]}-tab`); await b.waitFor(`!document.querySelector("#${AREA[kind]}-panel").hidden`); await b.click(`#diag-kind-${kind}`); };
+  /** Abre uma ferramenta: primeiro a área do menu a que ela pertence; no Suporte, busca e visão geral são blocos recolhíveis da mesma tela. */
+  const abre = async (kind: string) => {
+    await b.click(`#${AREA[kind]}-tab`); await b.waitFor(`!document.querySelector("#${AREA[kind]}-panel").hidden`);
+    if (kind === 'busca') await b.evaluate('document.getElementById("sup-avancada").open = true');
+    else if (kind === 'saude') await b.evaluate('document.getElementById("sup-geral").open = true');
+    else if (!['fila', 'solicitacao'].includes(kind)) await b.click(`#diag-kind-${kind}`);
+  };
   await b.click('#qualidade-tab');
   await b.waitFor('!document.querySelector("#qualidade-panel").hidden');
 
@@ -175,7 +180,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await b.evaluate<string>('window.__baixados[0].text()', true), /<t xml:space="preserve">p<\/t>/);
     assert.match(await b.evaluate<string>('window.__nomes[0]'), /^saude-fila-\d{8}-\d{6}\.xlsx$/);
     await b.evaluate('document.querySelector("#diag-saude-list .diag-item button").click()');
-    await b.waitFor('!document.getElementById("diag-fila").hidden && document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
+    await b.waitFor('!document.getElementById("diag-fila").hidden && document.querySelectorAll("#diag-fila-list .sup-row").length === 2');
     assert.equal(await b.evaluate('document.getElementById("diag-fila-processo").value'), 'p');
     await b.fill('diag-fila-processo', '');
   });
@@ -185,55 +190,72 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await texto('#diag-conn'), /^Conexão Fluig: hml\./);
     assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled'), false);
     await b.click('#diag-fila-run');
-    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
-    assert.match(await texto('#diag-fila-summary'), /2 aberta\(s\) · 1 PARADA · 0 FALHOU · 1 SEM-DONO · 0 COM-PESSOA · 0 em versão anterior/);
-    const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-item")].map(li=>li.querySelector(".diag-where").textContent))')) as string[];
-    assert.match(linhas[0]!, /^#31 {2}p v9 {2}há 5 d$/);
-    assert.match(linhas[1]!, /^#32 {2}p v9 {2}há 30 min$/);
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length === 2');
+    assert.match(await texto('#diag-fila-summary'), /2 aberta\(s\) · 1 etapa automática sem andar · 1 aguardando alguém do grupo assumir · 0 em versão anterior/);
+    const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .sup-row")].map(li=>[...li.querySelectorAll(".sup-row-topo > span")].map(s=>s.textContent).join(" ")))')) as string[];
+    assert.deepEqual(linhas, ['#31 p v9 há 5 d', '#32 p v9 há 30 min']);
+    // Duas linhas por solicitação; só o que falhou é vermelho (aqui nada falhou: âmbar para as duas).
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .sup-row")].map(li=>[...li.querySelectorAll(".sup-row-baixo .marca")].map(m=>m.textContent+"/"+m.dataset.tom)))')), [['Aguardando alguém do grupo assumir/aviso'], ['Etapa automática sem andar/aviso']]);
+    // A faixa de resumo filtra a fila por marca e por processo.
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sup-chips .sup-chip")].map(c=>c.textContent))')), ['Todas 2', 'Etapa automática sem andar 1', 'Aguardando alguém do grupo assumir 1', 'p 2']);
+    await b.evaluate('[...document.querySelectorAll("#sup-chips .sup-chip")].find(c=>c.textContent.startsWith("Etapa")).click()');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length === 1');
+    await b.evaluate('[...document.querySelectorAll("#sup-chips .sup-chip")].find(c=>c.textContent.startsWith("Todas")).click()');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length === 2');
     // Agrupar, ordenar e filtrar acontece na tela, sem ler o servidor de novo.
-    assert.equal(await b.evaluate('document.getElementById("diag-fila-view").hidden'), false);
     assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list > li > .diag-group").length'), 1, 'sem erro registrado, um grupo só');
     await escolhe('diag-fila-agrupar', 'processo');
     assert.match(await texto('#diag-fila-list .diag-group > summary'), /^2 · p$/);
     await escolhe('diag-fila-agrupar', 'marca');
-    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-group > summary")].map(e=>e.textContent).sort())')), ['1 · PARADA', '1 · SEM-DONO']);
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-group > summary")].map(e=>e.textContent).sort())')), ['1 · Aguardando alguém do grupo assumir', '1 · Etapa automática sem andar']);
     await escolhe('diag-fila-agrupar', '');
     await escolhe('diag-fila-ordem', 'recentes');
-    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-where")].map(e=>e.textContent.split(" ")[0]))')), ['#32', '#31']);
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .sup-row-id")].map(e=>e.textContent))')), ['#32', '#31']);
     // Uma segunda leitura (mesmos filtros) diz o que é novo; a atualização automática só liga depois de listar e desliga ao sair.
-    assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-nova").length'), 0, 'na primeira leitura nada é novo');
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list .marca[data-tom=novo]").length'), 0, 'na primeira leitura nada é novo');
     filaMaisUma = true;
     await b.click('#diag-fila-run');
     await b.waitFor('/1 nova\\(s\\), 0 a menos/.test(document.getElementById("diag-fila-summary").textContent)');
-    assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-nova").length'), 1);
-    assert.equal(await b.evaluate('document.querySelector("#diag-fila-list .diag-nova").closest(".diag-item").querySelector(".diag-where").textContent.startsWith("#33")'), true);
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list .marca[data-tom=novo]").length'), 1);
+    assert.equal(await b.evaluate('document.querySelector("#diag-fila-list .marca[data-tom=novo]").closest(".sup-row").querySelector(".sup-row-id").textContent'), '#33');
     await b.evaluate('document.getElementById("diag-fila-auto").click()');
     assert.equal(await b.evaluate('document.getElementById("diag-fila-auto").checked'), true);
     assert.match(await texto('#diag-status'), /Atualizando a fila a cada 60 s/);
-    await abre('busca');
-    assert.equal(await b.evaluate('document.getElementById("diag-fila-auto").checked'), false, 'sair da ferramenta desliga a atualização');
+    await abre('log');
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-auto").checked'), false, 'sair do Suporte desliga a atualização');
     await abre('fila');
     filaMaisUma = false;
     await b.click('#diag-fila-run');
     await b.waitFor('/0 nova\\(s\\), 1 a menos/.test(document.getElementById("diag-fila-summary").textContent)');
     await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
     await b.fill('diag-fila-texto', 'envia');
-    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 1');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length === 1');
     await b.click('#diag-fila-xlsx');
     const planilha = await b.evaluate<string>('window.__baixados[0].text()', true);
     assert.match(planilha, /Envia e-mail/);
     assert.ok(!/Aprovar/.test(planilha), 'a planilha leva só o que o filtro deixa ver');
     assert.match(await b.evaluate<string>('window.__nomes[0]'), /^fila-suporte-\d{8}-\d{6}\.xlsx$/);
     await b.fill('diag-fila-texto', '');
-    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length === 2');
     await b.fill('diag-fila-texto', 'envia');
-    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 1');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length === 1');
     assert.match(await texto('#diag-fila-summary'), /1 no filtro/);
     await b.fill('diag-fila-texto', '');
-    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
-    await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-item button")[0].click()');
-    await b.waitFor('!document.getElementById("diag-solicitacao").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length === 2');
+    await b.evaluate('document.querySelectorAll("#diag-fila-list .sup-row")[0].click()');
+    await b.waitFor('/RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
+    assert.equal(await b.evaluate('document.querySelector("#diag-fila-list .sup-row[aria-current=true] .sup-row-id").textContent'), '#32', 'a linha aberta fica marcada');
+    assert.equal(await b.evaluate('document.getElementById("sup-vazio").hidden'), true);
+    assert.match(await texto('#sup-frase'), /^#32 · p v9 · aberta, na service task "Envia e-mail" há 30 min/);
+    assert.equal(await b.evaluate('document.getElementById("sup-acoes").hidden'), false);
+    // Na caixa de busca, um número e Enter abre a solicitação sem passar pela fila.
+    await b.evaluate('document.getElementById("diag-sol-numero").value = ""; document.getElementById("diag-sol-out").textContent = ""');
+    await b.fill('diag-fila-texto', '32');
+    await b.evaluate('document.getElementById("diag-fila-texto").focus()');
+    await b.key('\uE007');
+    await b.waitFor('/RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
+    await b.fill('diag-fila-texto', '');
     assert.match(await texto('#diag-sol-out'), /^solicitação 32 {2}p v9 \(em uso: v9\)\n\nRESUMO {2}aberta, na service task "Envia e-mail" há 30 min/);
     assert.match(await texto('#diag-status'), /Solicitação 32: aberta\./);
     assert.equal(await b.evaluate('document.getElementById("diag-sol-rat").hidden'), false);
@@ -258,18 +280,17 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("diag-busca-run").disabled'), false);
     await b.fill('diag-busca-solicitante', 'ana');
     await b.click('#diag-busca-run');
-    await b.waitFor('document.querySelectorAll("#diag-busca-list .diag-item").length === 2');
+    await b.waitFor('document.querySelectorAll("#diag-busca-list .sup-row").length === 2');
     assert.match(await texto('#diag-busca-summary'), /^2 solicitação\(ões\) encontrada\(s\)$/);
-    const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-busca-list .diag-item")].map(li=>[li.querySelector(".diag-sev").textContent,li.querySelector(".diag-where").textContent]))')) as string[][];
-    assert.deepEqual(linhas, [['aberta', '#32  p v9'], ['finalizada', '#20  p v8']]);
-    assert.equal(await b.evaluate('[...document.querySelectorAll("#diag-busca-list .diag-item button")].every(x=>x.getBoundingClientRect().height < 40 && x.textContent === "Diagnosticar")'), true, 'o botão não quebra o rótulo em duas linhas');
+    const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-busca-list .sup-row")].map(li=>[li.querySelector(".marca").textContent,li.querySelector(".sup-row-id").textContent,li.querySelector(".sup-row-proc").textContent]))')) as string[][];
+    assert.deepEqual(linhas, [['Aberta', '#32', 'p v9'], ['Finalizada', '#20', 'p v8']]);
     await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
     await b.click('#diag-busca-xlsx');
     assert.equal(await b.evaluate<string>('window.__baixados[0].arrayBuffer().then(a=>[...new Uint8Array(a).slice(0,4)].join(","))', true), '80,75,3,4', 'a planilha é um zip (PK)');
     assert.match(await b.evaluate<string>('window.__baixados[0].text()', true), /<t xml:space="preserve">ana<\/t>/);
     assert.match(await b.evaluate<string>('window.__nomes[0]'), /^solicitacoes-\d{8}-\d{6}\.xlsx$/);
-    await b.evaluate('document.querySelectorAll("#diag-busca-list .diag-item button")[0].click()');
-    await b.waitFor('!document.getElementById("diag-solicitacao").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
+    await b.evaluate('document.querySelectorAll("#diag-busca-list .sup-row")[0].click()');
+    await b.waitFor('/RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
     await escolhe('catalog-server', 'hml');
   });
@@ -291,7 +312,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("diag-prod") === null'), true, 'não há mais campo de senha para ler');
     assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled'), false);
     await b.click('#diag-fila-run');
-    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length >= 1');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length >= 1');
     for (const k of ['log', 'integracoes', 'saude', 'busca', 'solicitacao']) {
       await abre(k);
       assert.equal(await b.evaluate(`!document.getElementById("diag-${k === 'integracoes' ? 'int' : k === 'solicitacao' ? 'sol' : k}-run").disabled`), true, `${k} roda em produção`);

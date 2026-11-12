@@ -6,7 +6,7 @@ import { paraXlsx } from '/xlsx.js';
 
 export function initDiag({ $, api, context }) {
   /** As ferramentas de cada área do menu (Qualidade, Solicitações e Servidor): cada área tem o seu painel, o seu seletor e as suas seções. */
-  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila', 'busca', 'solicitacao', 'saude'], servidor: ['log', 'integracoes', 'comparar'] };
+  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila'], servidor: ['log', 'integracoes', 'comparar'] };
   const kinds = Object.values(FERRAMENTAS).flat();
   const areaDe = (k) => Object.keys(FERRAMENTAS).find((a) => FERRAMENTAS[a].includes(k));
   /** Cada área volta à última ferramenta que você usou nela. */
@@ -34,7 +34,8 @@ export function initDiag({ $, api, context }) {
     ultimaDaArea[area] = kind;
     if (kind !== 'log') stopFollow();
     currentKind = kind; status(''); if (kind !== 'fila') pararAtualizacao(); syncControls();
-    if (kind === 'comparar' || kind === 'log' || kind === 'integracoes' || kind === 'saude' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
+    if (kind === 'fila') void loadServers().then(autoListar);
+    else if (kind === 'comparar' || kind === 'log' || kind === 'integracoes') void loadServers();
     if (kind === 'lint') void loadRules();
   }
   for (const k of kinds) {
@@ -279,7 +280,7 @@ export function initDiag({ $, api, context }) {
   const GRUPOS = {
     causa: (i) => (i.causa ? [[i.causaChave || i.causa, i.causa]] : [[RESTO, RESTO]]),
     processo: (i) => [[i.processId, i.processId]],
-    marca: (i) => (i.marcas.length ? i.marcas : ['(sem marca)']).map((m) => [m, m]),
+    marca: (i) => (i.marcas.length ? i.marcas : ['(sem marca)']).map((m) => [m, (MARCAS[m] || {}).nome || m]),
     atividade: (i) => (i.estados.length ? i.estados : ['(sem atividade)']).map((e) => [e, e]),
   };
   const ORDENS = {
@@ -288,19 +289,60 @@ export function initDiag({ $, api, context }) {
     numero: (x, y) => x.id - y.id,
     processo: (x, y) => x.processId.localeCompare(y.processId) || y.idadeMs - x.idadeMs,
   };
+  /** As marcas, em linguagem de situação. O nome técnico fica na dica. A cor segue a gravidade: só o erro de integração é vermelho. */
+  const MARCAS = {
+    FALHOU: { nome: 'Erro na integração', tom: 'erro', dica: 'FALHOU: a service task deu erro e a solicitação já está na tarefa de tratamento.' },
+    PARADA: { nome: 'Etapa automática sem andar', tom: 'aviso', dica: 'PARADA: a service task espera o job do servidor há mais que o prazo (padrão 10 min).' },
+    'SEM-DONO': { nome: 'Aguardando alguém do grupo assumir', tom: 'aviso', dica: 'SEM-DONO: tarefa de pool que ninguém assumiu além do prazo (padrão 3 dias).' },
+    'COM-PESSOA': { nome: 'Aguardando uma pessoa decidir', tom: 'neutro', dica: 'COM-PESSOA: tarefa com uma pessoa além do prazo (padrão 3 dias).' },
+  };
+  const ORDEM_DAS_MARCAS = ['FALHOU', 'PARADA', 'SEM-DONO', 'COM-PESSOA'];
+  const chipDaMarca = (marca) => { const m = MARCAS[marca] || { nome: marca, tom: 'neutro', dica: '' }, c = el('span', 'marca', m.nome); c.dataset.tom = m.tom; c.title = m.dica; return c; };
+  let selecionada = null;
+  /** A linha da fila, em duas linhas: quem é e há quanto tempo; onde está e com quem. Clicar abre o diagnóstico ao lado. */
   function filaRow(i, semCausa = false) {
-    const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', i.marcas.join(' ')), body = el('div'), button = el('button', 'button-small', 'Diagnosticar');
-    sev.dataset.nivel = i.marcas.includes('FALHOU') || i.marcas.includes('PARADA') ? 'erro' : 'aviso'; button.type = 'button';
-    body.append(el('div', 'diag-where', `#${i.id}  ${i.processId} v${i.versao}${i.desatualizada ? ` (em uso: v${i.versaoEmUso})` : ''}  há ${idade(i.idadeMs)}`), el('div', '', `${i.estados.join(', ') || '—'} · ${i.responsaveis.join(', ') || '—'}${i.tentativaDaFalha ? ` · falhou na tentativa ${i.tentativaDaFalha}` : ''}`));
-    if (i.causa && !semCausa) body.append(el('div', 'diag-cause', i.causa));
-    if (diffFila && diffFila.novas.has(i.id)) body.firstChild.append(el('span', 'diag-nova', ' NOVA'));
-    button.addEventListener('click', () => { $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
-    li.append(sev, body, button); return li;
+    const li = el('li', 'sup-row'), topo = el('div', 'sup-row-topo'), baixo = el('div', 'sup-row-baixo');
+    li.tabIndex = 0; li.setAttribute('role', 'button'); li.dataset.id = String(i.id);
+    topo.append(el('span', 'sup-row-id', `#${i.id}`), el('span', 'sup-row-proc', `${i.processId} v${i.versao}${i.desatualizada ? ` (em uso: v${i.versaoEmUso})` : ''}`), el('span', 'sup-row-idade', `há ${idade(i.idadeMs)}`));
+    if (diffFila && diffFila.novas.has(i.id)) topo.append(el('span', 'marca', 'Nova')), topo.lastChild.dataset.tom = 'novo';
+    baixo.append(el('span', 'sup-row-onde', `${i.estados.join(', ') || '—'} · ${i.responsaveis.join(', ') || '—'}${i.tentativaDaFalha ? ` · tentativa ${i.tentativaDaFalha}` : ''}`));
+    for (const m of i.marcas) baixo.append(chipDaMarca(m));
+    li.append(topo, baixo);
+    if (i.causa && !semCausa) li.append(el('div', 'diag-cause', i.causa));
+    if (selecionada === i.id) li.setAttribute('aria-current', 'true');
+    const abrir = () => abrirSolicitacao(i.id);
+    li.addEventListener('click', abrir);
+    li.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); abrir(); } });
+    return li;
+  }
+  /** Abre o diagnóstico de uma solicitação no painel da direita e marca a linha escolhida. */
+  function abrirSolicitacao(id) {
+    selecionada = id;
+    $('diag-sol-numero').value = String(id);
+    for (const row of document.querySelectorAll('#suporte-panel .sup-row')) { if (row.dataset.id === String(id)) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current'); }
+    void runSolicitacao();
+  }
+  /** Os filtros dos chips (por marca e por processo) valem em cima do texto, do agrupamento e da ordem. */
+  let filtroMarca = '', filtroProcesso = '';
+  function renderChips() {
+    const caixa = $('sup-chips'); clear(caixa);
+    if (!fila) { caixa.hidden = true; return; }
+    caixa.hidden = false;
+    const chip = (rotulo, n, ativo, tom, onClick, dica) => { const b = el('button', 'sup-chip', `${rotulo} ${n}`); b.type = 'button'; b.setAttribute('aria-pressed', String(ativo)); if (tom) b.dataset.tom = tom; if (dica) b.title = dica; b.addEventListener('click', onClick); return b; };
+    const pedem = fila.itens.filter((i) => i.marcas.length).length;
+    caixa.append(chip('Todas', pedem, !filtroMarca && !filtroProcesso, '', () => { filtroMarca = ''; filtroProcesso = ''; renderChips(); renderFila(); }, 'Sem filtro'));
+    for (const m of ORDEM_DAS_MARCAS) {
+      const n = fila.porMarca[m] || 0; if (!n) continue;
+      caixa.append(chip(MARCAS[m].nome, n, filtroMarca === m, MARCAS[m].tom, () => { filtroMarca = filtroMarca === m ? '' : m; renderChips(); renderFila(); }, MARCAS[m].dica));
+    }
+    const porProcesso = new Map();
+    for (const i of fila.itens) porProcesso.set(i.processId, (porProcesso.get(i.processId) || 0) + 1);
+    for (const [proc, n] of [...porProcesso].sort((x, y) => y[1] - x[1]).slice(0, 8)) caixa.append(chip(proc, n, filtroProcesso === proc, 'processo', () => { filtroProcesso = filtroProcesso === proc ? '' : proc; renderChips(); renderFila(); }));
   }
   /** O que o filtro e a ordem deixam ver. */
   function visibleFila() {
     const termo = $('diag-fila-texto').value.trim().toLowerCase();
-    return fila.itens.filter((i) => !termo || [`#${i.id}`, String(i.id), i.processId, ...i.estados, ...i.responsaveis, ...i.marcas, i.causa || ''].some((t) => t.toLowerCase().includes(termo))).sort(ORDENS[$('diag-fila-ordem').value]);
+    return fila.itens.filter((i) => (!filtroMarca || i.marcas.includes(filtroMarca)) && (!filtroProcesso || i.processId === filtroProcesso)).filter((i) => !termo || [`#${i.id}`, String(i.id), i.processId, ...i.estados, ...i.responsaveis, ...i.marcas, ...i.marcas.map((m) => (MARCAS[m] || {}).nome || ''), i.causa || ''].some((t) => t.toLowerCase().includes(termo))).sort(ORDENS[$('diag-fila-ordem').value]);
   }
   /** Filtra, agrupa e ordena no navegador, sem ler o servidor de novo. */
   function renderFila() {
@@ -310,7 +352,7 @@ export function initDiag({ $, api, context }) {
     const itens = visibleFila();
     const agrupar = GRUPOS[$('diag-fila-agrupar').value];
     const resumo = $('diag-fila-summary'); resumo.hidden = false;
-    resumo.textContent = `${fila.abertas} aberta(s) · ${Object.entries(fila.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${fila.desatualizadas} em versão anterior${fila.truncado ? ` · lidas ${fila.itens.length} de ${fila.totalItens}` : ''}${termo ? ` · ${itens.length} no filtro` : ''}${diffFila ? ` · desde ${diffFila.desde}: ${diffFila.novas.size} nova(s), ${diffFila.sairam} a menos` : ''}`;
+    resumo.textContent = `${fila.abertas} aberta(s) · ${ORDEM_DAS_MARCAS.filter((m) => fila.porMarca[m]).map((m) => `${fila.porMarca[m]} ${MARCAS[m].nome.toLowerCase()}`).join(' · ') || 'nenhuma pede ajuda'} · ${fila.desatualizadas} em versão anterior${fila.truncado ? ` · lidas ${fila.itens.length} de ${fila.totalItens}` : ''}${termo ? ` · ${itens.length} no filtro` : ''}${diffFila ? ` · desde ${diffFila.desde}: ${diffFila.novas.size} nova(s), ${diffFila.sairam} a menos` : ''}`;
     if (!agrupar) { for (const i of itens) list.append(filaRow(i)); return; }
     const grupos = new Map();
     for (const i of itens) for (const [chave, nome] of agrupar(i)) { const g = grupos.get(chave) || { nome, membros: [] }; g.membros.push(i); grupos.set(chave, g); }
@@ -322,6 +364,8 @@ export function initDiag({ $, api, context }) {
     }
   }
   for (const id of ['diag-fila-texto', 'diag-fila-agrupar', 'diag-fila-ordem']) for (const ev of ['input', 'change']) $(id).addEventListener(ev, renderFila);
+  // Na caixa de busca, um número e Enter abre aquela solicitação (esteja ou não na fila); texto filtra a fila.
+  $('diag-fila-texto').addEventListener('keydown', (event) => { if (event.key === 'Enter' && /^#?\d+$/.test($('diag-fila-texto').value.trim())) { event.preventDefault(); abrirSolicitacao(Number($('diag-fila-texto').value.trim().replace('#', ''))); } });
 
   const SITUACAO = { aberta: 'aberta', cancelada: 'cancelada', finalizada: 'finalizada' };
   const segs = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${Number.isInteger(n) ? n : n.toFixed(1)} s`);
@@ -381,7 +425,7 @@ export function initDiag({ $, api, context }) {
         sev.dataset.nivel = p.problemas ? 'erro' : 'info'; button.type = 'button';
         const versoes = p.versoes.slice(0, 8).map((v) => `v${v.versao}${v.versao === p.versaoEmUso ? '*' : ''}×${v.abertas}`).join(' ') + (p.versoes.length > 8 ? ` … +${p.versoes.length - 8}` : '');
         body.append(el('div', 'diag-where', p.processId), el('div', '', `${p.abertas} aberta(s) · ${p.problemas} pedem o suporte${p.problemas ? ` (${Object.entries(p.porMarca).filter(([, n]) => n).map(([m, n]) => `${n} ${m}`).join(' · ')}; a mais antiga há ${idade(p.maisAntigaMs)})` : ''} · ${p.desatualizadas} em versão anterior`), el('div', 'diag-cause', `versões abertas (em uso: *): ${versoes}`));
-        button.addEventListener('click', () => { $('diag-fila-processo').value = p.processId; showKind('fila'); void runFila(); });
+        button.addEventListener('click', () => { $('diag-fila-processo').value = p.processId; $('sup-opcoes').open = true; showKind('fila'); void runFila(); });
         li.append(sev, body, button); list.append(li);
       }
       status(ateAs(), 'success');
@@ -404,11 +448,16 @@ export function initDiag({ $, api, context }) {
       achadas = r.achadas; $('diag-busca-xlsx').hidden = !r.achadas.length;
       const list = $('diag-busca-list'), dia = (ms) => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
       for (const a of r.achadas) {
-        const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', SITUACAO[a.situacao] || a.situacao), body2 = el('div'), button = el('button', 'button-small', 'Diagnosticar');
-        sev.dataset.nivel = a.situacao === 'aberta' ? 'aviso' : 'info'; button.type = 'button';
-        body2.append(el('div', 'diag-where', `#${a.id}  ${a.processId} v${a.versao}`), el('div', '', `${a.solicitante || '—'} · aberta em ${dia(a.abertaEmMs)}${a.fimMs ? ` · terminou em ${dia(a.fimMs)}` : ` · há ${idade(Date.now() - a.abertaEmMs)}`}`));
-        button.addEventListener('click', () => { $('diag-sol-numero').value = String(a.id); showKind('solicitacao'); void runSolicitacao(); });
-        li.append(sev, body2, button); list.append(li);
+        const li = el('li', 'sup-row'), topo = el('div', 'sup-row-topo'), baixo = el('div', 'sup-row-baixo');
+        li.tabIndex = 0; li.setAttribute('role', 'button'); li.dataset.id = String(a.id);
+        topo.append(el('span', 'sup-row-id', `#${a.id}`), el('span', 'sup-row-proc', `${a.processId} v${a.versao}`), el('span', 'sup-row-idade', a.fimMs ? `terminou em ${dia(a.fimMs)}` : `há ${idade(Date.now() - a.abertaEmMs)}`));
+        const sit = el('span', 'marca', { aberta: 'Aberta', cancelada: 'Cancelada', finalizada: 'Finalizada' }[a.situacao] || a.situacao); sit.dataset.tom = a.situacao === 'aberta' ? 'novo' : 'neutro';
+        baixo.append(el('span', 'sup-row-onde', `${a.solicitante || '—'} · aberta em ${dia(a.abertaEmMs)}`), sit);
+        li.append(topo, baixo);
+        const abrir = () => abrirSolicitacao(a.id);
+        li.addEventListener('click', abrir);
+        li.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); abrir(); } });
+        list.append(li);
       }
       status(ateAs(), 'success');
     } catch (error) { status(error.message, 'error'); }
@@ -417,8 +466,11 @@ export function initDiag({ $, api, context }) {
   $('diag-busca-run').addEventListener('click', () => void runBusca());
   for (const id of ['diag-busca-processo', 'diag-busca-status', 'diag-busca-solicitante', 'diag-busca-versao', 'diag-busca-desde', 'diag-busca-ate']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
 
+  /** Ao abrir o Suporte com uma conexão escolhida e nada lido dela, lista a fila sozinho: é a primeira coisa que se faz. */
+  function autoListar() { if (currentKind === 'fila' && !$('suporte-panel').hidden && catalog && contextServer() && !fila && !lendoFila) void runFila(); }
   /** A fila anterior, para dizer o que é novo e o que saiu entre uma leitura e a seguinte (a mesma conexão e os mesmos filtros). */
   const abertosFila = new Set();
+  let chaveAnterior = '';
   let anterior = null, diffFila = null, filaChave = '', timerFila = null, lendoFila = false;
   const chaveDaFila = (body) => JSON.stringify([body.server, body.processo || '', body.paradaHa || '', !!body.todas]);
   function pararAtualizacao() { if (timerFila) { clearInterval(timerFila); timerFila = null; } $('diag-fila-auto').checked = false; }
@@ -439,7 +491,7 @@ export function initDiag({ $, api, context }) {
       anterior = { ids, hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
       const resumo = $('diag-fila-summary'); resumo.hidden = false;
       resumo.textContent = `${r.abertas} aberta(s) · ${Object.entries(r.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${r.desatualizadas} em versão anterior${r.truncado ? ` · mostrando ${r.itens.length} de ${r.totalItens}` : ''}`;
-      fila = r; $('diag-fila-view').hidden = false; $('diag-fila-xlsx').hidden = !r.itens.length; renderFila();
+      fila = r; if (!anterior || filaChave !== chaveAnterior) { filtroMarca = ''; filtroProcesso = ''; } chaveAnterior = filaChave; renderChips(); $('diag-fila-xlsx').hidden = !r.itens.length; renderFila();
       status(r.itens.length ? ateAs() : 'Nenhuma solicitação pede atenção.', 'success');
     } catch (error) { if (auto) pararAtualizacao(); status(error.message, 'error'); }
     finally { lendoFila = false; syncControls(); }
@@ -489,13 +541,18 @@ export function initDiag({ $, api, context }) {
     const numero = Number($('diag-sol-numero').value), note = $('diag-sol-note'); note.hidden = true;
     if (!Number.isInteger(numero) || numero < 1) { status('Informe o número da solicitação.', 'error'); return; }
     if (numero !== feitoDe) { $('diag-sol-feito').value = ''; feitoDe = numero; } // o que foi feito numa solicitação não vai para o RAT de outra
-    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true;
+    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; $('sup-frase').hidden = true; $('sup-acoes').hidden = true; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true;
     try {
       const r = await post('/api/diag/solicitacao', { server: contextServer(), revision: catalog.revision, numero, log: $('diag-sol-log').checked, feito: feitoDaTela() });
-      $('diag-sol-out').textContent = r.texto; $('diag-sol-rat-out').textContent = r.rat; $('diag-sol-rat').hidden = false; renderDetalhes(r); status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
+      $('diag-sol-out').textContent = r.texto; $('diag-sol-rat-out').textContent = r.rat; $('diag-sol-rat').hidden = false; renderDetalhes(r); $('sup-vazio').hidden = true;
+      $('sup-frase').hidden = false; $('sup-frase').textContent = `#${numero} · ${r.diagnostico.processId} v${r.diagnostico.versao} · ${r.diagnostico.resumo}`; $('sup-acoes').hidden = false;
+      status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
+  const copiar = async (texto, ok) => { try { await navigator.clipboard.writeText(texto); status(ok, 'success'); } catch { status('Não consegui copiar: selecione o texto e copie.', 'error'); } };
+  $('sup-copiar-diagnostico').addEventListener('click', () => void copiar($('diag-sol-out').textContent, 'Diagnóstico copiado.'));
+  $('sup-copiar-rat').addEventListener('click', () => void copiar($('diag-sol-rat-out').textContent, 'Descrição do RAT copiada.'));
   $('diag-fila-run').addEventListener('click', () => void runFila());
   $('diag-fila-processo').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runFila(); } });
   $('diag-sol-run').addEventListener('click', () => void runSolicitacao());
@@ -508,9 +565,9 @@ export function initDiag({ $, api, context }) {
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       stopFollow(); pararAtualizacao(); anterior = null; diffFila = null; filaChave = ''; abertosFila.clear(); position = null; entries = []; renderLog();
-      clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
-      void loadServers();
+      void loadServers().then(autoListar);
     },
   };
 }
