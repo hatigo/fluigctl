@@ -274,6 +274,7 @@
         <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
         <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
         <button id="diag-kind-log" type="button" role="tab" aria-selected="false" aria-controls="diag-log" tabindex="-1">Log do servidor</button>
+        <button id="diag-kind-integracoes" type="button" role="tab" aria-selected="false" aria-controls="diag-integracoes" tabindex="-1">Integrações no log</button>
         <button id="diag-kind-saude" type="button" role="tab" aria-selected="false" aria-controls="diag-saude" tabindex="-1">Saúde da fila</button>
         <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
         <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
@@ -324,6 +325,18 @@
         </div>
         <p id="diag-log-note" class="directory-note" hidden></p>
         <pre id="diag-log-out" class="diag-log" tabindex="0" aria-label="Entradas do log"></pre>
+      </div>
+      <div id="diag-integracoes" role="tabpanel" aria-labelledby="diag-kind-integracoes" class="diag-section" hidden>
+        <div class="sql-bar">
+          <label>Período<select id="diag-int-desde" aria-label="Período do log"><option value="60">Última hora</option><option value="360">Últimas 6 horas</option><option value="1440" selected>Últimas 24 horas</option><option value="10080">Últimos 7 dias</option></select></label>
+          <button id="diag-int-run" type="button" class="button-primary" disabled>Resumir</button>
+        </div>
+        <p id="diag-int-note" class="directory-note" hidden></p>
+        <p id="diag-int-summary" class="directory-note" role="status" hidden></p>
+        <h3 id="diag-int-lentas-titulo" class="diag-subtitle" hidden>Chamadas lentas (o Fluig só anota o que passa de 1 s)</h3>
+        <ul id="diag-int-lentas" class="diag-list" aria-label="Chamadas lentas"></ul>
+        <h3 id="diag-int-erros-titulo" class="diag-subtitle" hidden>Erros e avisos que citam um dataset</h3>
+        <ul id="diag-int-erros" class="diag-list" aria-label="Erros de dataset"></ul>
       </div>
       <div id="diag-saude" role="tabpanel" aria-labelledby="diag-kind-saude" class="diag-section" hidden>
         <div class="sql-bar">

@@ -5,8 +5,8 @@
 import { paraXlsx } from '/xlsx.js';
 
 export function initDiag({ $, api, context }) {
-  const kinds = ['lint', 'usos', 'comparar', 'log', 'saude', 'fila', 'busca', 'solicitacao'];
-  const usaContexto = (k) => k === 'log' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
+  const kinds = ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao'];
+  const usaContexto = (k) => k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
   const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
@@ -24,7 +24,7 @@ export function initDiag({ $, api, context }) {
     }
     if (kind !== 'log') stopFollow();
     currentKind = kind; syncControls();
-    if (kind === 'comparar' || kind === 'log' || kind === 'saude' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
+    if (kind === 'comparar' || kind === 'log' || kind === 'integracoes' || kind === 'saude' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
     if (kind === 'lint') void loadRules();
   }
   for (const k of kinds) {
@@ -137,6 +137,7 @@ export function initDiag({ $, api, context }) {
     $('diag-log-follow').disabled = $('diag-log-run').disabled;
     $('diag-fila-run').disabled = !ok;
     $('diag-saude-run').disabled = !ok;
+    $('diag-int-run').disabled = !ok;
     $('diag-busca-run').disabled = !ok;
     $('diag-sol-run').disabled = !ok;
   }
@@ -309,6 +310,40 @@ export function initDiag({ $, api, context }) {
   for (const id of ['diag-fila-texto', 'diag-fila-agrupar', 'diag-fila-ordem']) for (const ev of ['input', 'change']) $(id).addEventListener(ev, renderFila);
 
   const SITUACAO = { aberta: 'aberta', cancelada: 'cancelada', finalizada: 'finalizada' };
+  const segs = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${Number.isInteger(n) ? n : n.toFixed(1)} s`);
+  function clearIntegracoes() { clear($('diag-int-lentas')); clear($('diag-int-erros')); for (const id of ['diag-int-summary', 'diag-int-note', 'diag-int-lentas-titulo', 'diag-int-erros-titulo']) $(id).hidden = true; }
+  async function runIntegracoes() {
+    $('diag-int-run').disabled = true; status('Lendo o log (três consultas)…', 'busy'); clearIntegracoes();
+    try {
+      const r = await post('/api/diag/resumo-log', { server: contextServer(), revision: catalog.revision, desdeMin: Number($('diag-int-desde').value) });
+      const note = $('diag-int-note');
+      if (r.blocked) { blockedNote(note, r); return; }
+      if (r.naoInstalado) { note.hidden = false; note.textContent = `${r.message} (a tela não instala: rode no terminal ${r.command}).`; status('O dataset de log não está instalado neste servidor.', 'error'); return; }
+      const resumo = $('diag-int-summary'); resumo.hidden = false;
+      resumo.textContent = `${r.entradasLentas} chamada(s) lenta(s)${r.primeira ? ` entre ${r.primeira} e ${r.ultima}` : ''} · ${r.entradasComErro} erro(s)/aviso(s) de dataset · o dataset lê até 4 MB do fim do log, então um período grande pode ficar incompleto`;
+      $('diag-int-lentas-titulo').hidden = false; $('diag-int-erros-titulo').hidden = false;
+      const lentas = $('diag-int-lentas');
+      if (!r.lentas.length) lentas.append(el('li', 'directory-note', 'Nenhuma chamada lenta no período lido.'));
+      for (const x of r.lentas) {
+        const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', `${x.chamadas}×`), body = el('div');
+        sev.dataset.nivel = x.maiorSeg >= 10 ? 'erro' : x.maiorSeg >= 3 ? 'aviso' : 'info';
+        body.append(el('div', 'diag-where', x.operacao), el('div', '', `soma ${segs(x.totalSeg)} · maior ${segs(x.maiorSeg)} · média ${segs(x.mediaSeg)}`));
+        li.append(sev, body); lentas.append(li);
+      }
+      const erros = $('diag-int-erros');
+      if (!r.erros.length) erros.append(el('li', 'directory-note', 'Nenhum erro ou aviso citando dataset no período lido.'));
+      for (const e of r.erros) {
+        const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', `${e.ocorrencias}×`), body = el('div');
+        sev.dataset.nivel = 'erro';
+        body.append(el('div', 'diag-where', `${e.dataset}  ${e.nivel}  último ${e.ultimaVez}`), el('div', 'diag-cause', e.exemplo));
+        li.append(sev, body); erros.append(li);
+      }
+      status(`${r.lentas.length} operação(ões) lenta(s), ${r.erros.length} erro(s) de dataset.`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { syncControls(); }
+  }
+  $('diag-int-run').addEventListener('click', () => void runIntegracoes());
+
   let saude = null;
   function xlsxDaSaude() {
     const colunas = ['Processo', 'Abertas', 'Pedem o suporte', 'PARADA', 'FALHOU', 'SEM-DONO', 'COM-PESSOA', 'Mais antiga (h)', 'Versão em uso', 'Em versão anterior', 'Versões abertas'];
@@ -431,7 +466,7 @@ export function initDiag({ $, api, context }) {
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       stopFollow(); position = null; entries = []; renderLog();
-      clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
       void loadServers();
     },

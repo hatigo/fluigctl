@@ -41,6 +41,9 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
       },
       logs: async (o) => {
         if (!instalado) throw new ErroLogFluig('o dataset dsFluigctlLog não está instalado em x', 3);
+        if (o.parametros.grep === 'executou por') return { entradas: ['2026-11-12 08:00:00,103 INFO  [com.fluig.monitoring.jschronos.JSChronos] (default task-1) DatasetFactory.getDataset.dsSTGA executou por 4 segundos'], posicao: 1, tamanho: 1, rotacionado: false, pulado: 0, arquivo: 'server.log' };
+        if (o.parametros.grep === '###') return { entradas: ['2026-11-12 09:00:00,500 ERROR [x.Y] (t) ### dsSTGA - erro: timeout 30'], posicao: 1, tamanho: 1, rotacionado: false, pulado: 0, arquivo: 'server.log' };
+        if (o.parametros.nivel === 'ERROR') return { entradas: [], posicao: 1, tamanho: 1, rotacionado: false, pulado: 0, arquivo: 'server.log' };
         posicoes.push(o.parametros.aPartirDe);
         const pos = o.parametros.aPartirDe;
         return pos === undefined ? { entradas: ['2026-11-11 10:00:00,000 ERROR [a] (t) primeira'], posicao: 10, tamanho: 10, rotacionado: false, pulado: 0, arquivo: 'C:\\fluig\\server.log' }
@@ -134,6 +137,24 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.click('#diag-log-run');
     await b.waitFor('!document.getElementById("diag-log-note").hidden');
     assert.match(await texto('#diag-log-note'), /a tela não instala: rode no terminal fluigctl logs install --server hml/);
+  });
+
+  await t.test('integrações no log: as chamadas lentas e os erros de dataset, e o aviso quando o dataset de log falta', async () => {
+    instalado = true;
+    await b.click('#diag-kind-integracoes');
+    await b.waitFor('!document.getElementById("diag-int-run").disabled');
+    await b.click('#diag-int-run');
+    await b.waitFor('document.querySelectorAll("#diag-int-lentas .diag-item").length === 1');
+    assert.match(await texto('#diag-int-lentas .diag-where'), /^DatasetFactory\.getDataset\.dsSTGA$/);
+    assert.match(await texto('#diag-int-lentas .diag-item div:last-child'), /soma 4 s · maior 4 s · média 4 s/);
+    assert.match(await texto('#diag-int-erros .diag-where'), /^dsSTGA {2}ERROR {2}último 2026-11-12 09:00:00$/);
+    assert.match(await texto('#diag-int-summary'), /^1 chamada\(s\) lenta\(s\) entre 2026-11-12 08:00:00 e 2026-11-12 08:00:00 · 1 erro\(s\)\/aviso\(s\) de dataset/);
+    instalado = false;
+    await b.click('#diag-int-run');
+    await b.waitFor('!document.getElementById("diag-int-note").hidden');
+    assert.match(await texto('#diag-int-note'), /a tela não instala: rode no terminal fluigctl logs install --server hml/);
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-int-lentas .diag-item").length'), 0, 'sem o dataset, nada de resultado antigo');
+    instalado = true;
   });
 
   await t.test('saúde da fila: o painel por processo, a planilha e "Ver fila" abrindo a fila daquele processo', async () => {
@@ -232,7 +253,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".diag-diff,.diag-log,pre")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
-    for (const kind of ['lint', 'usos', 'comparar', 'log', 'saude', 'fila', 'busca', 'solicitacao']) {
+    for (const kind of ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao']) {
       await b.click(`#diag-kind-${kind}`);
       for (const [w, h] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
         await b.viewport(w, h);

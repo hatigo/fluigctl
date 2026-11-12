@@ -6,6 +6,7 @@ import { abrirLeitorDeLog, caminhoDoDatasetLog, DATASET_LOG, DESCRICAO_DATASET_L
 import { confirmProduction } from '../guard.js';
 import { promptPassword } from '../prompt.js';
 import { semControle } from '../saida-segura.js';
+import { comandoLogsResumo, minutosDe, USO_LOGS_RESUMO } from './logs-resumo.js';
 import { instalarDataset } from './sql.js';
 
 export const USO_LOGS = `  fluigctl logs --server <nome> [--lines N] [--grep texto] [--level WARN] [--since 10m] [--follow] [--json]
@@ -14,16 +15,11 @@ export const USO_LOGS = `  fluigctl logs --server <nome> [--lines N] [--grep tex
       minutos. --follow acompanha o que o servidor escreve (Ctrl+C encerra). O log vem de um dataset
       (dsFluigctlLog) que o "logs install" instala. Esse dataset não tem chave nem restrição de usuário:
       quem consulta datasets do servidor consegue ler o server.log, que pode ter dados de usuários
+${USO_LOGS_RESUMO}
   fluigctl logs install --server <nome> [--dry-run]
       instala (ou atualiza) o dataset dsFluigctlLog no servidor Fluig. Em produção pede a senha digitada`;
 
-/** `90s`, `10m`, `2h`, `1d` em minutos (segundos sobem para o minuto inteiro seguinte). */
-export function minutosDe(texto: string): number {
-  const m = /^(\d+)([smhd])$/.exec(texto.trim());
-  if (!m || Number(m[1]) < 1) throw new ErroFluigctl('--since é um número com a unidade s, m, h ou d (exemplos: 90s, 10m, 2h, 1d)', 2);
-  const n = Number(m[1]);
-  return m[2] === 's' ? Math.ceil(n / 60) : m[2] === 'm' ? n : m[2] === 'h' ? n * 60 : n * 1440;
-}
+export { minutosDe };
 
 export interface Saida { entradas(lista: string[]): void; aviso(texto: string): void }
 
@@ -59,6 +55,7 @@ const dormir = (ms: number, sinal: AbortSignal): Promise<void> => new Promise((r
 
 export async function comandoLogs(argv: string[], deps: { leitor?: Parameters<typeof acompanharLog>[0]; sinal?: AbortSignal; esperar?: typeof dormir } = {}): Promise<void> {
   const [sub, ...resto] = argv;
+  if (sub === 'summary') return comandoLogsResumo(resto);
   if (sub === 'install') {
     return instalarDataset(resto, { nome: DATASET_LOG, descricao: DESCRICAO_DATASET_LOG, caminho: caminhoDoDatasetLog(), versao: versaoDoScriptLog() });
   }

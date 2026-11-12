@@ -5,6 +5,7 @@ import { lerProjeto } from '../commands/usages.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from '../commands/process-versions.js';
 import { carregarDados, montarFila, paraMs, type DadosDaFila } from '../commands/request-fila.js';
 import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from '../commands/prazos.js';
+import { lerEResumir } from '../commands/logs-resumo.js';
 import { carregarSaude } from '../commands/request-saude.js';
 import { carregarBusca, lerFiltros, montarBusca, type FiltrosDaBusca } from '../commands/request-find.js';
 import { diagnosticar, formatarDiagnostico, type Diagnostico } from '../commands/request-diagnose.js';
@@ -202,6 +203,26 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
           acesso.validate();
           return { blocked: false as const, ...saude };
         } catch (erro) { return falha(erro); }
+      });
+    },
+
+    /** `logs summary`: as chamadas lentas e os erros de dataset do server.log. Precisa do dataset de log; produção é bloqueada. */
+    resumoDoLog(body: unknown) {
+      const b = so(body, ['server', 'revision', 'desdeMin']);
+      if (b['desdeMin'] !== undefined && (typeof b['desdeMin'] !== 'number' || !Number.isInteger(b['desdeMin']) || b['desdeMin'] < 1 || b['desdeMin'] > 10_080)) return fail(400, 'Período inválido.');
+      return guarded(async () => {
+        const acesso = settings.access(b['server'], b['revision']);
+        const nome = String(b['server']);
+        if (acesso.server.prod) return bloqueado(nome, `fluigctl logs summary --server ${nome}`);
+        try {
+          const ler = (parametros: ParametrosDeLog) => (options.logs ?? (async (o) => abrirLeitorDeLog({ server: o.server, nome: o.nome, senha: o.senha }).ler(o.parametros)))({ server: acesso.server, nome, senha: acesso.password, parametros });
+          const resumo = await lerEResumir(ler, { ...(typeof b['desdeMin'] === 'number' ? { desdeMin: b['desdeMin'] } : {}), top: 30 });
+          acesso.validate();
+          return { blocked: false as const, naoInstalado: false as const, ...resumo };
+        } catch (erro) {
+          if (erro instanceof ErroLogFluig && erro.codigo === 3) return { blocked: false as const, naoInstalado: true as const, message: erro.message, command: `fluigctl logs install --server ${nome}` };
+          return falha(erro);
+        }
       });
     },
 

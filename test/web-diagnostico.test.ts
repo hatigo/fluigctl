@@ -138,7 +138,7 @@ test('log: devolve as entradas e a posição; sem o dataset auxiliar devolve o c
 
 test('as rotas exigem a sessão e a origem desta página', async (t) => {
   const h = await fixture(t), ctx = await h.contexto();
-  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/saude', '/api/diag/busca', '/api/diag/solicitacao']) {
+  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/saude', '/api/diag/resumo-log', '/api/diag/busca', '/api/diag/solicitacao']) {
     assert.equal((await h.post(rota, {}, ctx, {})).status, 403, `${rota} sem origem`);
     assert.equal((await h.post(rota, {}, ctx, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
     assert.equal((await fetch(h.origin + rota, { method: 'POST', headers: { origin: h.origin, 'content-type': 'application/json', ...ctx }, body: '{}' })).status, 401, `${rota} sem sessão`);
@@ -296,4 +296,23 @@ test('saúde: o painel por processo com as marcas e as versões, produção bloq
   const prod = await (await h.post('/api/diag/saude', { server: 'producao', revision: lista.revision }, ctx)).json();
   assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl request health --server producao']);
   for (const ruim of [{ paradaHa: '3 dias' }, { extra: 1 }]) assert.equal((await h.post('/api/diag/saude', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
+});
+
+test('resumo do log: as lentas e os erros de dataset; sem o dataset devolve o comando; produção bloqueada; período validado', async (t) => {
+  let instalado = true;
+  const h = await fixture(t, { logs: async (p) => {
+    if (!instalado) throw new ErroLogFluig('o dataset dsFluigctlLog não está instalado em x', 3);
+    const entradas = p.grep === 'executou por' ? ['2026-11-12 08:00:00,103 INFO  [com.fluig.monitoring.jschronos.JSChronos] (default task-1) DatasetFactory.getDataset.dsSTGA executou por 2 segundos'] : p.grep === '###' ? ['2026-11-12 09:00:00,500 ERROR [x.Y] (t) ### dsSTGA - erro: timeout 30'] : [];
+    return { entradas, posicao: 1, tamanho: 1, rotacionado: false, pulado: 0, arquivo: 'server.log' };
+  } });
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/resumo-log', { server: 'hml', revision: lista.revision, desdeMin: 60 }, ctx)).json();
+  assert.deepEqual([r.blocked, r.naoInstalado, r.lentas.map((l: { operacao: string; maiorSeg: number }) => [l.operacao, l.maiorSeg]), r.erros.map((e: { dataset: string }) => e.dataset)], [false, false, [['DatasetFactory.getDataset.dsSTGA', 2]], ['dsSTGA']]);
+  assert.ok(!JSON.stringify(r).includes(SENHA));
+  instalado = false;
+  const semLog = await (await h.post('/api/diag/resumo-log', { server: 'hml', revision: lista.revision }, ctx)).json();
+  assert.deepEqual([semLog.naoInstalado, semLog.command], [true, 'fluigctl logs install --server hml']);
+  const prod = await (await h.post('/api/diag/resumo-log', { server: 'producao', revision: lista.revision }, ctx)).json();
+  assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl logs summary --server producao']);
+  for (const ruim of [{ desdeMin: 0 }, { desdeMin: 99999 }, { desdeMin: '60' }, { extra: 1 }]) assert.equal((await h.post('/api/diag/resumo-log', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
 });

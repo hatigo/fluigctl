@@ -95,7 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
-| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura; produção fica de fora) | pronto; testada no navegador (as oito ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
+| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `logs summary`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura; produção fica de fora) | pronto; testada no navegador (as nove ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -1227,6 +1227,20 @@ task. Uma **entrada** é a linha com data e hora mais as linhas de continuação
 Cada leitura olha no máximo os últimos 4 MB do arquivo. O dataset só abre o `server.log` (o nome é fixo, nenhum
 caminho vem de fora), em modo leitura.
 
+**Resumo das integrações.** `fluigctl logs summary --server <nome> [--since 24h] [--top 15] [--json]` resume o log em duas listas:
+
+- as **chamadas lentas** que o próprio Fluig registra (o JSChronos anota as que passam de 1 s, no formato `DatasetFactory.getDataset.<dataset>
+  executou por 2 segundos`; também aparecem scripts de evento, `createDataset` e render de página), agrupadas por operação com
+  quantas vezes, a soma, a maior e a média. É o jeito de achar o dataset ou a sentença do RM que está pesando;
+- os **erros e avisos que citam um dataset**: o padrão `### dsX - erro: ...` dos datasets do projeto, ou um nome `ds...` numa linha
+  que fala de dataset, agrupados pela mensagem sem números (`timeout em 30 s` e `em 45 s` são o mesmo erro).
+
+Limites, medidos no homologação da Cetenco: o Fluig **só anota o que passa de 1 s**, então chamada rápida não aparece; falha de
+integração que o dataset trata sem `log.error` (devolve a linha `STATUS=ERROR` e segue) **não deixa rastro no log**, e o resumo só vê
+o que foi escrito; e o dataset lê no máximo 4 MB do fim do arquivo, então um período grande pode ficar incompleto. São três leituras
+(lentas, `###` e `ERROR`). Produção fica para o `fluigctl logs`, que pede a senha digitada. Na tela é a ferramenta **Integrações no
+log** da aba Diagnóstico.
+
 **Segurança.** O dataset não tem chave nem restrição de usuário, por escolha de quem instala: qualquer usuário que
 possa consultar datasets do servidor consegue ler o `server.log`, que pode ter dados de usuários e de processos.
 O aviso está no topo do script. Produção é pelo terminal e pede a senha digitada, tanto para instalar quanto para ler.
@@ -1364,7 +1378,7 @@ o `--dry-run` depois (produção pede a senha digitada).
 
 ## Aba Diagnóstico na tela (`fluigctl ui`)
 
-A aba **Diagnóstico** traz para a tela oito ferramentas que antes eram só do terminal. Tudo nela **só lê**:
+A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do terminal. Tudo nela **só lê**:
 
 - **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de
   erros e avisos e a lista do que cada regra confere. Mostra até 500 achados na tela (o resto, pelo terminal).
@@ -1375,6 +1389,8 @@ A aba **Diagnóstico** traz para a tela oito ferramentas que antes eram só do t
   lê tudo de novo). Scripts de processo são opcionais, porque são lentos.
 - **Log do servidor** é o `fluigctl logs`: entradas, texto, nível e período; *Acompanhar* lê a cada 2 s só o que foi escrito
   depois. **A tela não instala o dataset de log**: se faltar, ela mostra o comando `fluigctl logs install`.
+- **Integrações no log** é o `fluigctl logs summary`: as chamadas lentas por operação e os erros que citam um dataset, no período
+  escolhido. Precisa do dataset de log; a tela não o instala.
 - **Saúde da fila** é o `fluigctl request health`: o painel por processo com o passivo de versão; *Ver fila* abre a fila daquele
   processo e *Baixar planilha* leva o painel para o Excel.
 - **Fila do suporte** é o `fluigctl request stuck`: as solicitações abertas que pedem o suporte (parada, falhou, sem dono), com o
