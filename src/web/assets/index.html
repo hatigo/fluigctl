@@ -388,6 +388,13 @@
         </div>
         <p id="diag-sol-note" class="directory-note" hidden></p>
         <pre id="diag-sol-out" class="diag-log" tabindex="0" aria-label="Diagnóstico da solicitação"></pre>
+        <details id="diag-sol-rat" class="sql-box" hidden>
+          <summary>Descrição para o RAT</summary>
+          <p class="directory-note">Na estrutura do RAT da Strategi, em linguagem do cliente. O que o diagnóstico não sabe fica como [confirmar: ...]. Escreva abaixo o que você fez, um item por linha, e atualize.</p>
+          <label>O que foi feito além da análise<textarea id="diag-sol-feito" rows="3" maxlength="4000" spellcheck="true" aria-label="O que foi feito além da análise, um item por linha"></textarea></label>
+          <p><button id="diag-sol-rat-run" type="button" class="button-small">Atualizar descrição</button> <button id="diag-sol-rat-copy" type="button" class="button-small">Copiar</button></p>
+          <pre id="diag-sol-rat-out" class="diag-log" tabindex="0" aria-label="Descrição para o RAT"></pre>
+        </details>
         <div id="diag-sol-codigo" hidden><h3 class="diag-subtitle">Código envolvido nas falhas</h3><ul id="diag-sol-codigo-list" class="diag-list"></ul></div>
         <details id="diag-sol-tempo" class="sql-box" hidden><summary>Linha do tempo</summary><ul id="diag-sol-tempo-list" class="diag-list"></ul></details>
         <details id="diag-sol-campos" class="sql-box" hidden><summary>Campos do formulário</summary><ul id="diag-sol-campos-list" class="diag-list"></ul></details>

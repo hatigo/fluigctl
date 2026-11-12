@@ -194,6 +194,12 @@ test('solicitação: o diagnóstico escrito como no terminal, com o log se pedid
   assert.match(r.texto, /ATENÇÃO\n(?:.*\n)* {2}parada na service task "Envia e-mail" há 25 min/);
   assert.match(r.texto, /O QUE VALE RODAR \(nada disto foi executado\)/);
   assert.ok(!r.texto.includes('LOG DO SERVIDOR'));
+  assert.match(r.rat, /^Demanda apresentada\n\[confirmar: como o cliente relatou a demanda\] A solicitação 77 do processo "p" estava aberta/);
+  assert.ok(!r.rat.includes('Consultado o registro de funcionamento'), 'sem --log, o log não entra no RAT');
+  const comFeito = await (await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 77, feito: ['Reprocessada a etapa.'] }, ctx)).json();
+  assert.match(comFeito.rat, /- Reprocessada a etapa\.\n/);
+  assert.equal((await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 77, feito: 'x' }, ctx)).status, 400);
+  assert.equal((await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 77, feito: Array(21).fill('a') }, ctx)).status, 400);
   const comLog = await (await h.post('/api/diag/solicitacao', { server: 'hml', revision: lista.revision, numero: 77, log: true }, ctx)).json();
   assert.match(comLog.texto, /LOG DO SERVIDOR \(entradas que citam o número\)\n {2}2026-11-11 11:40:00,000 ERROR \[x\] \(t\) 77 falhou/);
   assert.deepEqual([pedidos[0]!.grep, pedidos[0]!.linhas], ['77', 15]);

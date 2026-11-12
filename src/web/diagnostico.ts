@@ -8,6 +8,7 @@ import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from '../commands/prazo
 import { lerEResumir } from '../commands/logs-resumo.js';
 import { carregarSaude } from '../commands/request-saude.js';
 import { carregarBusca, lerFiltros, montarBusca, type FiltrosDaBusca } from '../commands/request-find.js';
+import { redigirRat } from '../commands/request-rat.js';
 import { diagnosticar, formatarDiagnostico, type Diagnostico } from '../commands/request-diagnose.js';
 import { lerSolicitacao, type Solicitacao } from '../commands/request.js';
 import { compararLados, codigoDoProcesso, trechosDeDiferenca, type Lado } from '../compare/compare.js';
@@ -252,7 +253,9 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
 
     /** O diagnóstico de uma solicitação, já escrito como no terminal, com a seção de log se pedida. */
     solicitacao(project: Project, body: unknown) {
-      const b = so(body, ['server', 'revision', 'numero', 'log']);
+      const b = so(body, ['server', 'revision', 'numero', 'log', 'feito']);
+      const feito = b['feito'];
+      if (feito !== undefined && (!Array.isArray(feito) || feito.length > 20 || feito.some((f) => typeof f !== 'string' || f.length > 500))) return fail(400, 'O que foi feito: até 20 itens de até 500 caracteres.');
       if (typeof b['numero'] !== 'number' || !Number.isInteger(b['numero']) || b['numero'] < 1 || b['numero'] > 2_147_483_647) return fail(400, 'Informe o número da solicitação.');
       const numero = b['numero'];
       return guarded(async () => {
@@ -277,7 +280,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
             catch (erro) { if (erro instanceof ErroLogFluig && erro.codigo === 3) logs = { aviso: `o dataset de log não está instalado neste servidor: rode no terminal fluigctl logs install --server ${nome}` }; else throw erro; }
           }
           acesso.validate();
-          return { blocked: false as const, diagnostico: d, texto: formatarDiagnostico(d, agora, logs), ...detalhesDaSolicitacao(project, lido.solicitacao, d) };
+          return { blocked: false as const, diagnostico: d, texto: formatarDiagnostico(d, agora, logs), rat: redigirRat(d, agora, { feito: (feito as string[] | undefined) ?? [], logConsultado: !!logs && 'entradas' in logs }), ...detalhesDaSolicitacao(project, lido.solicitacao, d) };
         } catch (erro) { return falha(erro); }
       });
     },

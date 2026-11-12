@@ -253,6 +253,16 @@ uma data `2026-11-01`), da mais nova para a mais antiga; `--limite` (padrão 30)
 solicitante e versão são filtrados no servidor, e o **período é aplicado depois de ler**, porque a faixa por data não filtrou no
 Fluig medido (devolveu nada). O valor de um campo do formulário ainda não é filtro. `--xlsx arquivo.xlsx` grava a lista numa planilha. Só lê.
 
+**Descrição para o RAT.** `fluigctl request diagnose <número> --server <nome> --rat [--feito "o que você fez"]...` escreve só a
+**descrição do que foi feito**, na estrutura do RAT da Strategi (Demanda apresentada, Atividades realizadas, Sistemas e módulos
+envolvidos, Resultado do atendimento, Pendências e próximos passos) e em linguagem do cliente: sem código, tabela, campo nem erro
+técnico, e sem emoji. Título, data, horário, local, solicitante e responsáveis ficam com você (ou com a skill de RAT). Só entra o
+que o diagnóstico sabe (onde estava, há quanto tempo, falhas e tentativas, versão); o que ele não sabe, como a demanda nas palavras
+do cliente e o resultado, fica como `[confirmar: ...]`. Como o diagnóstico só lê, o texto **nunca diz que algo foi corrigido**: o que
+você executou entra pelo `--feito` (repetível), nas suas palavras. Na tela é o bloco *Descrição para o RAT* do Diagnosticar
+solicitação, com o campo "o que foi feito" (um item por linha, que não passa de uma solicitação para outra) e o botão *Copiar*.
+Revise antes de usar: o nome do processo sai como é no Fluig, não como o cliente o chama.
+
 O diagnóstico **só lê**: os comandos que ele sugere são impressos, nunca executados, e todo `request move` sugerido leva `--dry-run`.
 Cancelada ou finalizada diz quem, por quê e há quanto tempo, e que não há o que destravar.
 

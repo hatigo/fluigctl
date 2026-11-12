@@ -6,14 +6,17 @@ import { abrirLeitorDeLog, ErroLogFluig } from '../fluig/logs.js';
 import { semControle } from '../saida-segura.js';
 import { lerSolicitacao, type Movimento, type Solicitacao, type Tarefa } from './request.js';
 import { versoesDoProcesso } from './process-versions.js';
+import { redigirRat } from './request-rat.js';
 import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from './prazos.js';
 
-export const USO_DIAGNOSE = `  fluigctl request diagnose <número> --server <nome> [--log] [--json]
+export const USO_DIAGNOSE = `  fluigctl request diagnose <número> --server <nome> [--log] [--json | --rat [--feito "o que você fez"]...]
       por que uma solicitação está parada, em português: onde ela está agora (quem tem a tarefa e há quanto tempo; service task esperando o
       job do servidor; pool que ninguém assumiu), as falhas das service tasks com a mensagem limpa e o número da tentativa, os laços de
       retentativa, e se ela está numa versão anterior do processo. Termina com os comandos que vale rodar, só leitura ou com --dry-run:
       o diagnóstico NUNCA mexe na solicitação. --log acrescenta as entradas do server.log que citam o número (precisa do dataset de log;
-      em produção use o fluigctl logs, que pede a senha digitada)`;
+      em produção use o fluigctl logs, que pede a senha digitada). --rat escreve só a descrição do que foi feito, na estrutura do RAT
+      da Strategi e em linguagem do cliente (sem código, tabela ou erro técnico); o que o diagnóstico não sabe fica como [confirmar: ...]
+      e --feito (repetível) acrescenta, nas suas palavras, o que você executou. O texto nunca diz que algo foi corrigido`;
 
 export type TipoDePosicao = 'pessoa' | 'pool' | 'automatica' | 'sem-tarefa';
 export interface PosicaoAtual { sequencia: number; estado: number; nomeEstado: string; thread: number; desdeMs?: number; responsavel: string; tipo: TipoDePosicao; detalhe: string }
@@ -174,7 +177,9 @@ export function formatarDiagnostico(d: Diagnostico, agora: number, logs?: { entr
 }
 
 export async function comandoDiagnose(argv: string[], deps: { prazos?: string; ler?: typeof lerSolicitacao; agora?: () => number; versaoEmUso?: (processId: string) => Promise<number | undefined>; logs?: (p: { desdeMin: number; grep: string }) => Promise<{ entradas: string[] } | { aviso: string }> } = {}): Promise<void> {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, log: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } } });
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, log: { type: 'boolean', default: false }, json: { type: 'boolean', default: false }, rat: { type: 'boolean', default: false }, feito: { type: 'string', multiple: true } } });
+  if (values.rat && values.json) throw new ErroFluigctl('use só um entre --json e --rat', 2);
+  if (values.feito?.length && !values.rat) throw new ErroFluigctl('--feito vale só com --rat', 2);
   const numero = positionals[0];
   if (!numero || positionals.length !== 1 || !values.server || !/^\d+$/.test(numero)) throw new ErroFluigctl(`uso: fluigctl request diagnose <número> --server <nome> [--log] [--json]\n\n${USO_DIAGNOSE}`, 2);
   const server = resolveServer(loadConfig(), values.server);
@@ -195,5 +200,6 @@ export async function comandoDiagnose(argv: string[], deps: { prazos?: string; l
     }))({ desdeMin, grep: numero });
   }
   if (values.json) { console.log(JSON.stringify({ ...d, ...(logs ? { log: logs } : {}) }, null, 2)); return; }
+  if (values.rat) { console.log(redigirRat(d, agora, { feito: values.feito ?? [], logConsultado: !!logs && 'entradas' in logs })); return; }
   console.log(formatarDiagnostico(d, agora, logs));
 }

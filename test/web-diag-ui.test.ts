@@ -215,6 +215,12 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
     assert.match(await texto('#diag-sol-out'), /^solicitação 32 {2}p v9 \(em uso: v9\)\n\nRESUMO {2}aberta, na service task "Envia e-mail" há 30 min/);
     assert.match(await texto('#diag-status'), /Solicitação 32: aberta\./);
+    assert.equal(await b.evaluate('document.getElementById("diag-sol-rat").hidden'), false);
+    assert.match(await texto('#diag-sol-rat-out'), /^Demanda apresentada\n\[confirmar: como o cliente relatou a demanda\] A solicitação 32 do processo "p"/);
+    await b.evaluate('document.getElementById("diag-sol-rat").open = true');
+    await b.fill('diag-sol-feito', 'Reprocessada a etapa pelo suporte.');
+    await b.click('#diag-sol-rat-run');
+    await b.waitFor('/- Reprocessada a etapa pelo suporte\\./.test(document.getElementById("diag-sol-rat-out").textContent)');
     assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify(["diag-sol-tempo","diag-sol-campos","diag-sol-codigo"].map(id=>document.getElementById(id).hidden))')), [false, true, true], 'só a linha do tempo tem conteúdo');
     assert.match(await texto('#diag-sol-tempo-list'), /1\s+.*\(atual\)[\s\S]*Envia e-mail · System:Auto/);
     await b.evaluate('(()=>{const n=document.getElementById("diag-sol-numero");n.value="999";})()');

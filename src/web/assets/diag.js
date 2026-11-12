@@ -417,6 +417,13 @@ export function initDiag({ $, api, context }) {
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
+  let feitoDe = null;
+  const feitoDaTela = () => $('diag-sol-feito').value.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 20);
+  $('diag-sol-rat-run').addEventListener('click', () => void runSolicitacao());
+  $('diag-sol-rat-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('diag-sol-rat-out').textContent); status('Descrição copiada.', 'success'); }
+    catch { status('Não consegui copiar: selecione o texto e copie.', 'error'); }
+  });
   const quando = (ms) => (ms === undefined ? '' : new Date(ms).toLocaleString('pt-BR'));
   /** Código das falhas, linha do tempo e campos do formulário, abaixo do texto. Tudo vai ao DOM por textContent. */
   function renderDetalhes(r) {
@@ -447,11 +454,12 @@ export function initDiag({ $, api, context }) {
   async function runSolicitacao() {
     const numero = Number($('diag-sol-numero').value), note = $('diag-sol-note'); note.hidden = true;
     if (!Number.isInteger(numero) || numero < 1) { status('Informe o número da solicitação.', 'error'); return; }
-    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true;
+    if (numero !== feitoDe) { $('diag-sol-feito').value = ''; feitoDe = numero; } // o que foi feito numa solicitação não vai para o RAT de outra
+    $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true;
     try {
-      const r = await post('/api/diag/solicitacao', { server: contextServer(), revision: catalog.revision, numero, log: $('diag-sol-log').checked });
+      const r = await post('/api/diag/solicitacao', { server: contextServer(), revision: catalog.revision, numero, log: $('diag-sol-log').checked, feito: feitoDaTela() });
       if (r.blocked) { blockedNote(note, r); return; }
-      $('diag-sol-out').textContent = r.texto; renderDetalhes(r); status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
+      $('diag-sol-out').textContent = r.texto; $('diag-sol-rat-out').textContent = r.rat; $('diag-sol-rat').hidden = false; renderDetalhes(r); status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
@@ -466,7 +474,7 @@ export function initDiag({ $, api, context }) {
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       stopFollow(); position = null; entries = []; renderLog();
-      clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
       void loadServers();
     },
