@@ -106,3 +106,27 @@ test('comando logs: imprime as entradas, --json uma por linha, e recusa o que fa
     rmSync(casa, { recursive: true, force: true });
   }
 });
+
+test('comando logs: avisa, com a data da entrada mais antiga lida, quando o server.log é maior que os 4 MB que o dataset lê', async () => {
+  const casa = mkdtempSync(join(tmpdir(), 'logs-cli-'));
+  const anterior = { xdg: process.env['XDG_CONFIG_HOME'], x: process.env['LOGS_PW'] };
+  const escrever = process.stdout.write.bind(process.stdout), err = console.error;
+  const erros: string[] = [];
+  try {
+    mkdirSync(join(casa, 'fluigctl'), { recursive: true });
+    writeFileSync(join(casa, 'fluigctl', 'servers.json'), JSON.stringify({ version: 1, servers: { hml: { ...servidor, passwordEnv: 'LOGS_PW' } } }));
+    process.env['XDG_CONFIG_HOME'] = casa; process.env['LOGS_PW'] = 'fake';
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    console.error = (...p: unknown[]) => { erros.push(p.join(' ')); };
+    const com = (tamanho: number) => ({ leitor: { ler: async (): Promise<ResultadoLog> => ({ entradas: ['2026-11-12 09:22:42,485 INFO  [x] (t) a'], posicao: 1, tamanho, rotacionado: false, pulado: 0, arquivo: 'server.log' }) } });
+    await comandoLogs(['--server', 'hml'], com(2 * 1048576));
+    assert.ok(!erros.some((e) => /ATENÇÃO/.test(e)), 'arquivo pequeno: sem aviso');
+    erros.length = 0;
+    await comandoLogs(['--server', 'hml'], com(120 * 1048576));
+    assert.match(erros.join('\n'), /ATENÇÃO: o server\.log tem 120 MB e só os últimos 4 MB foram lidos.*A entrada mais antiga lida é de 2026-11-12 09:22:42\./);
+  } finally {
+    process.stdout.write = escrever; console.error = err;
+    for (const [k, v] of [['XDG_CONFIG_HOME', anterior.xdg], ['LOGS_PW', anterior.x]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    rmSync(casa, { recursive: true, force: true });
+  }
+});

@@ -1234,7 +1234,7 @@ task. Uma **entrada** é a linha com data e hora mais as linhas de continuação
 | `--follow` | acompanha o que o servidor escreve (a cada 2 s); avisa de rotação do arquivo e de salto |
 | `--json` | uma entrada por linha, como texto JSON |
 
-Cada leitura olha no máximo os últimos 4 MB do arquivo. O dataset só abre o `server.log` (o nome é fixo, nenhum
+Cada leitura olha no máximo os últimos 4 MB do arquivo (num servidor movimentado isso pode ser pouco mais de uma hora: o `fluigctl logs` avisa quando o arquivo é maior, com a data da entrada mais antiga lida; o que veio antes só está no arquivo no servidor ou nos logs rotacionados). O dataset só abre o `server.log` (o nome é fixo, nenhum
 caminho vem de fora), em modo leitura.
 
 **Resumo das integrações.** `fluigctl logs summary --server <nome> [--since 24h] [--top 15] [--json]` resume o log em duas listas:

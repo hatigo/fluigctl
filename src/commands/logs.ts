@@ -6,7 +6,7 @@ import { abrirLeitorDeLog, caminhoDoDatasetLog, DATASET_LOG, DESCRICAO_DATASET_L
 import { confirmProduction } from '../guard.js';
 import { promptPassword } from '../prompt.js';
 import { semControle } from '../saida-segura.js';
-import { comandoLogsResumo, minutosDe, USO_LOGS_RESUMO } from './logs-resumo.js';
+import { BYTES_LIDOS_DO_LOG, comandoLogsResumo, minutosDe, USO_LOGS_RESUMO } from './logs-resumo.js';
 import { instalarDataset } from './sql.js';
 
 export const USO_LOGS = `  fluigctl logs --server <nome> [--lines N] [--grep texto] [--level WARN] [--since 10m] [--follow] [--json]
@@ -79,6 +79,7 @@ export async function comandoLogs(argv: string[], deps: { leitor?: Parameters<ty
     const r = await leitor.ler(inicial);
     escrever(r.entradas);
     console.error(`${r.entradas.length} entrada(s) de ${r.arquivo || 'server.log'} em ${serverUrl(server)}${r.pulado > 0 ? ` — ${r.pulado} bytes antigos não couberam em 4 MB` : ''}`);
+    if (r.tamanho > BYTES_LIDOS_DO_LOG) console.error(`ATENÇÃO: o server.log tem ${(r.tamanho / 1048576).toFixed(0)} MB e só os últimos 4 MB foram lidos: o que foi escrito antes não aparece aqui (leia o arquivo no servidor ou os logs rotacionados).${r.entradas.length ? ` A entrada mais antiga lida é de ${/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.exec(r.entradas[0]!)?.[0] ?? 'data desconhecida'}.` : ''}`);
     return;
   }
   const parar = new AbortController();
