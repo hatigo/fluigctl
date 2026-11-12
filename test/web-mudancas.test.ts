@@ -11,7 +11,7 @@ import { startWebApp } from '../src/web/server.js';
 const SENHA = 'senha-do-ambiente';
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' });
 
-async function fixture(t: test.TestContext, falhaEm?: string) {
+async function fixture(t: test.TestContext, falhaEm?: string, formulario: Partial<{ acao: string; camposNovos: string[] | undefined }> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'web-mud-')), root = join(home, 'project'), config = join(home, 'config');
   const escreve = (c: string, texto: string) => { mkdirSync(dirname(join(root, c)), { recursive: true }); writeFileSync(join(root, c), texto); };
   mkdirSync(root, { recursive: true });
@@ -25,11 +25,15 @@ async function fixture(t: test.TestContext, falhaEm?: string) {
     if (falhaEm === tipo && !o.dryRun) throw new ErroFluigctl(`${tipo}: o servidor recusou`, 7);
     return { nome: 'dsA', acao: 'update' as const, bytes: 30, jaIgual: false, alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: !o.dryRun, liberado: true, criado: false };
   };
+  const form = async (o: { dryRun?: boolean; versionOption?: string }) => {
+    chamadas.push(`form ${o.dryRun ? 'dry' : `real:${o.versionOption}`}`);
+    return { nome: 'formX', acao: 'update', documentId: 7, anexos: 1, eventos: 0, avisos: [], camposNovos: ['b'], ...formulario };
+  };
   const app = await startWebApp(root, {
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
-    mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never } },
+    mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never, form: form as never } },
   });
   const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
   const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
@@ -50,10 +54,10 @@ test('listar: um artefato por linha, na ordem de publicação, e o que só se pu
   const ctx = await h.contexto();
   const r = await (await h.post('/api/diag/mudancas', { server: 'hml' }, ctx)).json();
   const resumo = r.itens.map((i: { id: string; tipo: string; suportado: boolean }) => [i.id, i.tipo, i.suportado]);
-  assert.deepEqual(resumo.map((x: unknown[]) => x[0]), ['dataset:datasets/dsA.js', 'process:p', 'form:forms/formX']);
-  assert.deepEqual(resumo.map((x: unknown[]) => x[2]), [true, true, false], 'o formulário segue pelo terminal');
-  assert.match(r.itens[2].comando, /^fluigctl push form forms\/formX\/ --server hml --new-version --dry-run$/);
-  assert.match(r.itens[2].detalhe, /campos novos: b/);
+  assert.deepEqual(resumo.map((x: unknown[]) => x[0]), ['dataset:datasets/dsA.js', 'form:forms/formX', 'process:p']);
+  assert.deepEqual(resumo.map((x: unknown[]) => x[2]), [true, true, true], 'o formulário também se publica pela tela');
+  assert.match(r.itens[1].comando, /^fluigctl push form forms\/formX\/ --server hml --new-version --dry-run$/);
+  assert.match(r.itens[1].detalhe, /campos novos: b/);
   for (const ruim of ['--exec=x', 'a b', '$(x)', 'x'.repeat(101)]) assert.equal((await h.post('/api/diag/mudancas', { desde: ruim }, ctx)).status, 400, ruim);
   assert.equal((await h.post('/api/diag/mudancas', { extra: 1 }, ctx)).status, 400);
 });
@@ -87,9 +91,8 @@ test('itens inválidos: só pelo terminal, desatualizado, vazio e campos fora do
   const h = await fixture(t);
   const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
   const base = { server: 'hml', revision: lista.revision, simular: true };
-  const so = await h.post('/api/diag/publicar', { ...base, itens: ['form:forms/formX'] }, ctx);
-  assert.equal(so.status, 400);
-  assert.match((await so.json()).error, /só se publicam pelo terminal: forms\/formX/);
+  const so = await h.post('/api/diag/publicar', { ...base, itens: ['nao:x'] }, ctx);
+  assert.equal(so.status, 409);
   assert.equal((await h.post('/api/diag/publicar', { ...base, itens: ['dataset:datasets/naoMudou.js'] }, ctx)).status, 409);
   for (const ruim of [{ itens: [] }, { itens: 'x' }, { itens: [1] }, { simular: undefined, itens: ['process:p'] }, { itens: ['process:p'], extra: 1 }, { itens: ['process:p'], desde: '--x' }]) assert.equal((await h.post('/api/diag/publicar', { ...base, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
   assert.deepEqual(h.chamadas, []);
@@ -112,4 +115,35 @@ test('produção: simular é livre; publicar pede a senha digitada, que confere 
   assert.equal(certa.status, 200);
   assert.ok(!JSON.stringify(await certa.json()).includes(SENHA));
   assert.deepEqual(h.chamadas, ['dataset dry senhaDoAmbiente', 'dataset real senhaDoAmbiente']);
+});
+
+test('formulário: a simulação diz a versão; com campo novo publica versão nova, sem campo novo mantém, e o que não dá para decidir fica pelo terminal', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const corpo = { server: 'hml', revision: lista.revision, itens: ['form:forms/formX'] };
+  const sim = await (await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx)).json();
+  assert.match(sim.resultados[0].resumo, /^seria atualizado, versão nova \(campo novo: b\)/);
+  assert.deepEqual(h.chamadas, ['form dry']);
+  h.chamadas.length = 0;
+  const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
+  assert.equal(pub.resultados[0].estado, 'ok');
+  assert.deepEqual(h.chamadas, ['form dry', 'form real:2']);
+});
+
+test('formulário sem campo novo mantém a versão; formulário novo ou sem comparação não é publicado pela tela', async (t) => {
+  for (const [formulario, esperado, versao] of [[{ camposNovos: [] }, /mantendo a versão ativa/, '0'], [{ acao: 'create' }, /só pelo terminal/, ''], [{ camposNovos: undefined }, /escolha a versão pelo terminal/, '']] as const) {
+    const h = await fixture(t, undefined, formulario as never);
+    const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+    const corpo = { server: 'hml', revision: lista.revision, itens: ['form:forms/formX'] };
+    const sim = await (await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx)).json();
+    assert.match(sim.resultados[0].resumo, esperado);
+    if (versao) {
+      await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx);
+      assert.ok(h.chamadas.includes(`form real:${versao}`));
+    } else {
+      assert.equal(sim.resultados[0].estado, 'erro');
+      await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx);
+      assert.ok(!h.chamadas.some((c) => c.startsWith('form real')), 'nada foi enviado');
+    }
+  }
 });

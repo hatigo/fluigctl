@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { changedArtifacts, comandoSugerido, type Artefato } from '../commands/changed.js';
 import { pushDataset, type ResultadoPushDataset } from '../commands/push-dataset.js';
 import { pushDiagram, type ResultadoPushDiagram } from '../commands/push-diagram.js';
+import { pushForm, type ResultadoPushForm } from '../commands/push-form.js';
 import { pushEvent, type ResultadoPushEvento } from '../commands/push-event.js';
 import { pushMechanism, type ResultadoPushMecanismo } from '../commands/push-mechanism.js';
 import { pushProcess, type ResultadoPushProcess } from '../commands/push-process.js';
@@ -16,7 +17,8 @@ import type { serverSettings } from './servers.js';
 /**
  * Mudanças do projeto na tela: lista o que o git diz que mudou (um artefato do Fluig por linha), simula o envio e publica, na ordem
  * certa (dataset antes do processo e do diagrama). Simular nunca escreve. Em produção, publicar pede a senha digitada, conferida com a
- * do ambiente. Formulário, widget e layout seguem pelo terminal: o comando aparece na lista.
+ * do ambiente. Formulário só atualiza o que já existe no servidor (a versão é decidida pela comparação de campos); formulário novo, widget
+ * e layout seguem pelo terminal: o comando aparece na lista.
  */
 type Projeto = ReturnType<typeof openProject>;
 export interface PushDeps {
@@ -25,6 +27,7 @@ export interface PushDeps {
   process?: typeof pushProcess;
   event?: typeof pushEvent;
   mechanism?: typeof pushMechanism;
+  form?: typeof pushForm;
 }
 export interface MudancasOptions { push?: PushDeps; agora?: () => number }
 
@@ -42,7 +45,7 @@ const REF = /^[\w./~^@-]{1,100}$/;
 const MAX_ERROS = 5, TRAVA_MS = 60_000;
 
 /** A ordem de publicação: o que os outros usam vem antes (dataset antes do processo e do diagrama que o chamam). */
-const ORDEM: Record<string, number> = { dataset: 1, mechanism: 2, event: 3, process: 4, diagram: 5 };
+const ORDEM: Record<string, number> = { dataset: 1, form: 2, mechanism: 3, event: 4, process: 5, diagram: 6 };
 
 function itemDe(a: Artefato, servidor: string): ItemDeMudanca | undefined {
   const comando = comandoSugerido(a, servidor);
@@ -53,7 +56,7 @@ function itemDe(a: Artefato, servidor: string): ItemDeMudanca | undefined {
     case 'event': return { id: `event:${a.arquivo}`, tipo: 'Evento global', rotulo: a.eventId, detalhe: a.arquivo, ...base, ordem: ORDEM['event']! };
     case 'process': return { id: `process:${a.processId}`, tipo: 'Scripts do processo', rotulo: a.processId, detalhe: a.eventos.join(', '), ...base, ordem: ORDEM['process']! };
     case 'diagram': return { id: `diagram:${a.arquivo}`, tipo: 'Diagrama', rotulo: a.arquivo.replace(/^.*\//, '').replace(/\.process$/, ''), detalhe: [a.arquivo, a.eventos.length ? `scripts: ${a.eventos.join(', ')}` : ''].filter(Boolean).join(' · '), ...base, ordem: ORDEM['diagram']! };
-    case 'form': return { id: `form:${a.pasta}`, tipo: 'Formulário', rotulo: a.pasta, detalhe: a.camposNovos.length ? `campos novos: ${a.camposNovos.join(', ')}` : 'sem campo novo', ...base, suportado: false };
+    case 'form': return { id: `form:${a.pasta}`, tipo: 'Formulário', rotulo: a.pasta, detalhe: a.camposNovos.length ? `campos novos: ${a.camposNovos.join(', ')}` : 'sem campo novo', ...base, ordem: ORDEM['form']! };
     case 'widget': return { id: `widget:${a.pasta}`, tipo: 'Widget', rotulo: a.pasta, detalhe: '', ...base, suportado: false };
     case 'layout': return { id: `layout:${a.pasta}`, tipo: 'Layout', rotulo: a.pasta, detalhe: '', ...base, suportado: false };
     case 'nao-suportado': return { id: `nao:${a.arquivo}`, tipo: 'Sem publicação', rotulo: a.arquivo, detalhe: a.motivo, comando: '', suportado: false, ordem: 99 };
@@ -166,6 +169,19 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
   if (a.tipo === 'diagram') {
     const r: ResultadoPushDiagram = await (deps.diagram ?? pushDiagram)({ server: c.servidor, nomeServidor: c.nomeServidor, arquivo: join(c.raiz, a.arquivo), dryRun: c.simular, senha: c.senha, prompt: c.prompt, liberar: true });
     return c.simular ? 'seria publicado como nova versão do processo e liberado' : `publicado${r.criado ? ' (processo criado)' : ' como nova versão'}${r.liberado ? ' e liberado' : ''}${r.mensagemLiberacao ? ` · ${String(r.mensagemLiberacao).slice(0, 160)}` : ''}`;
+  }
+  if (a.tipo === 'form') {
+    const pasta = join(c.raiz, a.pasta);
+    const push = deps.form ?? pushForm;
+    // A simulação decide a versão: campo novo (coluna nova) exige versão nova; sem campo novo, mantém a versão ativa.
+    const previa: ResultadoPushForm = await push({ ...base, dryRun: true, pasta });
+    if (previa.acao === 'create') throw new ErroFluigctl('formulário ainda não existe neste servidor: criar só pelo terminal (fluigctl push form … --create)', 2);
+    if (previa.camposNovos === undefined) throw new ErroFluigctl('não deu para ler o formulário publicado e saber se há campo novo; escolha a versão pelo terminal (--keep-version ou --new-version)', 2);
+    const nova = previa.camposNovos.length > 0;
+    const versao = nova ? `versão nova (campo novo: ${previa.camposNovos.join(', ')})` : 'mantendo a versão ativa (sem campo novo)';
+    if (c.simular) return `seria atualizado, ${versao} · documentId ${previa.documentId} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · aviso: ${previa.avisos.join('; ')}` : ''}`;
+    await push({ ...base, dryRun: false, pasta, versionOption: nova ? '2' : '0' });
+    return `atualizado, ${versao} · documentId ${previa.documentId}`;
   }
   throw new ErroFluigctl('este tipo de item só se publica pelo terminal', 2);
 }
