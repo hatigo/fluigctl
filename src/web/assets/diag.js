@@ -444,8 +444,9 @@ export function initDiag({ $, api, context }) {
         if (!item.suportado && item.comando) li.append(el('div', 'mud-comando', `Pelo terminal: ${item.comando}`));
         lista.append(li);
       }
-      $('mud-acoes').hidden = false; $('mud-simular').disabled = escolhidosDeMudancas().length === 0;
-      $('mud-nota').hidden = false; $('mud-nota').textContent = `${r.itens.length} mudança(s)${r.desde ? ` desde ${r.desde}` : ' sem commit'}. Para: ${contextServer()}${contextIsProd() ? ' · PRODUÇÃO' : ''}.`;
+      const publicaveis = r.itens.filter((i) => i.suportado).length;
+      $('mud-acoes').hidden = publicaveis === 0; $('mud-simular').disabled = escolhidosDeMudancas().length === 0;
+      $('mud-nota').hidden = false; $('mud-nota').textContent = `${r.itens.length} mudança(s)${r.desde ? ` desde ${r.desde}` : ' sem commit'}. Para: ${contextServer()}${contextIsProd() ? ' · PRODUÇÃO' : ''}.${publicaveis === 0 ? ' Nenhuma pode ser publicada por esta tela: use o comando mostrado em cada uma, no terminal.' : ''}`;
       status(ateAs(), 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
