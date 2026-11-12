@@ -6,12 +6,12 @@ import { paraXlsx } from '/xlsx.js';
 
 export function initDiag({ $, api, context }) {
   /** As ferramentas de cada área do menu (Qualidade, Solicitações e Servidor): cada área tem o seu painel, o seu seletor e as suas seções. */
-  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila'], 'servidor-log': ['log'], 'servidor-lentas': ['integracoes'], 'servidor-comparar': ['comparar'], 'servidor-dataset': ['dataset'] };
+  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila'], 'servidor-log': ['log'], 'servidor-lentas': ['integracoes'], 'servidor-comparar': ['comparar'], 'servidor-dataset': ['dataset'], mudancas: ['mudancas'] };
   const kinds = Object.values(FERRAMENTAS).flat();
   const areaDe = (k) => Object.keys(FERRAMENTAS).find((a) => FERRAMENTAS[a].includes(k));
   /** Cada área volta à última ferramenta que você usou nela. */
-  const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', 'servidor-log': 'log', 'servidor-lentas': 'integracoes', 'servidor-comparar': 'comparar', 'servidor-dataset': 'dataset' };
-  const usaContexto = (k) => k === 'dataset' || k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
+  const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', 'servidor-log': 'log', 'servidor-lentas': 'integracoes', 'servidor-comparar': 'comparar', 'servidor-dataset': 'dataset', mudancas: 'mudancas' };
+  const usaContexto = (k) => k === 'mudancas' || k === 'dataset' || k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
   const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
@@ -35,6 +35,7 @@ export function initDiag({ $, api, context }) {
     if (kind !== 'log') stopFollow();
     currentKind = kind; status(''); if (kind !== 'fila') pararAtualizacao(); syncControls();
     if (kind === 'dataset') void loadServers().then(carregarListaDeDatasets);
+    if (kind === 'mudancas') void loadServers().then(autoVerMudancas);
     if (kind === 'fila') void loadServers().then(autoListar);
     else if (kind === 'comparar' || kind === 'log' || kind === 'integracoes') void loadServers();
     if (kind === 'lint') void loadRules();
@@ -157,6 +158,7 @@ export function initDiag({ $, api, context }) {
     $('diag-busca-run').disabled = !ok;
     $('diag-sol-run').disabled = !ok;
     $('ds-rodar').disabled = !ok;
+    $('mud-atualizar').disabled = !ok;
   }
   for (const id of ['diag-cmp-from', 'diag-cmp-to']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
 
@@ -413,6 +415,82 @@ export function initDiag({ $, api, context }) {
     if (!ultimoDataset) return;
     void copiar(JSON.stringify(ultimoDataset.linhas.map((l) => Object.fromEntries(ultimoDataset.colunas.map((c, i) => [c, l[i]]))), null, 2), 'Linhas copiadas como JSON.');
   });
+
+  /* ------------------------------ Publicar mudanças (git → servidor) ------------------------------ */
+  let mudancas = null, planoDeMudancas = null;
+  const resultadoMud = (texto, tom = 'info') => { const e = $('mud-resultado'); e.hidden = !texto; e.textContent = texto; e.dataset.tone = tom; };
+  const escolhidosDeMudancas = () => [...document.querySelectorAll('#mud-lista input[type=checkbox]:checked')].map((c) => c.value);
+  function limparMudancas() { mudancas = null; planoDeMudancas = null; clear($('mud-lista')); clear($('mud-resultados')); $('mud-resultados').hidden = true; $('mud-acoes').hidden = true; $('mud-nota').hidden = true; $('mud-senha-rotulo').hidden = true; $('mud-senha').value = ''; $('mud-publicar').disabled = true; resultadoMud(''); }
+  function invalidarPlanoDeMudancas() {
+    planoDeMudancas = null; $('mud-publicar').disabled = true; $('mud-senha-rotulo').hidden = true; resultadoMud('');
+    clear($('mud-resultados')); $('mud-resultados').hidden = true;
+    $('mud-simular').disabled = escolhidosDeMudancas().length === 0;
+  }
+  function autoVerMudancas() { if (currentKind === 'mudancas' && !$('mudancas-panel').hidden && catalog && contextServer() && !mudancas) void verMudancas(); }
+  async function verMudancas() {
+    $('mud-atualizar').disabled = true; status('Lendo as mudanças do git…', 'busy'); limparMudancas();
+    try {
+      const r = await post('/api/diag/mudancas', { server: contextServer(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}) });
+      mudancas = r;
+      const lista = $('mud-lista');
+      if (!r.itens.length) { $('mud-nota').hidden = false; $('mud-nota').textContent = r.desde ? `Nada mudou desde ${r.desde}.` : 'Nada sem commit neste projeto.'; status(ateAs(), 'success'); return; }
+      for (const item of r.itens) {
+        const li = el('li', 'mud-item'); li.dataset.suportado = String(item.suportado);
+        const caixa = el('input'); caixa.type = 'checkbox'; caixa.value = item.id; caixa.disabled = !item.suportado; caixa.checked = item.suportado;
+        caixa.addEventListener('change', invalidarPlanoDeMudancas);
+        const rotulo = el('label'); rotulo.append(el('strong', '', item.rotulo), el('span', 'mud-tipo', item.tipo));
+        li.append(caixa, rotulo);
+        if (item.detalhe) li.append(el('div', 'mud-detalhe', item.detalhe));
+        if (!item.suportado && item.comando) li.append(el('div', 'mud-comando', `Pelo terminal: ${item.comando}`));
+        lista.append(li);
+      }
+      $('mud-acoes').hidden = false; $('mud-simular').disabled = escolhidosDeMudancas().length === 0;
+      $('mud-nota').hidden = false; $('mud-nota').textContent = `${r.itens.length} mudança(s)${r.desde ? ` desde ${r.desde}` : ' sem commit'}. Para: ${contextServer()}${contextIsProd() ? ' · PRODUÇÃO' : ''}.`;
+      status(ateAs(), 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { syncControls(); }
+  }
+  function mostrarResultadosDeMudancas(r) {
+    const ul = $('mud-resultados'); clear(ul); ul.hidden = false;
+    for (const x of r.resultados) {
+      const li = el('li', 'mud-res'); li.dataset.estado = x.estado;
+      li.append(el('strong', '', `${{ ok: r.simulado ? 'Seria feito' : 'Feito', erro: 'Falhou', 'nao-executado': 'Não executado' }[x.estado]} · ${x.rotulo}`), el('span', 'mud-res-texto', x.resumo));
+      ul.append(li);
+    }
+  }
+  async function simularMudancas() {
+    const itens = escolhidosDeMudancas(); if (!itens.length) return;
+    $('mud-simular').disabled = true; resultadoMud('Simulando…', 'info');
+    try {
+      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: true, itens, ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}) });
+      mostrarResultadosDeMudancas(r); resultadoMud('Nada foi publicado. Confira o que seria feito e, se estiver certo, publique.', 'info');
+      const tudoOk = r.resultados.every((x) => x.estado === 'ok');
+      planoDeMudancas = tudoOk ? itens : null;
+      $('mud-publicar').disabled = !tudoOk; $('mud-senha-rotulo').hidden = !(tudoOk && r.producao);
+      if (!tudoOk) resultadoMud('A simulação achou problema: corrija o que falhou antes de publicar.', 'error');
+    } catch (error) { invalidarPlanoDeMudancas(); resultadoMud(error.message, 'error'); }
+    finally { $('mud-simular').disabled = escolhidosDeMudancas().length === 0; }
+  }
+  async function publicarMudancas() {
+    if (!planoDeMudancas) return;
+    const senha = $('mud-senha').value; $('mud-senha').value = '';
+    $('mud-publicar').disabled = true; $('mud-simular').disabled = true; resultadoMud('Publicando…', 'info');
+    try {
+      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: false, itens: planoDeMudancas, ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}), ...(senha ? { senha } : {}) });
+      mostrarResultadosDeMudancas(r);
+      const falhou = r.resultados.some((x) => x.estado === 'erro');
+      planoDeMudancas = null;
+      resultadoMud(falhou ? 'A publicação parou num erro: o que veio depois não foi executado. Confira o servidor.' : 'Publicado. Confira o resultado de cada item.', falhou ? 'error' : 'success');
+      status(falhou ? 'A publicação teve erro.' : 'Publicação concluída.', falhou ? 'error' : 'success');
+    } catch (error) {
+      // O servidor recusou antes de escrever (senha, estado) ou a resposta se perdeu: simular de novo e conferir o servidor.
+      planoDeMudancas = null; $('mud-senha-rotulo').hidden = true; resultadoMud(error.message, 'error');
+    } finally { $('mud-simular').disabled = escolhidosDeMudancas().length === 0; }
+  }
+  $('mud-atualizar').addEventListener('click', () => void verMudancas());
+  $('mud-desde').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void verMudancas(); } });
+  $('mud-simular').addEventListener('click', () => void simularMudancas());
+  $('mud-publicar').addEventListener('click', () => void publicarMudancas());
 
   /* ------------------------------ Fila do suporte e diagnóstico de uma solicitação ------------------------------ */
   const idade = (ms) => (ms >= 86_400_000 ? `${Math.floor(ms / 86_400_000)} d` : ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`);
@@ -729,11 +807,11 @@ export function initDiag({ $, api, context }) {
     hide() { stopFollow(); pararAtualizacao(); },
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
-      limparDetalhe(); limparSaidaDoDataset(); $('ds-senha').value = ''; $('ds-senha-rotulo').hidden = true; clear($('ds-lista')); listaCarregadaPara = '';
+      limparMudancas(); limparDetalhe(); limparSaidaDoDataset(); $('ds-senha').value = ''; $('ds-senha-rotulo').hidden = true; clear($('ds-lista')); listaCarregadaPara = '';
       stopFollow(); pararAtualizacao(); anterior = null; diffFila = null; filaChave = ''; abertosFila.clear(); position = null; entries = []; renderLog();
       clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
-      void loadServers().then(autoListar);
+      void loadServers().then(() => { autoListar(); autoVerMudancas(); });
     },
   };
 }

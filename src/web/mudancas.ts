@@ -1,0 +1,171 @@
+import { join } from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
+
+import { changedArtifacts, comandoSugerido, type Artefato } from '../commands/changed.js';
+import { pushDataset, type ResultadoPushDataset } from '../commands/push-dataset.js';
+import { pushDiagram, type ResultadoPushDiagram } from '../commands/push-diagram.js';
+import { pushEvent, type ResultadoPushEvento } from '../commands/push-event.js';
+import { pushMechanism, type ResultadoPushMecanismo } from '../commands/push-mechanism.js';
+import { pushProcess, type ResultadoPushProcess } from '../commands/push-process.js';
+import type { Server } from '../config.js';
+import { ErroFluigctl } from '../errors.js';
+import type { PromptSenha } from '../guard.js';
+import { ProjectError, type openProject } from './project.js';
+import type { serverSettings } from './servers.js';
+
+/**
+ * Mudanças do projeto na tela: lista o que o git diz que mudou (um artefato do Fluig por linha), simula o envio e publica, na ordem
+ * certa (dataset antes do processo e do diagrama). Simular nunca escreve. Em produção, publicar pede a senha digitada, conferida com a
+ * do ambiente. Formulário, widget e layout seguem pelo terminal: o comando aparece na lista.
+ */
+type Projeto = ReturnType<typeof openProject>;
+export interface PushDeps {
+  dataset?: typeof pushDataset;
+  diagram?: typeof pushDiagram;
+  process?: typeof pushProcess;
+  event?: typeof pushEvent;
+  mechanism?: typeof pushMechanism;
+}
+export interface MudancasOptions { push?: PushDeps; agora?: () => number }
+
+export interface ItemDeMudanca { id: string; tipo: string; rotulo: string; detalhe: string; suportado: boolean; comando: string; ordem: number }
+export interface ResultadoDoItem { id: string; rotulo: string; estado: 'ok' | 'erro' | 'nao-executado'; resumo: string }
+
+const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
+const so = (body: unknown, permitidas: string[]): Record<string, unknown> => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Campos inválidos.');
+  if (Object.keys(body).some((k) => !permitidas.includes(k))) return fail(400, 'Campos inválidos.');
+  return body as Record<string, unknown>;
+};
+const iguais = (a: string, b: string): boolean => { const x = Buffer.from(a, 'utf8'), y = Buffer.from(b, 'utf8'); return x.length === y.length && timingSafeEqual(x, y); };
+const REF = /^[\w./~^@-]{1,100}$/;
+const MAX_ERROS = 5, TRAVA_MS = 60_000;
+
+/** A ordem de publicação: o que os outros usam vem antes (dataset antes do processo e do diagrama que o chamam). */
+const ORDEM: Record<string, number> = { dataset: 1, mechanism: 2, event: 3, process: 4, diagram: 5 };
+
+function itemDe(a: Artefato, servidor: string): ItemDeMudanca | undefined {
+  const comando = comandoSugerido(a, servidor);
+  const base = { comando, suportado: true, ordem: 99 };
+  switch (a.tipo) {
+    case 'dataset': return { id: `dataset:${a.arquivo}`, tipo: 'Dataset', rotulo: a.nome, detalhe: a.arquivo, ...base, ordem: ORDEM['dataset']! };
+    case 'mechanism': return { id: `mechanism:${a.arquivo}`, tipo: 'Mecanismo', rotulo: a.mecanismoId, detalhe: a.arquivo, ...base, ordem: ORDEM['mechanism']! };
+    case 'event': return { id: `event:${a.arquivo}`, tipo: 'Evento global', rotulo: a.eventId, detalhe: a.arquivo, ...base, ordem: ORDEM['event']! };
+    case 'process': return { id: `process:${a.processId}`, tipo: 'Scripts do processo', rotulo: a.processId, detalhe: a.eventos.join(', '), ...base, ordem: ORDEM['process']! };
+    case 'diagram': return { id: `diagram:${a.arquivo}`, tipo: 'Diagrama', rotulo: a.arquivo.replace(/^.*\//, '').replace(/\.process$/, ''), detalhe: [a.arquivo, a.eventos.length ? `scripts: ${a.eventos.join(', ')}` : ''].filter(Boolean).join(' · '), ...base, ordem: ORDEM['diagram']! };
+    case 'form': return { id: `form:${a.pasta}`, tipo: 'Formulário', rotulo: a.pasta, detalhe: a.camposNovos.length ? `campos novos: ${a.camposNovos.join(', ')}` : 'sem campo novo', ...base, suportado: false };
+    case 'widget': return { id: `widget:${a.pasta}`, tipo: 'Widget', rotulo: a.pasta, detalhe: '', ...base, suportado: false };
+    case 'layout': return { id: `layout:${a.pasta}`, tipo: 'Layout', rotulo: a.pasta, detalhe: '', ...base, suportado: false };
+    case 'nao-suportado': return { id: `nao:${a.arquivo}`, tipo: 'Sem publicação', rotulo: a.arquivo, detalhe: a.motivo, comando: '', suportado: false, ordem: 99 };
+    default: return undefined; // `gerado`: do Studio, não é fonte de publicação
+  }
+}
+
+export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, options: MudancasOptions = {}) {
+  const agora = options.agora ?? Date.now;
+  const erros = { n: 0, ate: 0 };
+  let ocupada = false;
+  const lista = (project: Projeto, desde: string | undefined, servidor: string) => {
+    try {
+      const { raiz, artefatos } = changedArtifacts(project.root, desde);
+      const itens = artefatos.map((a) => ({ a, item: itemDe(a, servidor) })).filter((x): x is { a: Artefato; item: ItemDeMudanca } => !!x.item);
+      itens.sort((x, y) => x.item.ordem - y.item.ordem || x.item.rotulo.localeCompare(y.item.rotulo));
+      return { raiz, itens };
+    } catch (erro) {
+      if (erro instanceof ErroFluigctl) return fail(erro.codigo === 3 ? 422 : 400, erro.message);
+      return fail(502, 'Não foi possível ler as mudanças do git.');
+    }
+  };
+  const desdeDe = (v: unknown): string | undefined => {
+    if (v === undefined || v === '') return undefined;
+    if (typeof v !== 'string' || !REF.test(v) || v.startsWith('-')) return fail(400, 'Referência do git inválida.');
+    return v;
+  };
+
+  return {
+    /** O que mudou no git, um artefato por linha. Só lê. */
+    listar(project: Projeto, body: unknown) {
+      const b = so(body, ['desde', 'server']);
+      const desde = desdeDe(b['desde']);
+      const { itens } = lista(project, desde, typeof b['server'] === 'string' ? b['server'] : '<servidor>');
+      return { desde: desde ?? null, itens: itens.map((x) => x.item) };
+    },
+
+    /** Simula (não escreve) ou publica os itens escolhidos, na ordem. A publicação em produção exige a senha digitada. */
+    async executar(project: Projeto, body: unknown) {
+      const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha']);
+      if (typeof b['simular'] !== 'boolean') return fail(400, 'Diga se é só simulação.');
+      const simular = b['simular'];
+      if (!Array.isArray(b['itens']) || b['itens'].length < 1 || b['itens'].length > 100 || b['itens'].some((i) => typeof i !== 'string' || i.length > 500)) return fail(400, 'Escolha de 1 a 100 itens.');
+      const escolhidos = new Set(b['itens'] as string[]);
+      if (b['senha'] !== undefined && (typeof b['senha'] !== 'string' || b['senha'].length > 4096)) return fail(400, 'Senha inválida.');
+      const senha = typeof b['senha'] === 'string' ? b['senha'] : '';
+      const acesso = settings.access(b['server'], b['revision']);
+      const servidor = acesso.server;
+      if (!simular && servidor.prod) {
+        if (!senha) return fail(400, 'Publicar em produção pede a senha digitada, para confirmar.');
+        if (agora() < erros.ate) return fail(429, 'Muitas tentativas erradas. Aguarde um minuto.');
+        if (!iguais(senha, acesso.password)) {
+          erros.n++;
+          if (erros.n >= MAX_ERROS) { erros.n = 0; erros.ate = agora() + TRAVA_MS; }
+          return fail(403, 'A senha digitada não confere. Nada foi publicado.');
+        }
+        erros.n = 0;
+      }
+      if (ocupada) return fail(409, 'Há uma publicação em andamento. Aguarde.');
+      ocupada = true;
+      try {
+        const { raiz, itens } = lista(project, desdeDe(b['desde']), String(b['server']));
+        const faltando = [...escolhidos].filter((id) => !itens.some((x) => x.item.id === id));
+        if (faltando.length) return fail(409, 'Algum item escolhido não está mais entre as mudanças. Atualize a lista.');
+        const naoSuportado = itens.filter((x) => escolhidos.has(x.item.id) && !x.item.suportado);
+        if (naoSuportado.length) return fail(400, `Estes itens só se publicam pelo terminal: ${naoSuportado.map((x) => x.item.rotulo).join(', ')}.`);
+        const prompt: PromptSenha = async () => senha;
+        const resultados: ResultadoDoItem[] = [];
+        let parou = false;
+        for (const { a, item } of itens.filter((x) => escolhidos.has(x.item.id))) {
+          if (parou) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'nao-executado', resumo: 'Não executado: um item anterior falhou.' }); continue; }
+          try {
+            const resumo = await publicarUm(a, { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root }, options.push ?? {});
+            resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'ok', resumo });
+          } catch (erro) {
+            if (erro instanceof ErroFluigctl && erro.codigo === 5) return fail(403, 'A senha digitada não confere. Nada foi publicado.');
+            resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'erro', resumo: erro instanceof ErroFluigctl ? erro.message : 'Falha inesperada ao publicar este item; confira o servidor antes de tentar de novo.' });
+            if (!simular) parou = true;
+          }
+        }
+        acesso.validate();
+        return { simulado: simular, producao: !!servidor.prod, resultados };
+      } finally { ocupada = false; }
+    },
+  };
+}
+
+interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string }
+
+/** Um artefato: chama o mesmo código do `push` do terminal, com `dryRun` na simulação, e resume o que aconteceria (ou aconteceu). */
+async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<string> {
+  const seria = c.simular ? 'seria ' : '';
+  const base = { server: c.servidor, senha: c.senha, dryRun: c.simular, prompt: c.prompt };
+  if (a.tipo === 'dataset') {
+    const r: ResultadoPushDataset = await (deps.dataset ?? pushDataset)({ ...base, arquivo: join(c.raiz, a.arquivo) });
+    return `${seria}${r.acao === 'create' ? 'criado' : 'atualizado'}${r.jaIgual ? ' (já era igual ao do servidor)' : ''} · ${r.bytes} bytes${r.backup ? ` · cópia do anterior: ${r.backup}` : ''}${r.conferido ? ' · conferido no servidor' : ''}`;
+  }
+  if (a.tipo === 'mechanism') {
+    const r: ResultadoPushMecanismo = await (deps.mechanism ?? pushMechanism)({ ...base, arquivo: join(c.raiz, a.arquivo) });
+    return `${seria}${r.acao === 'create' ? 'criado' : 'atualizado'}${r.jaIgual ? ' (já era igual ao do servidor)' : ''} · ${r.bytes} bytes`;
+  }
+  if (a.tipo === 'event') {
+    const r: ResultadoPushEvento = await (deps.event ?? pushEvent)({ ...base, arquivo: join(c.raiz, a.arquivo) });
+    return `${seria}${r.novo ? 'criado' : 'atualizado'}${r.jaIgual ? ' (já era igual ao do servidor)' : ''} · ${r.bytes} bytes`;
+  }
+  if (a.tipo === 'process') {
+    const r: ResultadoPushProcess = await (deps.process ?? pushProcess)({ ...base, processId: a.processId, pastaWorkflow: join(c.projeto, 'workflow'), liberar: true });
+    return `${seria}publicado: ${r.alterados.length} script(s) alterado(s)${r.alterados.length ? ` (${r.alterados.join(', ')})` : ''}, ${r.iguais.length} igual(is)${r.semScriptLocal.length ? `, ${r.semScriptLocal.length} sem script local` : ''}`;
+  }
+  if (a.tipo === 'diagram') {
+    const r: ResultadoPushDiagram = await (deps.diagram ?? pushDiagram)({ server: c.servidor, nomeServidor: c.nomeServidor, arquivo: join(c.raiz, a.arquivo), dryRun: c.simular, senha: c.senha, prompt: c.prompt, liberar: true });
+    return c.simular ? 'seria publicado como nova versão do processo e liberado' : `publicado${r.criado ? ' (processo criado)' : ' como nova versão'}${r.liberado ? ' e liberado' : ''}${r.mensagemLiberacao ? ` · ${String(r.mensagemLiberacao).slice(0, 160)}` : ''}`;
+  }
+  throw new ErroFluigctl('este tipo de item só se publica pelo terminal', 2);
+}

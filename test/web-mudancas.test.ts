@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+
+import { ErroFluigctl } from '../src/errors.js';
+import { startWebApp } from '../src/web/server.js';
+
+const SENHA = 'senha-do-ambiente';
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' });
+
+async function fixture(t: test.TestContext, falhaEm?: string) {
+  const home = mkdtempSync(join(tmpdir(), 'web-mud-')), root = join(home, 'project'), config = join(home, 'config');
+  const escreve = (c: string, texto: string) => { mkdirSync(dirname(join(root, c)), { recursive: true }); writeFileSync(join(root, c), texto); };
+  mkdirSync(root, { recursive: true });
+  git(root, 'init', '-q', '-b', 'main');
+  escreve('datasets/dsA.js', 'function createDataset() {}\n'); escreve('forms/formX/formX.html', '<input name="a">\n'); escreve('workflow/scripts/p.servicetask1.js', 'function servicetask1() {}\n');
+  git(root, 'add', '-A'); git(root, 'commit', '-q', '-m', 'base');
+  escreve('datasets/dsA.js', 'function createDataset() { return 1; }\n'); escreve('forms/formX/formX.html', '<input name="a"><input name="b">\n'); escreve('workflow/scripts/p.servicetask1.js', 'function servicetask1() { return 1; }\n');
+  const chamadas: string[] = [];
+  const registra = (tipo: string) => async (o: { dryRun?: boolean; senha?: string | undefined; arquivo?: string; processId?: string }) => {
+    chamadas.push(`${tipo} ${o.dryRun ? 'dry' : 'real'} ${o.senha === SENHA ? 'senhaDoAmbiente' : o.senha ?? '-'}`);
+    if (falhaEm === tipo && !o.dryRun) throw new ErroFluigctl(`${tipo}: o servidor recusou`, 7);
+    return { nome: 'dsA', acao: 'update' as const, bytes: 30, jaIgual: false, alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: !o.dryRun, liberado: true, criado: false };
+  };
+  const app = await startWebApp(root, {
+    servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
+    rm: { servers: { directory: config } },
+    sqlHistory: { directory: join(home, 'hist') },
+    mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never } },
+  });
+  const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
+  const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
+  const get = (caminho: string) => fetch(url.origin + caminho, { headers });
+  t.after(async () => { await app.close(); rmSync(home, { recursive: true, force: true }); });
+  async function cadastrar(nome: string, prod = false) {
+    const lista = await (await get('/api/servers')).json();
+    const r = await post('/api/servers/save', { revision: lista.revision, mode: 'create', name: nome, host: `${nome}.exemplo`, port: 8080, ssl: false, username: 'u', password: SENHA, prod });
+    assert.equal(r.status, 200, await r.clone().text());
+    return (await (await get('/api/servers')).json()) as { revision: string };
+  }
+  const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
+  return { post, cadastrar, contexto, chamadas, root, escreve };
+}
+
+test('listar: um artefato por linha, na ordem de publicação, e o que só se publica pelo terminal fica marcado', async (t) => {
+  const h = await fixture(t);
+  const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/mudancas', { server: 'hml' }, ctx)).json();
+  const resumo = r.itens.map((i: { id: string; tipo: string; suportado: boolean }) => [i.id, i.tipo, i.suportado]);
+  assert.deepEqual(resumo.map((x: unknown[]) => x[0]), ['dataset:datasets/dsA.js', 'process:p', 'form:forms/formX']);
+  assert.deepEqual(resumo.map((x: unknown[]) => x[2]), [true, true, false], 'o formulário segue pelo terminal');
+  assert.match(r.itens[2].comando, /^fluigctl push form forms\/formX\/ --server hml --new-version --dry-run$/);
+  assert.match(r.itens[2].detalhe, /campos novos: b/);
+  for (const ruim of ['--exec=x', 'a b', '$(x)', 'x'.repeat(101)]) assert.equal((await h.post('/api/diag/mudancas', { desde: ruim }, ctx)).status, 400, ruim);
+  assert.equal((await h.post('/api/diag/mudancas', { extra: 1 }, ctx)).status, 400);
+});
+
+test('simular não publica: chama o push com dry-run, na ordem; publicar chama sem dry-run', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const corpo = { server: 'hml', revision: lista.revision, itens: ['process:p', 'dataset:datasets/dsA.js'] };
+  const sim = await (await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx)).json();
+  assert.deepEqual([sim.simulado, sim.producao, sim.resultados.map((x: { estado: string }) => x.estado)], [true, false, ['ok', 'ok']]);
+  assert.deepEqual(h.chamadas, ['dataset dry senhaDoAmbiente', 'process dry senhaDoAmbiente'], 'o dataset vem antes do processo, mesmo escolhido depois');
+  assert.match(sim.resultados[0].resumo, /^seria atualizado · 30 bytes/);
+  h.chamadas.length = 0;
+  const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
+  assert.equal(pub.simulado, false);
+  assert.deepEqual(h.chamadas, ['dataset real senhaDoAmbiente', 'process real senhaDoAmbiente']);
+  assert.match(pub.resultados[0].resumo, /^atualizado · 30 bytes/);
+});
+
+test('publicar para no primeiro erro e diz o que não foi executado; simular segue até o fim', async (t) => {
+  const h = await fixture(t, 'dataset');
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const corpo = { server: 'hml', revision: lista.revision, itens: ['dataset:datasets/dsA.js', 'process:p'] };
+  const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
+  assert.deepEqual(pub.resultados.map((x: { estado: string }) => x.estado), ['erro', 'nao-executado']);
+  assert.match(pub.resultados[0].resumo, /dataset: o servidor recusou/);
+  assert.deepEqual(h.chamadas, ['dataset real senhaDoAmbiente'], 'o processo não foi tocado');
+});
+
+test('itens inválidos: só pelo terminal, desatualizado, vazio e campos fora do contrato', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const base = { server: 'hml', revision: lista.revision, simular: true };
+  const so = await h.post('/api/diag/publicar', { ...base, itens: ['form:forms/formX'] }, ctx);
+  assert.equal(so.status, 400);
+  assert.match((await so.json()).error, /só se publicam pelo terminal: forms\/formX/);
+  assert.equal((await h.post('/api/diag/publicar', { ...base, itens: ['dataset:datasets/naoMudou.js'] }, ctx)).status, 409);
+  for (const ruim of [{ itens: [] }, { itens: 'x' }, { itens: [1] }, { simular: undefined, itens: ['process:p'] }, { itens: ['process:p'], extra: 1 }, { itens: ['process:p'], desde: '--x' }]) assert.equal((await h.post('/api/diag/publicar', { ...base, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
+  assert.deepEqual(h.chamadas, []);
+});
+
+test('produção: simular é livre; publicar pede a senha digitada, que confere com a do ambiente (a do ambiente é a usada)', async (t) => {
+  const h = await fixture(t);
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const corpo = { server: 'producao', revision: lista.revision, itens: ['dataset:datasets/dsA.js'] };
+  const sim = await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx);
+  assert.equal(sim.status, 200);
+  assert.equal((await sim.json()).producao, true);
+  const semSenha = await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx);
+  assert.equal(semSenha.status, 400);
+  const errada = await h.post('/api/diag/publicar', { ...corpo, simular: false, senha: 'errada' }, ctx);
+  assert.equal(errada.status, 403);
+  assert.ok(!JSON.stringify(await errada.json()).includes('errada'));
+  assert.deepEqual(h.chamadas, ['dataset dry senhaDoAmbiente'], 'só a simulação rodou');
+  const certa = await h.post('/api/diag/publicar', { ...corpo, simular: false, senha: SENHA }, ctx);
+  assert.equal(certa.status, 200);
+  assert.ok(!JSON.stringify(await certa.json()).includes(SENHA));
+  assert.deepEqual(h.chamadas, ['dataset dry senhaDoAmbiente', 'dataset real senhaDoAmbiente']);
+});

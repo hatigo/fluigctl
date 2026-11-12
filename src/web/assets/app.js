@@ -1092,7 +1092,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     workspace = next;
     catalogServers = { servers: next.servers, revision: next.serversRevision };
     rmArea?.contextChanged(previous, next);
-    if (previous && previous.server !== next.server) diagArea?.contextChanged();
+    if (previous && (previous.server !== next.server || previous.project.id !== next.project.id)) diagArea?.contextChanged();
     if (previous && previous.revision !== next.revision) closeFormPreview();
     if (previous && previous.revision !== next.revision) {
       importArea?.contextChanged();
@@ -1727,8 +1727,8 @@ import { initArtifactPublisher } from '/artifacts.js';
   }
   operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt, history: async () => (await api('/api/operations/history')).entries });
   updateReceiptNavigation();
-  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'servers'];
-  const areasDeDiagnostico = ['qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset'];
+  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'mudancas', 'servers'];
+  const areasDeDiagnostico = ['qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'mudancas'];
   function showArea(area, options = {}) {
     if (area !== currentArea) clearStaleError();
     if (area !== 'servers') returnArea = area;

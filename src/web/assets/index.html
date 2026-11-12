@@ -59,6 +59,7 @@
       <button id="servidor-lentas-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-lentas-panel" tabindex="-1">Integrações lentas</button>
       <button id="servidor-comparar-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-comparar-panel" tabindex="-1">Comparar servidores</button>
       <button id="servidor-dataset-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-dataset-panel" tabindex="-1">Rodar dataset</button>
+      <button id="mudancas-tab" type="button" role="tab" aria-selected="false" aria-controls="mudancas-panel" tabindex="-1">Publicar mudanças</button>
     </div>
     <span class="nav-group-label" aria-hidden="true">CONEXÕES</span>
     <div role="tablist" aria-label="Conexões" aria-orientation="vertical">
@@ -502,6 +503,28 @@
         <p id="ds-resumo" class="directory-note" role="status" hidden></p>
         <p id="ds-saidas" hidden><button id="ds-xlsx" type="button" class="button-small">Baixar planilha (xlsx)</button> <button id="ds-json" type="button" class="button-small">Copiar como JSON</button></p>
         <div class="ds-tabela-caixa"><table id="ds-tabela" class="ds-tabela" aria-label="Linhas devolvidas pelo dataset"></table></div>
+      </div>
+    </section>
+    <section id="mudancas-panel" class="diag-panel" role="tabpanel" aria-labelledby="mudancas-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>Publicar mudanças</h1><p>O que mudou no projeto (pelo git), simulado e publicado na ordem certa (dataset antes do processo e do diagrama) para a conexão escolhida no cabeçalho. Escrever em produção pede a senha.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Publicar mudanças" hidden>
+        <button id="diag-kind-mudancas" type="button" role="tab" aria-selected="true" aria-controls="diag-mudancas">Publicar mudanças</button>
+      </div>
+      <div class="diag-slot"></div>
+      <div id="diag-mudancas" role="tabpanel" aria-labelledby="diag-kind-mudancas" class="diag-section">
+        <div class="sql-bar">
+          <label class="sup-busca">Desde (commit ou branch)<input id="mud-desde" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="vazio = o que está sem commit; ex.: main" aria-label="Comparar com este commit ou branch"></label>
+          <button id="mud-atualizar" type="button" class="button-primary" disabled>Ver mudanças</button>
+        </div>
+        <p id="mud-nota" class="directory-note" role="status" hidden></p>
+        <ul id="mud-lista" class="diag-list" aria-label="Mudanças do projeto"></ul>
+        <div id="mud-acoes" hidden>
+          <p><button id="mud-simular" type="button" class="button-small button-primary" disabled>Simular a publicação</button></p>
+          <ul id="mud-resultados" class="diag-list" aria-label="O que a publicação faria ou fez" hidden></ul>
+          <label id="mud-senha-rotulo" hidden>Senha de produção, para publicar<input id="mud-senha" type="password" autocomplete="off" spellcheck="false" maxlength="4096"></label>
+          <p><button id="mud-publicar" type="button" class="button-small button-primary" disabled>Publicar</button></p>
+          <p id="mud-resultado" class="feedback" role="status" aria-live="polite" hidden></p>
+        </div>
       </div>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +19,10 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   writeFileSync(join(root, 'datasets', 'dsRuim.js'), 'var MODO_TESTE = true;\nfunction createDataset() {\n  const x = 1;\n  var f = (a) => a;\n}\n');
   writeFileSync(join(root, 'datasets', 'dsA.js'), 'var S = "00.1.STG";\n');
   writeFileSync(join(root, 'workflow', 'scripts', 'p.servicetask1.js'), 'DatasetFactory.getDataset("dsA", null, [], null);\nlog.info("dsA");\n');
+  // As mudanças vêm do git: um repositório com um commit vazio, e os arquivos do projeto aparecem como mudança.
+  execFileSync('git', ['-C', root, 'init', '-q', '-b', 'main']);
+  execFileSync('git', ['-C', root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'base']);
+  const publicacoes: string[] = [];
   let instalado = true;
   let movida40 = false;
   const datasetsRodados: string[] = [];
@@ -29,6 +34,12 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
+    mudancas: {
+      push: {
+        dataset: (async (o: { arquivo: string; dryRun?: boolean }) => { publicacoes.push(`dataset ${o.dryRun ? 'dry' : 'real'} ${o.arquivo.replace(/^.*\//, '')}`); return { nome: 'dsA', acao: 'update', bytes: 21 }; }) as never,
+        process: (async (o: { processId: string; dryRun?: boolean }) => { publicacoes.push(`process ${o.dryRun ? 'dry' : 'real'} ${o.processId}`); return { alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: true, liberado: true, processId: o.processId }; }) as never,
+      },
+    },
     datasetWeb: {
       customizados: async () => ['dsDoProjeto', 'dsOutro'],
       rodar: async (o, nome) => { datasetsRodados.push(`${nome} ${JSON.stringify((o.parametros ?? []).map((p) => `${p.campo}=${p.inicial}`))} ${o.limite}`); return { colunas: ['ETAPA', 'MESSAGE'], linhas: [{ ETAPA: 'fim', MESSAGE: 'Nada foi escrito (modo VERIFICAR).' }, { ETAPA: 'x', MESSAGE: null }], avisos: [] }; },
@@ -102,7 +113,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   const texto = (sel: string) => b.evaluate<string>(`document.querySelector(${JSON.stringify(sel)}).textContent`);
   const escolhe = (id: string, valor: string) => b.evaluate(`(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(valor)};s.dispatchEvent(new Event("change"))})()`);
   await b.waitFor('!document.querySelector("#context-project").disabled');
-  const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor-log', integracoes: 'servidor-lentas', comparar: 'servidor-comparar', dataset: 'servidor-dataset' };
+  const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor-log', integracoes: 'servidor-lentas', comparar: 'servidor-comparar', dataset: 'servidor-dataset', mudancas: 'mudancas' };
   /** Abre uma ferramenta: primeiro a área do menu a que ela pertence; no Suporte, busca e visão geral são blocos recolhíveis da mesma tela. */
   const abre = async (kind: string) => {
     await b.click(`#${AREA[kind]}-tab`); await b.waitFor(`!document.querySelector("#${AREA[kind]}-panel").hidden`);
@@ -480,9 +491,64 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
   });
 
+  await t.test('publicar mudanças: lista o que o git diz, simula na ordem, publica; em produção pede a senha', async () => {
+    await abre('mudancas');
+    await b.waitFor('document.querySelectorAll("#mud-lista .mud-item").length >= 2');
+    const itens = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#mud-lista .mud-item")].map(li=>[li.querySelector("input").value, li.querySelector(".mud-tipo").textContent, li.querySelector("input").checked]))')) as unknown[][];
+    assert.deepEqual(itens.map((i) => i[1]), ['Dataset', 'Dataset', 'Scripts do processo'], 'os datasets antes do processo');
+    assert.ok(itens.every((i) => i[2] === true), 'tudo marcado por padrão');
+    assert.match(await texto('#mud-nota'), /^3 mudança\(s\) sem commit\. Para: hml\.$/);
+    publicacoes.length = 0;
+    await b.click('#mud-simular');
+    await b.waitFor('document.querySelectorAll("#mud-resultados .mud-res").length === 3');
+    assert.match(await texto('#mud-resultados .mud-res'), /Seria feito · dsA/);
+    assert.deepEqual(publicacoes.map((p) => p.split(' ').slice(0, 2).join(' ')), ['dataset dry', 'dataset dry', 'process dry']);
+    assert.equal(await b.evaluate('document.getElementById("mud-publicar").disabled'), false);
+    await b.evaluate('document.querySelector("#mud-lista input").click()');
+    assert.equal(await b.evaluate('document.getElementById("mud-publicar").disabled && document.getElementById("mud-resultados").hidden'), true, 'mudar a escolha invalida a simulação');
+    await b.evaluate('document.querySelector("#mud-lista input").click()');
+    await b.click('#mud-simular');
+    await b.waitFor('!document.getElementById("mud-publicar").disabled');
+    assert.equal(await b.evaluate('document.getElementById("mud-senha-rotulo").hidden'), true, 'em hml não há senha');
+    publicacoes.length = 0;
+    await b.click('#mud-publicar');
+    await b.waitFor('/Publicado\\./.test(document.getElementById("mud-resultado").textContent)');
+    assert.deepEqual(publicacoes.map((p) => p.split(' ').slice(0, 2).join(' ')), ['dataset real', 'dataset real', 'process real']);
+    assert.match(await texto('#mud-resultados .mud-res'), /Feito · dsA/);
+    // Produção: simular é livre e publicar pede a senha digitada.
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'producao');
+    await b.waitFor('document.getElementById("context-environment").textContent === "PRODUÇÃO"');
+    await b.waitFor('document.querySelectorAll("#mud-lista .mud-item").length >= 2');
+    publicacoes.length = 0;
+    await b.click('#mud-simular');
+    await b.waitFor('!document.getElementById("mud-publicar").disabled');
+    assert.equal(await b.evaluate('document.getElementById("mud-senha-rotulo").hidden'), false, 'em produção pede a senha');
+    await b.click('#mud-publicar');
+    await b.waitFor('/Publicar em produção pede a senha/.test(document.getElementById("mud-resultado").textContent)');
+    assert.ok(publicacoes.every((p) => p.includes(' dry ')), 'sem a senha, só a simulação rodou');
+    await b.click('#mud-simular');
+    await b.waitFor('!document.getElementById("mud-publicar").disabled');
+    await b.fill('mud-senha', 'errada');
+    await b.click('#mud-publicar');
+    await b.waitFor('/A senha digitada não confere/.test(document.getElementById("mud-resultado").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("mud-senha").value'), '', 'a senha some do campo');
+    assert.ok(publicacoes.every((p) => p.includes(' dry ')), 'senha errada não publica');
+    await b.click('#mud-simular');
+    await b.waitFor('!document.getElementById("mud-publicar").disabled');
+    await b.fill('mud-senha', 'fake');
+    publicacoes.length = 0;
+    await b.click('#mud-publicar');
+    await b.waitFor('/Publicado\\./.test(document.getElementById("mud-resultado").textContent)');
+    assert.deepEqual(publicacoes.map((p) => p.split(' ').slice(0, 2).join(' ')), ['dataset real', 'dataset real', 'process real']);
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'hml');
+    await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
+  });
+
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".diag-diff,.diag-log,pre")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
-    for (const kind of ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao', 'dataset']) {
+    for (const kind of ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao', 'dataset', 'mudancas']) {
       await abre(kind);
       for (const [w, h] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
         await b.viewport(w, h);

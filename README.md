@@ -1398,7 +1398,7 @@ o `--dry-run` depois (produção pede a senha digitada).
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 
 O menu da esquerda é por tarefa: **Desenvolver** (Arquivos, Integrações, Consulta SQL, **Qualidade**), **Suporte** (**Solicitações**),
-**Servidor** (**Log do servidor**, **Integrações lentas**, **Comparar servidores** e **Rodar dataset**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
+**Servidor** (**Log do servidor**, **Integrações lentas**, **Comparar servidores**, **Rodar dataset** e **Publicar mudanças**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
 Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
 
 - **Cabeçalho que segue a área.** Em Solicitações e Servidor aparece só o **Cliente** (a conexão), com os últimos usados primeiro;
@@ -1425,6 +1425,15 @@ Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
   customizados do servidor) pede a **senha digitada** (conferida com a do ambiente; cinco erros travam por um minuto), enquanto um
   dataset **interno do Fluig** (só leitura) roda livre. Se a tela não consegue a lista do servidor, ela trata o dataset como do
   projeto e pede a senha. Em servidor que não é de produção, roda direto.
+
+- **Publicar mudanças** (em Servidor) é o `fluigctl changed` com `push` na tela. Lista o que o git diz que mudou (sem commit, ou
+  desde um commit ou branch), **um artefato por linha**, já na ordem certa: dataset, mecanismo, evento global, scripts do processo e
+  diagrama. Você marca o que enviar, **Simula** (mesmo código do `push --dry-run`: nada é escrito, e cada item diz o que seria feito)
+  e só então **Publica**, para a conexão do cabeçalho. A publicação para no primeiro erro e diz o que ficou sem executar. Em
+  **produção**, publicar pede a **senha digitada** (conferida com a do ambiente; cinco erros travam por um minuto). Mudar a escolha
+  invalida a simulação. **Formulário, widget e layout seguem pelo terminal** nesta versão: a lista mostra o comando para cada um.
+  Se o diagrama aponta para um formulário que só existe em outro servidor (o id do formulário muda de ambiente), o item falha com a
+  mensagem do `push diagram`, e nada é enviado.
 
 As ferramentas, uma a uma:
 

@@ -16,6 +16,7 @@ import type { WcmOptions } from './wcm-export.js';
 import type { OperationHistoryOptions } from './operation-history.js';
 import { acoesDeSolicitacao, type AcoesOptions } from './acoes-solicitacao.js';
 import { datasetsNaTela, type DatasetWebOptions } from './dataset-web.js';
+import { mudancasDoProjeto, type MudancasOptions } from './mudancas.js';
 import { diagnostico, type DiagnosticoOptions } from './diagnostico.js';
 import { consultasSalvas, sqlHistory, type BaseSql, type SqlHistoryOptions } from './sql-library.js';
 import type { FormPreviewOptions } from './form-preview.js';
@@ -98,7 +99,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; mudancas?: MudancasOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -113,6 +114,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const sqlHist = sqlHistory(options.sqlHistory);
   const acoesSolicitacao = acoesDeSolicitacao(settings, options.acoes);
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
+  const mudancasWeb = mudancasDoProjeto(settings, options.mudancas);
   const diag = diagnostico(settings, { ...(options.servers?.configFile ? { prazosFile: join(dirname(options.servers.configFile), 'prazos.json') } : {}), ...options.diagnostico });
   const salvas = consultasSalvas();
   /** Anota no histórico a execução que o servidor local acabou de fazer (o que bloqueou ou pediu instalação não executou). */
@@ -257,6 +259,8 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/diag/acao') return reply(res, 200, await context.run(contextHeader, async () => acoesSolicitacao.acao(await corpo())));
         if (url.pathname === '/api/diag/datasets') return reply(res, 200, await context.run(contextHeader, async () => datasetsWeb.lista(await corpo())));
         if (url.pathname === '/api/diag/dataset') return reply(res, 200, await context.run(contextHeader, async () => datasetsWeb.rodar(await corpo())));
+        if (url.pathname === '/api/diag/mudancas') return reply(res, 200, await context.run(contextHeader, async ({ project }) => mudancasWeb.listar(project, await corpo())));
+        if (url.pathname === '/api/diag/publicar') return reply(res, 200, await context.run(contextHeader, async ({ project }) => mudancasWeb.executar(project, await corpo())));
         if (url.pathname === '/api/diag/busca') return reply(res, 200, await context.run(contextHeader, async () => diag.busca(await corpo())));
         if (url.pathname === '/api/diag/solicitacao') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.solicitacao(project, await corpo())));
         return reply(res, 404, { error: 'Recurso não disponível.' });

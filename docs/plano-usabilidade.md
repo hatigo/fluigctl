@@ -81,7 +81,8 @@ confirmar**; em produção o mesmo painel pede a **senha digitada**. Copiar o RA
 ## Ordem de construção
 
 Feito: **1** (estrutura, com Servidor em três itens de menu) e **2** (ações do suporte: mover, repetir e cancelar, com simulação e
-senha só em produção). **3** (Rodar dataset, em Servidor). Faltam 4 e 5.
+senha só em produção). **3** (Rodar dataset, em Servidor) e **4** (Publicar mudanças, v1: dataset, mecanismo, evento, scripts do processo e diagrama; formulário, widget e
+layout pelo terminal). Falta a 5.
 
 1. **Estrutura:** menu por tarefa, cabeçalho por área, faixa fixa de PRODUÇÃO, Suporte em duas colunas, nomes e cores novos.
 2. **Ações do suporte:** mover, repetir e cancelar com simulação e confirmação (senha só em produção).
