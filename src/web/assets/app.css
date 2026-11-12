@@ -606,7 +606,10 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diag-diff .mais { color: #1a7f37; } .diag-diff .menos { color: var(--danger); }
 .diag-cmp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 @media (max-width: 720px) { .diag-item { grid-template-columns: 1fr; } }
-#diag-panel .kind-switch { flex-wrap: wrap; max-width: 100%; }
+#diag-panel .kind-switch { display: flex; flex-wrap: wrap; gap: 10px 14px; max-width: 100%; padding: 0; border: 0; background: none; }
+#diag-panel .kind-group { display: grid; gap: 4px; min-width: 0; }
+#diag-panel .kind-group-label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-left: 4px; }
+#diag-panel .kind-group-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
 #diag-panel .kind-switch button { flex: 1 1 auto; }
 #diag-panel { max-width: 1400px; margin: 0 auto; padding: 28px 32px 24px; }
 @media (max-width: 720px) { #diag-panel { padding: 22px 16px; } }

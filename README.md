@@ -1388,7 +1388,7 @@ o `--dry-run` depois (produção pede a senha digitada).
 
 ## Aba Diagnóstico na tela (`fluigctl ui`)
 
-A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do terminal. Tudo nela **só lê**:
+A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do terminal. Tudo nela **só lê**: As ferramentas são agrupadas em **Código**, **Servidor** e **Suporte**.
 
 - **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de
   erros e avisos e a lista do que cada regra confere. Mostra até 500 achados na tela (o resto, pelo terminal).

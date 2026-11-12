@@ -270,15 +270,21 @@
     <section id="diag-panel" role="tabpanel" aria-labelledby="diag-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">DIAGNÓSTICO</span><h1>Diagnóstico</h1><p>Confira o código, veja onde algo é usado, compare servidores, leia o log e acompanhe as solicitações que pedem o suporte. Tudo aqui só lê; servidor de produção fica de fora e é pelo terminal.</p></div></div>
       <div class="kind-switch" role="tablist" aria-label="Ferramenta de diagnóstico">
-        <button id="diag-kind-lint" type="button" role="tab" aria-selected="true" aria-controls="diag-lint">Conferir código</button>
-        <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
-        <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
-        <button id="diag-kind-log" type="button" role="tab" aria-selected="false" aria-controls="diag-log" tabindex="-1">Log do servidor</button>
-        <button id="diag-kind-integracoes" type="button" role="tab" aria-selected="false" aria-controls="diag-integracoes" tabindex="-1">Integrações no log</button>
-        <button id="diag-kind-saude" type="button" role="tab" aria-selected="false" aria-controls="diag-saude" tabindex="-1">Saúde da fila</button>
-        <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
-        <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
-        <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
+        <div class="kind-group"><span class="kind-group-label" aria-hidden="true">Código</span><div class="kind-group-tabs">
+          <button id="diag-kind-lint" type="button" role="tab" aria-selected="true" aria-controls="diag-lint">Conferir código</button>
+          <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
+          <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
+        </div></div>
+        <div class="kind-group"><span class="kind-group-label" aria-hidden="true">Servidor</span><div class="kind-group-tabs">
+          <button id="diag-kind-log" type="button" role="tab" aria-selected="false" aria-controls="diag-log" tabindex="-1">Log do servidor</button>
+          <button id="diag-kind-integracoes" type="button" role="tab" aria-selected="false" aria-controls="diag-integracoes" tabindex="-1">Integrações no log</button>
+        </div></div>
+        <div class="kind-group"><span class="kind-group-label" aria-hidden="true">Suporte</span><div class="kind-group-tabs">
+          <button id="diag-kind-saude" type="button" role="tab" aria-selected="false" aria-controls="diag-saude" tabindex="-1">Saúde da fila</button>
+          <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
+          <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
+          <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
+        </div></div>
       </div>
       <p id="diag-conn" class="directory-note" hidden></p>
       <p id="diag-status" class="feedback" data-tone="info" role="status" aria-live="polite" hidden></p>
