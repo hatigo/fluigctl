@@ -63,9 +63,17 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.equal(await b.evaluate('document.activeElement.id'), 'sql-tab');
     assert.equal(await ui('sql-panel', 'hidden'), false);
     assert.equal(probes, 0);
-    await b.key('\uE014'); // Diagnóstico: só lê o projeto e, na hora de comparar ou ler o log, servidores cadastrados.
-    assert.equal(await b.evaluate('document.activeElement.id'), 'diag-tab');
-    assert.equal(await ui('diag-panel', 'hidden'), false);
+    await b.key('\uE014'); // Qualidade: só lê o projeto.
+    assert.equal(await b.evaluate('document.activeElement.id'), 'qualidade-tab');
+    assert.equal(await ui('qualidade-panel', 'hidden'), false);
+    assert.equal(probes, 0);
+    await b.key('\uE014'); // Solicitações: só lê servidores cadastrados, e só quando você pede.
+    assert.equal(await b.evaluate('document.activeElement.id'), 'suporte-tab');
+    assert.equal(await ui('suporte-panel', 'hidden'), false);
+    assert.equal(probes, 0);
+    await b.key('\uE014'); // Servidor: log e comparação, também só quando você pede.
+    assert.equal(await b.evaluate('document.activeElement.id'), 'servidor-tab');
+    assert.equal(await ui('servidor-panel', 'hidden'), false);
     assert.equal(probes, 0);
     await b.key('\uE014');
     await b.waitFor('document.querySelector("#servers-status").textContent.includes("Cadastro carregado")');

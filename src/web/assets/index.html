@@ -41,12 +41,23 @@
   </section>
   <div id="workbench-shell" class="workbench-shell">
   <nav class="workspace-nav" aria-label="Atividades do workspace">
-    <span class="nav-group-label" aria-hidden="true">DESENVOLVIMENTO</span>
-    <div role="tablist" aria-label="Atividades do workspace" aria-orientation="vertical">
+    <span class="nav-group-label" aria-hidden="true">DESENVOLVER</span>
+    <div role="tablist" aria-label="Desenvolver" aria-orientation="vertical">
       <button id="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel">Arquivos<span id="project-tab-state" class="tab-state"></span></button>
       <button id="rm-tab" type="button" role="tab" aria-selected="false" aria-controls="rm-panel" tabindex="-1">Integrações<span id="rm-tab-state" class="tab-state"></span></button>
       <button id="sql-tab" type="button" role="tab" aria-selected="false" aria-controls="sql-panel" tabindex="-1">Consulta SQL</button>
-      <button id="diag-tab" type="button" role="tab" aria-selected="false" aria-controls="diag-panel" tabindex="-1">Diagnóstico</button>
+      <button id="qualidade-tab" type="button" role="tab" aria-selected="false" aria-controls="qualidade-panel" tabindex="-1">Qualidade</button>
+    </div>
+    <span class="nav-group-label" aria-hidden="true">SUPORTE</span>
+    <div role="tablist" aria-label="Suporte" aria-orientation="vertical">
+      <button id="suporte-tab" type="button" role="tab" aria-selected="false" aria-controls="suporte-panel" tabindex="-1">Solicitações</button>
+    </div>
+    <span class="nav-group-label" aria-hidden="true">SERVIDOR</span>
+    <div role="tablist" aria-label="Servidor" aria-orientation="vertical">
+      <button id="servidor-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-panel" tabindex="-1">Log e comparação</button>
+    </div>
+    <span class="nav-group-label" aria-hidden="true">CONEXÕES</span>
+    <div role="tablist" aria-label="Conexões" aria-orientation="vertical">
       <button id="servers-tab" type="button" role="tab" aria-selected="false" aria-controls="servers-panel" tabindex="-1">Conexões<span id="server-tab-state" class="tab-state"></span></button>
     </div>
     <p class="nav-note">Conectar não envia nem publica. A Conexão Fluig e a conexão RM são independentes.</p>
@@ -267,27 +278,16 @@
       </div>
     </section>
     </section>
-    <section id="diag-panel" role="tabpanel" aria-labelledby="diag-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">DIAGNÓSTICO</span><h1>Diagnóstico</h1><p>Confira o código, veja onde algo é usado, compare servidores, leia o log e acompanhe as solicitações que pedem o suporte. Tudo aqui só lê, inclusive em produção (marcada em amarelo); escrever em produção é que pede a senha.</p></div></div>
-      <div class="kind-switch" role="tablist" aria-label="Ferramenta de diagnóstico">
-        <div class="kind-group"><span class="kind-group-label" aria-hidden="true">Código</span><div class="kind-group-tabs">
-          <button id="diag-kind-lint" type="button" role="tab" aria-selected="true" aria-controls="diag-lint">Conferir código</button>
-          <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
-          <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
-        </div></div>
-        <div class="kind-group"><span class="kind-group-label" aria-hidden="true">Servidor</span><div class="kind-group-tabs">
-          <button id="diag-kind-log" type="button" role="tab" aria-selected="false" aria-controls="diag-log" tabindex="-1">Log do servidor</button>
-          <button id="diag-kind-integracoes" type="button" role="tab" aria-selected="false" aria-controls="diag-integracoes" tabindex="-1">Integrações no log</button>
-        </div></div>
-        <div class="kind-group"><span class="kind-group-label" aria-hidden="true">Suporte</span><div class="kind-group-tabs">
-          <button id="diag-kind-saude" type="button" role="tab" aria-selected="false" aria-controls="diag-saude" tabindex="-1">Saúde da fila</button>
-          <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
-          <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
-          <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
-        </div></div>
+    <section id="qualidade-panel" class="diag-panel" role="tabpanel" aria-labelledby="qualidade-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">DESENVOLVER</span><h1>Qualidade</h1><p>Confira o código do projeto e veja onde um dataset, uma sentença ou um processo é usado. Só lê.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Qualidade">
+        <button id="diag-kind-lint" type="button" role="tab" aria-selected="true" aria-controls="diag-lint">Conferir código</button>
+        <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
       </div>
+      <div class="diag-slot">
       <p id="diag-conn" class="directory-note" hidden></p>
       <p id="diag-status" class="feedback" data-tone="info" role="status" aria-live="polite" hidden></p>
+      </div>
       <div id="diag-lint" role="tabpanel" aria-labelledby="diag-kind-lint" class="diag-section">
         <div class="sql-bar">
           <label>Escopo<select id="diag-lint-escopo" aria-label="Escopo da conferência"><option value="todos">Projeto inteiro</option><option value="alterados">Só o que o git alterou</option></select></label>
@@ -310,42 +310,17 @@
         </div>
         <div id="diag-usos-result"></div>
       </div>
-      <div id="diag-comparar" role="tabpanel" aria-labelledby="diag-kind-comparar" class="diag-section" hidden>
-        <div class="sql-bar">
-          <label>Origem<select id="diag-cmp-from" aria-label="Servidor de origem"></select></label>
-          <label>Destino<select id="diag-cmp-to" aria-label="Servidor de destino"></select></label>
-          <label class="diag-check"><input type="checkbox" id="diag-cmp-processos"> Incluir scripts de processo (mais lento)</label>
-          <button id="diag-cmp-run" type="button" class="button-primary" disabled>Comparar</button>
-        </div>
-        <div id="diag-cmp-result"></div>
-        <pre id="diag-cmp-diff" class="diag-diff" hidden></pre>
+    </section>
+    <section id="suporte-panel" class="diag-panel" role="tabpanel" aria-labelledby="suporte-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SUPORTE</span><h1>Solicitações</h1><p>Acompanhe a fila do suporte, busque uma solicitação e entenda por que ela está parada. Só lê, inclusive em produção.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Solicitações">
+        <button id="diag-kind-saude" type="button" role="tab" aria-selected="true" aria-controls="diag-saude">Visão geral</button>
+        <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
+        <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
+        <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
       </div>
-      <div id="diag-log" role="tabpanel" aria-labelledby="diag-kind-log" class="diag-section" hidden>
-        <div class="sql-bar">
-          <label>Entradas<input id="diag-log-linhas" type="number" min="1" max="5000" value="200" aria-label="Quantas entradas"></label>
-          <label>Texto<input id="diag-log-grep" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Filtrar por texto"></label>
-          <label>Nível<select id="diag-log-nivel" aria-label="Nível mínimo"><option value="">Todos</option><option>WARN</option><option>ERROR</option><option>FATAL</option></select></label>
-          <label>Período<select id="diag-log-desde" aria-label="Período"><option value="">Tudo o que couber</option><option value="10">Últimos 10 min</option><option value="60">Última hora</option><option value="1440">Último dia</option></select></label>
-          <button id="diag-log-run" type="button" class="button-primary" disabled>Ler</button>
-          <button id="diag-log-follow" type="button" class="button-small" disabled aria-pressed="false">Acompanhar</button>
-        </div>
-        <p id="diag-log-note" class="directory-note" hidden></p>
-        <pre id="diag-log-out" class="diag-log" tabindex="0" aria-label="Entradas do log"></pre>
-      </div>
-      <div id="diag-integracoes" role="tabpanel" aria-labelledby="diag-kind-integracoes" class="diag-section" hidden>
-        <div class="sql-bar">
-          <label>Período<select id="diag-int-desde" aria-label="Período do log"><option value="60">Última hora</option><option value="360">Últimas 6 horas</option><option value="1440" selected>Últimas 24 horas</option><option value="10080">Últimos 7 dias</option></select></label>
-          <button id="diag-int-run" type="button" class="button-primary" disabled>Resumir</button>
-        </div>
-        <p id="diag-int-note" class="directory-note" hidden></p>
-        <p id="diag-int-summary" class="directory-note" role="status" hidden></p>
-        <p id="diag-int-cobertura" class="directory-note diag-cobertura" hidden></p>
-        <h3 id="diag-int-lentas-titulo" class="diag-subtitle" hidden>Chamadas lentas (o Fluig só anota o que passa de 1 s)</h3>
-        <ul id="diag-int-lentas" class="diag-list" aria-label="Chamadas lentas"></ul>
-        <h3 id="diag-int-erros-titulo" class="diag-subtitle" hidden>Erros e avisos que citam um dataset</h3>
-        <ul id="diag-int-erros" class="diag-list" aria-label="Erros de dataset"></ul>
-      </div>
-      <div id="diag-saude" role="tabpanel" aria-labelledby="diag-kind-saude" class="diag-section" hidden>
+      <div class="diag-slot"></div>
+      <div id="diag-saude" role="tabpanel" aria-labelledby="diag-kind-saude" class="diag-section">
         <div class="sql-bar">
           <label>Parada há<select id="diag-saude-parada" aria-label="Tarefa humana parada há"><option value="" selected>Prazo configurado (padrão 3 dias)</option><option value="12h">12 horas, todos os processos</option><option value="3d">3 dias, todos os processos</option><option value="7d">7 dias, todos os processos</option></select></label>
           <button id="diag-saude-run" type="button" class="button-primary" disabled>Ver painel</button>
@@ -406,6 +381,50 @@
         <div id="diag-sol-codigo" hidden><h3 class="diag-subtitle">Código envolvido nas falhas</h3><ul id="diag-sol-codigo-list" class="diag-list"></ul></div>
         <details id="diag-sol-tempo" class="sql-box" hidden><summary>Linha do tempo</summary><ul id="diag-sol-tempo-list" class="diag-list"></ul></details>
         <details id="diag-sol-campos" class="sql-box" hidden><summary>Campos do formulário</summary><ul id="diag-sol-campos-list" class="diag-list"></ul></details>
+      </div>
+    </section>
+    <section id="servidor-panel" class="diag-panel" role="tabpanel" aria-labelledby="servidor-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>Servidor</h1><p>Leia o log, veja as chamadas lentas e compare servidores. Só lê, inclusive em produção.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Servidor">
+        <button id="diag-kind-log" type="button" role="tab" aria-selected="true" aria-controls="diag-log">Log do servidor</button>
+        <button id="diag-kind-integracoes" type="button" role="tab" aria-selected="false" aria-controls="diag-integracoes" tabindex="-1">Integrações lentas</button>
+        <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
+      </div>
+      <div class="diag-slot"></div>
+      <div id="diag-log" role="tabpanel" aria-labelledby="diag-kind-log" class="diag-section">
+        <div class="sql-bar">
+          <label>Entradas<input id="diag-log-linhas" type="number" min="1" max="5000" value="200" aria-label="Quantas entradas"></label>
+          <label>Texto<input id="diag-log-grep" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Filtrar por texto"></label>
+          <label>Nível<select id="diag-log-nivel" aria-label="Nível mínimo"><option value="">Todos</option><option>WARN</option><option>ERROR</option><option>FATAL</option></select></label>
+          <label>Período<select id="diag-log-desde" aria-label="Período"><option value="">Tudo o que couber</option><option value="10">Últimos 10 min</option><option value="60">Última hora</option><option value="1440">Último dia</option></select></label>
+          <button id="diag-log-run" type="button" class="button-primary" disabled>Ler</button>
+          <button id="diag-log-follow" type="button" class="button-small" disabled aria-pressed="false">Acompanhar</button>
+        </div>
+        <p id="diag-log-note" class="directory-note" hidden></p>
+        <pre id="diag-log-out" class="diag-log" tabindex="0" aria-label="Entradas do log"></pre>
+      </div>
+      <div id="diag-integracoes" role="tabpanel" aria-labelledby="diag-kind-integracoes" class="diag-section" hidden>
+        <div class="sql-bar">
+          <label>Período<select id="diag-int-desde" aria-label="Período do log"><option value="60">Última hora</option><option value="360">Últimas 6 horas</option><option value="1440" selected>Últimas 24 horas</option><option value="10080">Últimos 7 dias</option></select></label>
+          <button id="diag-int-run" type="button" class="button-primary" disabled>Resumir</button>
+        </div>
+        <p id="diag-int-note" class="directory-note" hidden></p>
+        <p id="diag-int-summary" class="directory-note" role="status" hidden></p>
+        <p id="diag-int-cobertura" class="directory-note diag-cobertura" hidden></p>
+        <h3 id="diag-int-lentas-titulo" class="diag-subtitle" hidden>Chamadas lentas (o Fluig só anota o que passa de 1 s)</h3>
+        <ul id="diag-int-lentas" class="diag-list" aria-label="Chamadas lentas"></ul>
+        <h3 id="diag-int-erros-titulo" class="diag-subtitle" hidden>Erros e avisos que citam um dataset</h3>
+        <ul id="diag-int-erros" class="diag-list" aria-label="Erros de dataset"></ul>
+      </div>
+      <div id="diag-comparar" role="tabpanel" aria-labelledby="diag-kind-comparar" class="diag-section" hidden>
+        <div class="sql-bar">
+          <label>Origem<select id="diag-cmp-from" aria-label="Servidor de origem"></select></label>
+          <label>Destino<select id="diag-cmp-to" aria-label="Servidor de destino"></select></label>
+          <label class="diag-check"><input type="checkbox" id="diag-cmp-processos"> Incluir scripts de processo (mais lento)</label>
+          <button id="diag-cmp-run" type="button" class="button-primary" disabled>Comparar</button>
+        </div>
+        <div id="diag-cmp-result"></div>
+        <pre id="diag-cmp-diff" class="diag-diff" hidden></pre>
       </div>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>

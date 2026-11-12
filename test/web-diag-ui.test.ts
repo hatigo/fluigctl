@@ -66,8 +66,11 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   const texto = (sel: string) => b.evaluate<string>(`document.querySelector(${JSON.stringify(sel)}).textContent`);
   const escolhe = (id: string, valor: string) => b.evaluate(`(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(valor)};s.dispatchEvent(new Event("change"))})()`);
   await b.waitFor('!document.querySelector("#context-project").disabled');
-  await b.click('#diag-tab');
-  await b.waitFor('!document.querySelector("#diag-panel").hidden');
+  const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor', integracoes: 'servidor', comparar: 'servidor' };
+  /** Abre uma ferramenta: primeiro a área do menu a que ela pertence, depois a ferramenta. */
+  const abre = async (kind: string) => { await b.click(`#${AREA[kind]}-tab`); await b.waitFor(`!document.querySelector("#${AREA[kind]}-panel").hidden`); await b.click(`#diag-kind-${kind}`); };
+  await b.click('#qualidade-tab');
+  await b.waitFor('!document.querySelector("#qualidade-panel").hidden');
 
   await t.test('conferir código: mostra os achados com a linha, filtra por erro e aviso e lista as regras', async () => {
     await b.waitFor('document.querySelectorAll("#diag-lint-regras li").length > 5');
@@ -84,7 +87,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   });
 
   await t.test('onde é usado: o nome, a árvore indireta e o aviso das chamadas que não dá para resolver', async () => {
-    await b.click('#diag-kind-usos');
+    await abre('usos');
     await b.waitFor('!document.querySelector("#diag-usos").hidden');
     await b.evaluate('(()=>{const n=document.getElementById("diag-usos-nome");n.value="00.1.STG";document.getElementById("diag-usos-indireto").checked=true})()');
     await b.click('#diag-usos-run');
@@ -99,7 +102,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   });
 
   await t.test('comparar: dois servidores (produção inclusive, marcada), agrupa e mostra a diferença', async () => {
-    await b.click('#diag-kind-comparar');
+    await abre('comparar');
     await b.waitFor('document.querySelectorAll("#diag-cmp-from option").length === 4');
     assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-cmp-from option")].map(o=>[o.textContent,o.disabled]))')), [['Escolha o servidor…', false], ['hml', false], ['outro', false], ['producao (PRODUÇÃO)', false]]);
     assert.equal(await b.evaluate('document.getElementById("diag-cmp-run").disabled'), true);
@@ -118,7 +121,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   });
 
   await t.test('log: lê, acompanha só o que veio depois, avisa quando o dataset falta e não instala', async () => {
-    await b.click('#diag-kind-log');
+    await abre('log');
     await b.waitFor('/Escolha uma Conexão Fluig no cabeçalho/.test(document.getElementById("diag-conn").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-log-run").disabled'), true, 'sem conexão no cabeçalho não lê');
     assert.equal(await b.evaluate('document.getElementById("diag-log-server") === null'), true, 'não há outro seletor de servidor');
@@ -142,7 +145,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
 
   await t.test('integrações no log: as chamadas lentas e os erros de dataset, e o aviso quando o dataset de log falta', async () => {
     instalado = true;
-    await b.click('#diag-kind-integracoes');
+    await abre('integracoes');
     await b.waitFor('!document.getElementById("diag-int-run").disabled');
     await b.click('#diag-int-run');
     await b.waitFor('document.querySelectorAll("#diag-int-lentas .diag-item").length === 1');
@@ -160,7 +163,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   });
 
   await t.test('saúde da fila: o painel por processo, a planilha e "Ver fila" abrindo a fila daquele processo', async () => {
-    await b.click('#diag-kind-saude');
+    await abre('saude');
     await b.waitFor('!document.getElementById("diag-saude-run").disabled');
     await b.click('#diag-saude-run');
     await b.waitFor('document.querySelectorAll("#diag-saude-list .diag-item").length === 1');
@@ -178,7 +181,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   });
 
   await t.test('fila do suporte e diagnóstico: lista o que pede atenção e abre o diagnóstico a partir da linha', async () => {
-    await b.click('#diag-kind-fila');
+    await abre('fila');
     assert.match(await texto('#diag-conn'), /^Conexão Fluig: hml\./);
     assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled'), false);
     await b.click('#diag-fila-run');
@@ -207,9 +210,9 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.evaluate('document.getElementById("diag-fila-auto").click()');
     assert.equal(await b.evaluate('document.getElementById("diag-fila-auto").checked'), true);
     assert.match(await texto('#diag-status'), /Atualizando a fila a cada 60 s/);
-    await b.click('#diag-kind-busca');
+    await abre('busca');
     assert.equal(await b.evaluate('document.getElementById("diag-fila-auto").checked'), false, 'sair da ferramenta desliga a atualização');
-    await b.click('#diag-kind-fila');
+    await abre('fila');
     filaMaisUma = false;
     await b.click('#diag-fila-run');
     await b.waitFor('/0 nova\\(s\\), 1 a menos/.test(document.getElementById("diag-fila-summary").textContent)');
@@ -251,7 +254,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   });
 
   await t.test('buscar solicitações: lista pelo filtro, abre o diagnóstico da linha', async () => {
-    await b.click('#diag-kind-busca');
+    await abre('busca');
     assert.equal(await b.evaluate('document.getElementById("diag-busca-run").disabled'), false);
     await b.fill('diag-busca-solicitante', 'ana');
     await b.click('#diag-busca-run');
@@ -275,7 +278,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.waitFor('!document.getElementById("catalog-server").disabled');
     await escolhe('catalog-server', 'producao');
     await b.waitFor('document.getElementById("context-environment").textContent === "PRODUÇÃO"');
-    await b.click('#diag-kind-fila');
+    await abre('fila');
     await b.waitFor('/PRODUÇÃO\\. Aqui só se lê/.test(document.getElementById("diag-conn").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-conn").dataset.prod'), 'true');
     assert.equal(await b.evaluate('document.getElementById("diag-prod") === null'), true, 'não há mais campo de senha para ler');
@@ -283,7 +286,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.click('#diag-fila-run');
     await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length >= 1');
     for (const k of ['log', 'integracoes', 'saude', 'busca', 'solicitacao']) {
-      await b.click(`#diag-kind-${k}`);
+      await abre(k);
       assert.equal(await b.evaluate(`!document.getElementById("diag-${k === 'integracoes' ? 'int' : k === 'solicitacao' ? 'sol' : k}-run").disabled`), true, `${k} roda em produção`);
     }
     await b.waitFor('!document.getElementById("catalog-server").disabled');
@@ -294,7 +297,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".diag-diff,.diag-log,pre")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
     for (const kind of ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao']) {
-      await b.click(`#diag-kind-${kind}`);
+      await abre(kind);
       for (const [w, h] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
         await b.viewport(w, h);
         assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `${kind} ${w}px: a página rolou na horizontal; fora da tela: ${await b.evaluate<string>(estouros)}`);

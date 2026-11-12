@@ -1704,7 +1704,8 @@ import { initArtifactPublisher } from '/artifacts.js';
   }
   operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt, history: async () => (await api('/api/operations/history')).entries });
   updateReceiptNavigation();
-  const areas = ['project', 'rm', 'sql', 'diag', 'servers'];
+  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor', 'servers'];
+  const areasDeDiagnostico = ['qualidade', 'suporte', 'servidor'];
   function showArea(area, options = {}) {
     if (area !== currentArea) clearStaleError();
     if (area !== 'servers') returnArea = area;
@@ -1720,7 +1721,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     // Receipt return passes refresh:false so it never re-reads RM metadata/locals.
     if (area === 'rm' && options.refresh !== false) rmArea.showFeatures();
     if (area === 'sql') sqlArea?.show();
-    if (area === 'diag') diagArea?.show(); else diagArea?.hide();
+    if (areasDeDiagnostico.includes(area)) diagArea?.show(area); else diagArea?.hide();
     workbench?.setArea(area);
   }
   /**

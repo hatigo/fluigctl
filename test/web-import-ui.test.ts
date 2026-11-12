@@ -40,7 +40,7 @@ test('contextual import in Project: review, confirmation, conflicts and receipt-
     await b.click('#import-open'); assert.deepEqual([lists, loads], [0, 0]);
     await b.click('#import-list'); await b.waitFor('document.querySelector("#import-results button") && !document.querySelector("#import-list").disabled');
     assert.match(await b.evaluate<string>('document.querySelector("#import-count").textContent'), /^\d+ resultado\(s\)$/, 'abaixo do limite não pede para refinar a busca');
-    assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 5);
+    assert.equal(await b.evaluate('document.querySelectorAll(".workspace-nav [role=tab]").length'), 7);
     assert.equal(await b.evaluate('document.querySelector(\'#import-results [data-id="../hostile"]\').disabled'), true);
   });
   await t.test('create preview is inert; cancelling preserves disk and confirming creates reviewed exact bytes', async () => {

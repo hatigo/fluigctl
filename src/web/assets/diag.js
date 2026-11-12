@@ -1,11 +1,16 @@
 /**
- * Aba "Diagnóstico": o lint, o "onde é usado", a comparação de servidores, o log, a fila do suporte e o diagnóstico de uma solicitação. Tudo só lê. O texto que vem do servidor, do banco ou
+ * Áreas Qualidade (lint e onde é usado), Solicitações (fila, busca, diagnóstico e visão geral) e Servidor (log, integrações lentas e comparação). Tudo só lê. O texto que vem do servidor, do banco ou
  * dos arquivos do projeto vai ao DOM por textContent, nunca como HTML.
  */
 import { paraXlsx } from '/xlsx.js';
 
 export function initDiag({ $, api, context }) {
-  const kinds = ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao'];
+  /** As ferramentas de cada área do menu (Qualidade, Solicitações e Servidor): cada área tem o seu painel, o seu seletor e as suas seções. */
+  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila', 'busca', 'solicitacao', 'saude'], servidor: ['log', 'integracoes', 'comparar'] };
+  const kinds = Object.values(FERRAMENTAS).flat();
+  const areaDe = (k) => Object.keys(FERRAMENTAS).find((a) => FERRAMENTAS[a].includes(k));
+  /** Cada área volta à última ferramenta que você usou nela. */
+  const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', servidor: 'log' };
   const usaContexto = (k) => k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
@@ -17,12 +22,16 @@ export function initDiag({ $, api, context }) {
 
   let currentKind = 'lint';
   function showKind(kind) {
-    for (const k of kinds) {
+    const area = areaDe(kind);
+    for (const k of FERRAMENTAS[area]) {
       const active = k === kind;
       $(`diag-kind-${k}`).setAttribute('aria-selected', String(active));
       $(`diag-kind-${k}`).tabIndex = active ? 0 : -1;
       $(`diag-${k}`).hidden = !active;
     }
+    // A linha da conexão e a mensagem de estado são uma só; moram no painel da área que está aberta.
+    $(`${area}-panel`).querySelector('.diag-slot').append($('diag-conn'), $('diag-status'));
+    ultimaDaArea[area] = kind;
     if (kind !== 'log') stopFollow();
     currentKind = kind; status(''); if (kind !== 'fila') pararAtualizacao(); syncControls();
     if (kind === 'comparar' || kind === 'log' || kind === 'integracoes' || kind === 'saude' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
@@ -31,10 +40,10 @@ export function initDiag({ $, api, context }) {
   for (const k of kinds) {
     $(`diag-kind-${k}`).addEventListener('click', () => showKind(k));
     $(`diag-kind-${k}`).addEventListener('keydown', (event) => {
-      const i = kinds.indexOf(k);
-      const next = event.key === 'ArrowRight' ? (i + 1) % kinds.length : event.key === 'ArrowLeft' ? (i - 1 + kinds.length) % kinds.length : -1;
+      const irmaos = FERRAMENTAS[areaDe(k)], i = irmaos.indexOf(k);
+      const next = event.key === 'ArrowRight' ? (i + 1) % irmaos.length : event.key === 'ArrowLeft' ? (i - 1 + irmaos.length) % irmaos.length : -1;
       if (next < 0) return;
-      event.preventDefault(); showKind(kinds[next]); $(`diag-kind-${kinds[next]}`).focus();
+      event.preventDefault(); showKind(irmaos[next]); $(`diag-kind-${irmaos[next]}`).focus();
     });
   }
   const post = (path, body = {}) => api(path, { method: 'POST', body, timeout: 130000 });
@@ -493,7 +502,8 @@ export function initDiag({ $, api, context }) {
   $('diag-sol-numero').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runSolicitacao(); } });
 
   return {
-    show() { void loadRules(); void loadServers(); },
+    /** Abre uma das áreas (qualidade, suporte ou servidor) na ferramenta em que você parou. */
+    show(area) { showKind(ultimaDaArea[area] || FERRAMENTAS[area][0]); },
     hide() { stopFollow(); pararAtualizacao(); },
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
