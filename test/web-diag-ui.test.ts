@@ -18,6 +18,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   writeFileSync(join(root, 'datasets', 'dsA.js'), 'var S = "00.1.STG";\n');
   writeFileSync(join(root, 'workflow', 'scripts', 'p.servicetask1.js'), 'DatasetFactory.getDataset("dsA", null, [], null);\nlog.info("dsA");\n');
   let instalado = true;
+  let filaMaisUma = false;
   const lidos: string[] = [];
   const posicoes: Array<number | undefined> = [];
   const app = await startWebApp(root, {
@@ -30,9 +31,9 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
         : { datasets: new Map([['dsA', { codigo: 'a();\nB();\nc();' }], ['dsSoOutro', { codigo: 'y();' }]]), eventos: new Map(), mecanismos: new Map() }; },
       busca: async () => [{ 'workflowProcessPK.processInstanceId': 32, processId: 'p', version: 9, status: 0, requesterId: 'ana', startDateProcess: Date.now() - 30 * 60_000, endDateProcess: null }, { 'workflowProcessPK.processInstanceId': 20, processId: 'p', version: 8, status: 2, requesterId: 'bia', startDateProcess: Date.now() - 9 * 86_400_000, endDateProcess: Date.now() - 8 * 86_400_000 }],
       fila: async () => ({
-        abertas: [{ 'workflowProcessPK.processInstanceId': 31, processId: 'p', version: 9, status: 0 }, { 'workflowProcessPK.processInstanceId': 32, processId: 'p', version: 9, status: 0 }],
-        movimentosAtivos: [{ 'processHistoryPK.processInstanceId': 31, 'processHistoryPK.movementSequence': 1, stateSequence: 12, movementDatetime: Date.now() - 5 * 86_400_000 }, { 'processHistoryPK.processInstanceId': 32, 'processHistoryPK.movementSequence': 1, stateSequence: 10, movementDatetime: Date.now() - 30 * 60_000 }],
-        tarefasAbertas: [{ 'processTaskPK.processInstanceId': 31, 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'Pool:Group:suporte', startDate: Date.now() - 5 * 86_400_000 }, { 'processTaskPK.processInstanceId': 32, 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'System:Auto', startDate: Date.now() - 30 * 60_000 }],
+        abertas: [...(filaMaisUma ? [{ 'workflowProcessPK.processInstanceId': 33, processId: 'p', version: 9, status: 0 }] : []), { 'workflowProcessPK.processInstanceId': 31, processId: 'p', version: 9, status: 0 }, { 'workflowProcessPK.processInstanceId': 32, processId: 'p', version: 9, status: 0 }],
+        movimentosAtivos: [...(filaMaisUma ? [{ 'processHistoryPK.processInstanceId': 33, 'processHistoryPK.movementSequence': 1, stateSequence: 12, movementDatetime: Date.now() - 6 * 86_400_000 }] : []), { 'processHistoryPK.processInstanceId': 31, 'processHistoryPK.movementSequence': 1, stateSequence: 12, movementDatetime: Date.now() - 5 * 86_400_000 }, { 'processHistoryPK.processInstanceId': 32, 'processHistoryPK.movementSequence': 1, stateSequence: 10, movementDatetime: Date.now() - 30 * 60_000 }],
+        tarefasAbertas: [...(filaMaisUma ? [{ 'processTaskPK.processInstanceId': 33, 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'Pool:Group:suporte', startDate: Date.now() - 6 * 86_400_000 }] : []), { 'processTaskPK.processInstanceId': 31, 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'Pool:Group:suporte', startDate: Date.now() - 5 * 86_400_000 }, { 'processTaskPK.processInstanceId': 32, 'processTaskPK.movementSequence': 1, 'processTaskPK.colleagueId': 'System:Auto', startDate: Date.now() - 30 * 60_000 }],
         falhas: [], nomesDeEstado: async () => new Map([[10, 'Envia e-mail'], [12, 'Aprovar']]), versaoEmUso: async () => 9,
       }),
       solicitacao: async (_s, _p, id): Promise<{ solicitacao: Solicitacao; versaoEmUso?: number }> => {
@@ -196,6 +197,22 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await escolhe('diag-fila-agrupar', '');
     await escolhe('diag-fila-ordem', 'recentes');
     assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-fila-list .diag-where")].map(e=>e.textContent.split(" ")[0]))')), ['#32', '#31']);
+    // Uma segunda leitura (mesmos filtros) diz o que é novo; a atualização automática só liga depois de listar e desliga ao sair.
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-nova").length'), 0, 'na primeira leitura nada é novo');
+    filaMaisUma = true;
+    await b.click('#diag-fila-run');
+    await b.waitFor('/1 nova\\(s\\), 0 a menos/.test(document.getElementById("diag-fila-summary").textContent)');
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-fila-list .diag-nova").length'), 1);
+    assert.equal(await b.evaluate('document.querySelector("#diag-fila-list .diag-nova").closest(".diag-item").querySelector(".diag-where").textContent.startsWith("#33")'), true);
+    await b.evaluate('document.getElementById("diag-fila-auto").click()');
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-auto").checked'), true);
+    assert.match(await texto('#diag-status'), /Atualizando a fila a cada 60 s/);
+    await b.click('#diag-kind-busca');
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-auto").checked'), false, 'sair da ferramenta desliga a atualização');
+    await b.click('#diag-kind-fila');
+    filaMaisUma = false;
+    await b.click('#diag-fila-run');
+    await b.waitFor('/0 nova\\(s\\), 1 a menos/.test(document.getElementById("diag-fila-summary").textContent)');
     await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
     await b.fill('diag-fila-texto', 'envia');
     await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length === 1');

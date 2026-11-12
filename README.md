@@ -1405,7 +1405,7 @@ A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do t
   processo e *Baixar planilha* leva o painel para o Excel.
 - **Fila do suporte** é o `fluigctl request stuck`: as solicitações abertas que pedem o suporte (parada, falhou, sem dono), com o
   resumo por marca e as que estão em versão anterior do processo; filtre por processo e pelo prazo de parada de tarefa humana, ou
-  inclua as que estão com pessoa. *Baixar planilha* leva para o Excel **o que o filtro e a ordem deixam ver**. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do
+  inclua as que estão com pessoa. *Baixar planilha* leva para o Excel **o que o filtro e a ordem deixam ver**. A segunda leitura com os mesmos filtros marca as **NOVAS** e diz quantas saíram desde a anterior; *Atualizar a cada 60 s* repete a leitura sozinha (só com a ferramenta aberta e a aba visível, e desliga ao sair dela, trocar a conexão ou dar erro). As leituras são só consulta, mas 60 s é o mínimo para não pesar no servidor. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do
   erro, processo, marca ou atividade; por padrão, causa) e **ordenar**, sem ler o servidor de novo. Falhas com o mesmo erro, só com
   número diferente (ids, datas), caem no mesmo grupo. *Diagnosticar* numa linha abre a ferramenta seguinte já com o número.
 - **Buscar solicitações** é o `fluigctl request find`: processo, situação, solicitante, versão e período de abertura. Cada linha

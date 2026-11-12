@@ -24,7 +24,7 @@ export function initDiag({ $, api, context }) {
       $(`diag-${k}`).hidden = !active;
     }
     if (kind !== 'log') stopFollow();
-    currentKind = kind; status(''); syncControls();
+    currentKind = kind; status(''); if (kind !== 'fila') pararAtualizacao(); syncControls();
     if (kind === 'comparar' || kind === 'log' || kind === 'integracoes' || kind === 'saude' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
     if (kind === 'lint') void loadRules();
   }
@@ -283,6 +283,7 @@ export function initDiag({ $, api, context }) {
     sev.dataset.nivel = i.marcas.includes('FALHOU') || i.marcas.includes('PARADA') ? 'erro' : 'aviso'; button.type = 'button';
     body.append(el('div', 'diag-where', `#${i.id}  ${i.processId} v${i.versao}${i.desatualizada ? ` (em uso: v${i.versaoEmUso})` : ''}  há ${idade(i.idadeMs)}`), el('div', '', `${i.estados.join(', ') || '—'} · ${i.responsaveis.join(', ') || '—'}${i.tentativaDaFalha ? ` · falhou na tentativa ${i.tentativaDaFalha}` : ''}`));
     if (i.causa && !semCausa) body.append(el('div', 'diag-cause', i.causa));
+    if (diffFila && diffFila.novas.has(i.id)) body.firstChild.append(el('span', 'diag-nova', ' NOVA'));
     button.addEventListener('click', () => { $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
     li.append(sev, body, button); return li;
   }
@@ -299,13 +300,14 @@ export function initDiag({ $, api, context }) {
     const itens = visibleFila();
     const agrupar = GRUPOS[$('diag-fila-agrupar').value];
     const resumo = $('diag-fila-summary'); resumo.hidden = false;
-    resumo.textContent = `${fila.abertas} aberta(s) · ${Object.entries(fila.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${fila.desatualizadas} em versão anterior${fila.truncado ? ` · lidas ${fila.itens.length} de ${fila.totalItens}` : ''}${termo ? ` · ${itens.length} no filtro` : ''}`;
+    resumo.textContent = `${fila.abertas} aberta(s) · ${Object.entries(fila.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${fila.desatualizadas} em versão anterior${fila.truncado ? ` · lidas ${fila.itens.length} de ${fila.totalItens}` : ''}${termo ? ` · ${itens.length} no filtro` : ''}${diffFila ? ` · desde ${diffFila.desde}: ${diffFila.novas.size} nova(s), ${diffFila.sairam} a menos` : ''}`;
     if (!agrupar) { for (const i of itens) list.append(filaRow(i)); return; }
     const grupos = new Map();
     for (const i of itens) for (const [chave, nome] of agrupar(i)) { const g = grupos.get(chave) || { nome, membros: [] }; g.membros.push(i); grupos.set(chave, g); }
     for (const { nome, membros } of [...grupos.values()].sort((x, y) => y.membros.length - x.membros.length || x.nome.localeCompare(y.nome))) {
       const d = el('details', 'diag-group'), sum = el('summary', '', `${membros.length} · ${nome}`), inner = el('ul', 'diag-list');
-      d.open = grupos.size <= 3; for (const i of membros) inner.append(filaRow(i, $('diag-fila-agrupar').value === 'causa'));
+      d.open = abertosFila.has(nome) || grupos.size <= 3; d.addEventListener('toggle', () => { if (d.open) abertosFila.add(nome); else abertosFila.delete(nome); });
+      for (const i of membros) inner.append(filaRow(i, $('diag-fila-agrupar').value === 'causa'));
       d.append(sum, inner); const li = el('li'); li.append(d); list.append(li);
     }
   }
@@ -408,21 +410,40 @@ export function initDiag({ $, api, context }) {
   $('diag-busca-run').addEventListener('click', () => void runBusca());
   for (const id of ['diag-busca-processo', 'diag-busca-status', 'diag-busca-solicitante', 'diag-busca-versao', 'diag-busca-desde', 'diag-busca-ate']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
 
-  async function runFila() {
-    $('diag-fila-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');
-    const note = $('diag-fila-note'); note.hidden = true; fila = null; $('diag-fila-xlsx').hidden = true; $('diag-fila-summary').hidden = true; clear($('diag-fila-list'));
+  /** A fila anterior, para dizer o que é novo e o que saiu entre uma leitura e a seguinte (a mesma conexão e os mesmos filtros). */
+  const abertosFila = new Set();
+  let anterior = null, diffFila = null, filaChave = '', timerFila = null, lendoFila = false;
+  const chaveDaFila = (body) => JSON.stringify([body.server, body.processo || '', body.paradaHa || '', !!body.todas]);
+  function pararAtualizacao() { if (timerFila) { clearInterval(timerFila); timerFila = null; } $('diag-fila-auto').checked = false; }
+  async function runFila(auto = false) {
+    if (lendoFila) return;
+    lendoFila = true;
+    $('diag-fila-run').disabled = true; if (!auto) status('Lendo as solicitações abertas…', 'busy');
+    const note = $('diag-fila-note'); note.hidden = true;
+    if (!auto) { fila = null; $('diag-fila-xlsx').hidden = true; $('diag-fila-summary').hidden = true; clear($('diag-fila-list')); }
     try {
       const body = { server: contextServer(), revision: catalog.revision, ...($('diag-fila-parada').value ? { paradaHa: $('diag-fila-parada').value } : {}), todas: $('diag-fila-todas').checked };
       if ($('diag-fila-processo').value.trim()) body.processo = $('diag-fila-processo').value.trim();
+      const chave = chaveDaFila(body);
+      if (chave !== filaChave) { anterior = null; diffFila = null; filaChave = chave; }
       const r = await post('/api/diag/fila', body);
-      if (r.blocked) { blockedNote(note, r); return; }
+      if (r.blocked) { pararAtualizacao(); blockedNote(note, r); return; }
+      const ids = new Set(r.itens.map((i) => i.id));
+      if (anterior) diffFila = { novas: new Set([...ids].filter((id) => !anterior.ids.has(id))), sairam: [...anterior.ids].filter((id) => !ids.has(id)).length, desde: anterior.hora };
+      anterior = { ids, hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
       const resumo = $('diag-fila-summary'); resumo.hidden = false;
       resumo.textContent = `${r.abertas} aberta(s) · ${Object.entries(r.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${r.desatualizadas} em versão anterior${r.truncado ? ` · mostrando ${r.itens.length} de ${r.totalItens}` : ''}`;
       fila = r; $('diag-fila-view').hidden = false; $('diag-fila-xlsx').hidden = !r.itens.length; renderFila();
       status(r.itens.length ? ateAs() : 'Nenhuma solicitação pede atenção.', 'success');
-    } catch (error) { status(error.message, 'error'); }
-    finally { syncControls(); }
+    } catch (error) { if (auto) pararAtualizacao(); status(error.message, 'error'); }
+    finally { lendoFila = false; syncControls(); }
   }
+  $('diag-fila-auto').addEventListener('change', () => {
+    if (!$('diag-fila-auto').checked) { pararAtualizacao(); return; }
+    if (!fila) { $('diag-fila-auto').checked = false; status('Liste a fila primeiro; depois ligue a atualização automática.', 'info'); return; }
+    timerFila = setInterval(() => { if (currentKind === 'fila' && !document.hidden) void runFila(true); }, 60_000);
+    status('Atualizando a fila a cada 60 s enquanto esta ferramenta estiver aberta.', 'info');
+  });
   let feitoDe = null;
   const feitoDaTela = () => $('diag-sol-feito').value.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 20);
   $('diag-sol-rat-run').addEventListener('click', () => void runSolicitacao());
@@ -476,10 +497,10 @@ export function initDiag({ $, api, context }) {
 
   return {
     show() { void loadRules(); void loadServers(); },
-    hide() { stopFollow(); },
+    hide() { stopFollow(); pararAtualizacao(); },
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
-      stopFollow(); position = null; entries = []; renderLog();
+      stopFollow(); pararAtualizacao(); anterior = null; diffFila = null; filaChave = ''; abertosFila.clear(); position = null; entries = []; renderLog();
       clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
       void loadServers();

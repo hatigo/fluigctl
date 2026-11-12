@@ -629,3 +629,4 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 #diag-panel .sql-bar input[type="text"] { min-width: 180px; }
 #diag-panel select:focus-visible, #diag-panel input:focus-visible, #diag-panel textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .diag-cobertura[data-tone="warning"] { color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 6px; padding: 6px 10px; }
+.diag-nova { color: var(--accent-text); font-weight: 700; font-size: 11px; letter-spacing: .04em; }
