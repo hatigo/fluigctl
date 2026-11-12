@@ -58,6 +58,7 @@
       <button id="servidor-log-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-log-panel" tabindex="-1">Log do servidor</button>
       <button id="servidor-lentas-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-lentas-panel" tabindex="-1">Integrações lentas</button>
       <button id="servidor-comparar-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-comparar-panel" tabindex="-1">Comparar servidores</button>
+      <button id="servidor-dataset-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-dataset-panel" tabindex="-1">Rodar dataset</button>
     </div>
     <span class="nav-group-label" aria-hidden="true">CONEXÕES</span>
     <div role="tablist" aria-label="Conexões" aria-orientation="vertical">
@@ -467,6 +468,40 @@
         </div>
         <div id="diag-cmp-result"></div>
         <pre id="diag-cmp-diff" class="diag-diff" hidden></pre>
+      </div>
+    </section>
+    <section id="servidor-dataset-panel" class="diag-panel" role="tabpanel" aria-labelledby="servidor-dataset-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>Rodar dataset</h1><p>Rode um dataset do servidor com parâmetros e veja a saída inteira. O fluigctl só consulta, mas o script do dataset roda: se ele escreve, escreve.</p></div></div>
+      <div class="kind-switch" role="tablist" aria-label="Rodar dataset" hidden>
+        <button id="diag-kind-dataset" type="button" role="tab" aria-selected="true" aria-controls="diag-dataset">Rodar dataset</button>
+      </div>
+      <div class="diag-slot"></div>
+      <div id="diag-dataset" role="tabpanel" aria-labelledby="diag-kind-dataset" class="diag-section">
+        <div class="sql-bar">
+          <label class="sup-busca">Dataset<input id="ds-nome" type="text" list="ds-lista" maxlength="120" autocomplete="off" spellcheck="false" placeholder="nome do dataset (ex.: dsMeuDataset, colleague)" aria-label="Nome do dataset"></label>
+          <datalist id="ds-lista"></datalist>
+          <label>Limite de linhas<input id="ds-limite" type="number" min="1" max="2000" value="200" aria-label="Limite de linhas"></label>
+          <button id="ds-rodar" type="button" class="button-primary" disabled>Rodar</button>
+        </div>
+        <fieldset class="ds-grupo">
+          <legend>Parâmetros: o dataset os recebe como constraint (não são filtro de coluna)</legend>
+          <div id="ds-params" class="ds-linhas"></div>
+          <button id="ds-param-novo" type="button" class="button-small">+ Parâmetro</button>
+        </fieldset>
+        <details class="sql-box">
+          <summary>Filtros por coluna, campos e ordem</summary>
+          <div id="ds-filtros" class="ds-linhas"></div>
+          <p><button id="ds-filtro-novo" type="button" class="button-small">+ Filtro</button></p>
+          <div class="sql-bar">
+            <label>Só estes campos<input id="ds-campos" type="text" maxlength="400" placeholder="A,B" autocomplete="off" spellcheck="false" aria-label="Campos a devolver, separados por vírgula"></label>
+            <label>Ordem<input id="ds-ordem" type="text" maxlength="400" placeholder="A,B;desc" autocomplete="off" spellcheck="false" aria-label="Ordem, separada por vírgula"></label>
+          </div>
+        </details>
+        <label id="ds-senha-rotulo" hidden>Senha de produção, para rodar um dataset do projeto (ele pode escrever)<input id="ds-senha" type="password" autocomplete="off" spellcheck="false" maxlength="4096"></label>
+        <p id="ds-nota" class="directory-note" role="status" hidden></p>
+        <p id="ds-resumo" class="directory-note" role="status" hidden></p>
+        <p id="ds-saidas" hidden><button id="ds-xlsx" type="button" class="button-small">Baixar planilha (xlsx)</button> <button id="ds-json" type="button" class="button-small">Copiar como JSON</button></p>
+        <div class="ds-tabela-caixa"><table id="ds-tabela" class="ds-tabela" aria-label="Linhas devolvidas pelo dataset"></table></div>
       </div>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>

@@ -1398,7 +1398,7 @@ o `--dry-run` depois (produção pede a senha digitada).
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 
 O menu da esquerda é por tarefa: **Desenvolver** (Arquivos, Integrações, Consulta SQL, **Qualidade**), **Suporte** (**Solicitações**),
-**Servidor** (**Log do servidor**, **Integrações lentas** e **Comparar servidores**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
+**Servidor** (**Log do servidor**, **Integrações lentas**, **Comparar servidores** e **Rodar dataset**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
 Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
 
 - **Cabeçalho que segue a área.** Em Solicitações e Servidor aparece só o **Cliente** (a conexão), com os últimos usados primeiro;
@@ -1417,6 +1417,14 @@ Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
   nunca é guardada nem devolvida. Os botões já ficam desabilitados, com a razão na dica, quando a solicitação não está aberta ou está
   numa etapa automática (o job do servidor ainda vai rodar). Trocar de cliente fecha o detalhe, para nenhuma ação apontar a
   solicitação de outro servidor.
+
+- **Rodar dataset** (em Servidor) é o `fluigctl dataset run` na tela: o nome (com a lista dos datasets do projeto no servidor para
+  completar), os **parâmetros** (constraints que o dataset recebe, como o `documentid`), filtros por coluna, campos, ordem e limite, e
+  a saída **inteira** numa tabela (sem cortar a mensagem), que dá para baixar em xlsx ou copiar como JSON. **O fluigctl só consulta,
+  mas o script do dataset roda: um dataset que escreve, escreve.** Por isso, em **produção**, um dataset **do projeto** (da lista de
+  customizados do servidor) pede a **senha digitada** (conferida com a do ambiente; cinco erros travam por um minuto), enquanto um
+  dataset **interno do Fluig** (só leitura) roda livre. Se a tela não consegue a lista do servidor, ela trata o dataset como do
+  projeto e pede a senha. Em servidor que não é de produção, roda direto.
 
 As ferramentas, uma a uma:
 

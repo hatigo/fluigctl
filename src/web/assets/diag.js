@@ -6,12 +6,12 @@ import { paraXlsx } from '/xlsx.js';
 
 export function initDiag({ $, api, context }) {
   /** As ferramentas de cada área do menu (Qualidade, Solicitações e Servidor): cada área tem o seu painel, o seu seletor e as suas seções. */
-  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila'], 'servidor-log': ['log'], 'servidor-lentas': ['integracoes'], 'servidor-comparar': ['comparar'] };
+  const FERRAMENTAS = { qualidade: ['lint', 'usos'], suporte: ['fila'], 'servidor-log': ['log'], 'servidor-lentas': ['integracoes'], 'servidor-comparar': ['comparar'], 'servidor-dataset': ['dataset'] };
   const kinds = Object.values(FERRAMENTAS).flat();
   const areaDe = (k) => Object.keys(FERRAMENTAS).find((a) => FERRAMENTAS[a].includes(k));
   /** Cada área volta à última ferramenta que você usou nela. */
-  const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', 'servidor-log': 'log', 'servidor-lentas': 'integracoes', 'servidor-comparar': 'comparar' };
-  const usaContexto = (k) => k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
+  const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', 'servidor-log': 'log', 'servidor-lentas': 'integracoes', 'servidor-comparar': 'comparar', 'servidor-dataset': 'dataset' };
+  const usaContexto = (k) => k === 'dataset' || k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
   const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
@@ -34,6 +34,7 @@ export function initDiag({ $, api, context }) {
     ultimaDaArea[area] = kind;
     if (kind !== 'log') stopFollow();
     currentKind = kind; status(''); if (kind !== 'fila') pararAtualizacao(); syncControls();
+    if (kind === 'dataset') void loadServers().then(carregarListaDeDatasets);
     if (kind === 'fila') void loadServers().then(autoListar);
     else if (kind === 'comparar' || kind === 'log' || kind === 'integracoes') void loadServers();
     if (kind === 'lint') void loadRules();
@@ -155,6 +156,7 @@ export function initDiag({ $, api, context }) {
     $('diag-int-run').disabled = !ok;
     $('diag-busca-run').disabled = !ok;
     $('diag-sol-run').disabled = !ok;
+    $('ds-rodar').disabled = !ok;
   }
   for (const id of ['diag-cmp-from', 'diag-cmp-to']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
 
@@ -338,6 +340,79 @@ export function initDiag({ $, api, context }) {
   $('sup-acao-confirmar').addEventListener('click', () => void confirmarAcao());
   $('sup-acao-fechar').addEventListener('click', fecharAcao);
   for (const id of ['sup-acao-para', 'sup-acao-texto']) $(id).addEventListener('input', invalidarPlano);
+
+  /* ------------------------------ Rodar dataset ------------------------------ */
+  let ultimoDataset = null, listaCarregadaPara = '';
+  const linhaDe = (caixa, tipo) => {
+    const linha = el('div', 'ds-linha'), remove = el('button', 'button-small', 'Remover');
+    remove.type = 'button'; remove.addEventListener('click', () => linha.remove());
+    const nome = el('input'); nome.type = 'text'; nome.maxLength = 120; nome.placeholder = tipo === 'param' ? 'nome (ex.: documentid)' : 'coluna'; nome.autocomplete = 'off'; nome.spellcheck = false; nome.dataset.campo = 'nome';
+    const valor = el('input'); valor.type = 'text'; valor.maxLength = 500; valor.placeholder = 'valor'; valor.autocomplete = 'off'; valor.spellcheck = false; valor.dataset.campo = 'valor';
+    linha.append(nome);
+    if (tipo === 'filtro') {
+      const op = el('select'); op.dataset.campo = 'op'; for (const [v, t] of [['=', 'igual a'], ['!=', 'diferente de'], ['~', 'contém (use %)']]) op.append(new Option(t, v));
+      linha.append(op);
+    } else linha.append(el('span', 'directory-note', '='));
+    linha.append(valor, remove); caixa.append(linha); nome.focus();
+  };
+  const lerLinhas = (caixa) => [...caixa.querySelectorAll('.ds-linha')].map((l) => ({ nome: l.querySelector('[data-campo=nome]').value.trim(), valor: l.querySelector('[data-campo=valor]').value, op: l.querySelector('[data-campo=op]')?.value })).filter((x) => x.nome);
+  $('ds-param-novo').addEventListener('click', () => linhaDe($('ds-params'), 'param'));
+  $('ds-filtro-novo').addEventListener('click', () => linhaDe($('ds-filtros'), 'filtro'));
+  async function carregarListaDeDatasets() {
+    if (!catalog || !contextServer() || listaCarregadaPara === contextServer()) return;
+    listaCarregadaPara = contextServer();
+    try {
+      const r = await post('/api/diag/datasets', { server: contextServer(), revision: catalog.revision });
+      const lista = $('ds-lista'); clear(lista);
+      for (const nome of r.datasets) lista.append(new Option(nome, nome));
+    } catch { listaCarregadaPara = ''; /* a lista só ajuda a completar o nome: sem ela, digite */ }
+  }
+  const divide = (texto) => texto.split(',').map((x) => x.trim()).filter(Boolean);
+  function limparSaidaDoDataset() { ultimoDataset = null; clear($('ds-tabela')); for (const id of ['ds-nota', 'ds-resumo', 'ds-saidas']) $(id).hidden = true; }
+  async function rodarDataset() {
+    const nome = $('ds-nome').value.trim();
+    if (!nome) { status('Informe o nome do dataset.', 'error'); return; }
+    $('ds-rodar').disabled = true; status('Rodando o dataset…', 'busy'); limparSaidaDoDataset();
+    const senha = $('ds-senha').value;
+    const corpo = {
+      server: contextServer(), revision: catalog.revision, nome, limite: Number($('ds-limite').value) || 200,
+      parametros: lerLinhas($('ds-params')).map((p) => ({ nome: p.nome, valor: p.valor })),
+      filtros: lerLinhas($('ds-filtros')).map((f) => ({ campo: f.nome, op: f.op, valor: f.valor })),
+      ...(divide($('ds-campos').value).length ? { campos: divide($('ds-campos').value) } : {}),
+      ...(divide($('ds-ordem').value).length ? { ordem: divide($('ds-ordem').value) } : {}),
+      ...(senha ? { senha } : {}),
+    };
+    try {
+      const r = await post('/api/diag/dataset', corpo);
+      $('ds-senha').value = ''; $('ds-senha-rotulo').hidden = true; ultimoDataset = r;
+      const tabela = $('ds-tabela'), cab = el('thead'), tr = el('tr');
+      for (const c of r.colunas) tr.append(el('th', '', c));
+      cab.append(tr); tabela.append(cab);
+      const corpoTabela = el('tbody');
+      for (const linha of r.linhas) { const l = el('tr'); for (const v of linha) l.append(el('td', '', v)); corpoTabela.append(l); }
+      tabela.append(corpoTabela);
+      $('ds-resumo').hidden = false; $('ds-resumo').textContent = `${r.total} linha(s)${r.truncado ? `, mostrando ${r.linhas.length}` : ''} de ${r.nome}${r.producao ? ' · PRODUÇÃO' : ''}.`;
+      if (r.avisos.length) { $('ds-nota').hidden = false; $('ds-nota').textContent = r.avisos.map((a) => `Aviso: ${a}`).join(' '); }
+      $('ds-saidas').hidden = !r.linhas.length;
+      status(ateAs(), 'success');
+    } catch (error) {
+      $('ds-senha').value = '';
+      if (error.status === 428) { $('ds-senha-rotulo').hidden = false; $('ds-senha').focus(); $('ds-nota').hidden = false; $('ds-nota').textContent = error.message; status('Este dataset pede a senha em produção.', 'info'); }
+      else status(error.message, 'error');
+    } finally { syncControls(); }
+  }
+  $('ds-rodar').addEventListener('click', () => void rodarDataset());
+  $('ds-nome').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void rodarDataset(); } });
+  $('ds-nome').addEventListener('input', () => { $('ds-senha-rotulo').hidden = true; });
+  $('ds-xlsx').addEventListener('click', () => {
+    if (!ultimoDataset) return;
+    const linhas = ultimoDataset.linhas.map((l) => Object.fromEntries(ultimoDataset.colunas.map((c, i) => [c, l[i]])));
+    download(`dataset-${ultimoDataset.nome}-${stamp()}.xlsx`, paraXlsx({ colunas: ultimoDataset.colunas, linhas }).bytes, XLSX);
+  });
+  $('ds-json').addEventListener('click', () => {
+    if (!ultimoDataset) return;
+    void copiar(JSON.stringify(ultimoDataset.linhas.map((l) => Object.fromEntries(ultimoDataset.colunas.map((c, i) => [c, l[i]]))), null, 2), 'Linhas copiadas como JSON.');
+  });
 
   /* ------------------------------ Fila do suporte e diagnóstico de uma solicitação ------------------------------ */
   const idade = (ms) => (ms >= 86_400_000 ? `${Math.floor(ms / 86_400_000)} d` : ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`);
@@ -654,7 +729,7 @@ export function initDiag({ $, api, context }) {
     hide() { stopFollow(); pararAtualizacao(); },
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
-      limparDetalhe();
+      limparDetalhe(); limparSaidaDoDataset(); $('ds-senha').value = ''; $('ds-senha-rotulo').hidden = true; clear($('ds-lista')); listaCarregadaPara = '';
       stopFollow(); pararAtualizacao(); anterior = null; diffFila = null; filaChave = ''; abertosFila.clear(); position = null; entries = []; renderLog();
       clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;

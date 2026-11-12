@@ -1727,8 +1727,8 @@ import { initArtifactPublisher } from '/artifacts.js';
   }
   operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt, history: async () => (await api('/api/operations/history')).entries });
   updateReceiptNavigation();
-  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servers'];
-  const areasDeDiagnostico = ['qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar'];
+  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'servers'];
+  const areasDeDiagnostico = ['qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset'];
   function showArea(area, options = {}) {
     if (area !== currentArea) clearStaleError();
     if (area !== 'servers') returnArea = area;

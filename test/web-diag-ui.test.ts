@@ -20,6 +20,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   writeFileSync(join(root, 'workflow', 'scripts', 'p.servicetask1.js'), 'DatasetFactory.getDataset("dsA", null, [], null);\nlog.info("dsA");\n');
   let instalado = true;
   let movida40 = false;
+  const datasetsRodados: string[] = [];
   const escritas: string[] = [];
   let filaMaisUma = false;
   const lidos: string[] = [];
@@ -28,6 +29,10 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
+    datasetWeb: {
+      customizados: async () => ['dsDoProjeto', 'dsOutro'],
+      rodar: async (o, nome) => { datasetsRodados.push(`${nome} ${JSON.stringify((o.parametros ?? []).map((p) => `${p.campo}=${p.inicial}`))} ${o.limite}`); return { colunas: ['ETAPA', 'MESSAGE'], linhas: [{ ETAPA: 'fim', MESSAGE: 'Nada foi escrito (modo VERIFICAR).' }, { ETAPA: 'x', MESSAGE: null }], avisos: [] }; },
+    },
     acoes: {
       etapas: async () => [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }],
       porta: ((): PortaSolicitacao => {
@@ -97,7 +102,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   const texto = (sel: string) => b.evaluate<string>(`document.querySelector(${JSON.stringify(sel)}).textContent`);
   const escolhe = (id: string, valor: string) => b.evaluate(`(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(valor)};s.dispatchEvent(new Event("change"))})()`);
   await b.waitFor('!document.querySelector("#context-project").disabled');
-  const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor-log', integracoes: 'servidor-lentas', comparar: 'servidor-comparar' };
+  const AREA: Record<string, string> = { lint: 'qualidade', usos: 'qualidade', fila: 'suporte', busca: 'suporte', solicitacao: 'suporte', saude: 'suporte', log: 'servidor-log', integracoes: 'servidor-lentas', comparar: 'servidor-comparar', dataset: 'servidor-dataset' };
   /** Abre uma ferramenta: primeiro a área do menu a que ela pertence; no Suporte, busca e visão geral são blocos recolhíveis da mesma tela. */
   const abre = async (kind: string) => {
     await b.click(`#${AREA[kind]}-tab`); await b.waitFor(`!document.querySelector("#${AREA[kind]}-panel").hidden`);
@@ -430,9 +435,54 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
   });
 
+  await t.test('rodar dataset: parâmetros, saída inteira em tabela; em produção, o do projeto pede a senha e o interno roda livre', async () => {
+    await abre('dataset');
+    await b.waitFor('document.querySelectorAll("#ds-lista option").length === 2');
+    assert.equal(await b.evaluate('document.getElementById("ds-rodar").disabled'), false);
+    await b.fill('ds-nome', 'dsDoProjeto');
+    await b.click('#ds-param-novo');
+    await b.evaluate('(()=>{const l=document.querySelector("#ds-params .ds-linha");l.querySelector("[data-campo=nome]").value="documentid";l.querySelector("[data-campo=valor]").value="77314"})()');
+    await b.click('#ds-rodar');
+    await b.waitFor('document.querySelectorAll("#ds-tabela tbody tr").length === 2');
+    assert.deepEqual(datasetsRodados, ['dsDoProjeto ["documentid=77314"] 200']);
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#ds-tabela th")].map(h=>h.textContent))')), ['ETAPA', 'MESSAGE']);
+    assert.equal(await texto('#ds-tabela tbody tr td:nth-child(2)'), 'Nada foi escrito (modo VERIFICAR).');
+    assert.match(await texto('#ds-resumo'), /^2 linha\(s\) de dsDoProjeto\.$/);
+    assert.equal(await b.evaluate('document.getElementById("ds-saidas").hidden'), false);
+    // Produção: o dataset do projeto pode escrever, então pede a senha; um interno do Fluig roda livre.
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'producao');
+    await b.waitFor('document.getElementById("context-environment").textContent === "PRODUÇÃO"');
+    assert.equal(await b.evaluate('document.querySelectorAll("#ds-tabela tbody tr").length'), 0, 'trocar de cliente limpa a saída');
+    datasetsRodados.length = 0;
+    await b.fill('ds-nome', 'colleague');
+    await b.click('#ds-rodar');
+    await b.waitFor('document.querySelectorAll("#ds-tabela tbody tr").length === 2');
+    assert.equal(datasetsRodados.length, 1, 'o interno rodou sem senha');
+    await b.fill('ds-nome', 'dsDoProjeto');
+    await b.click('#ds-rodar');
+    await b.waitFor('!document.getElementById("ds-senha-rotulo").hidden');
+    assert.match(await texto('#ds-nota'), /é do projeto e pode escrever: digite a senha/);
+    assert.equal(datasetsRodados.length, 1, 'sem a senha, o dataset do projeto não rodou');
+    await b.fill('ds-senha', 'errada');
+    await b.click('#ds-rodar');
+    await b.waitFor('/A senha digitada não confere/.test(document.getElementById("diag-status").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("ds-senha").value'), '', 'a senha some do campo');
+    assert.equal(datasetsRodados.length, 1);
+    await b.click('#ds-rodar');
+    await b.waitFor('!document.getElementById("ds-senha-rotulo").hidden');
+    await b.fill('ds-senha', 'fake');
+    await b.click('#ds-rodar');
+    await b.waitFor('document.querySelectorAll("#ds-tabela tbody tr").length === 2 && /PRODUÇÃO/.test(document.getElementById("ds-resumo").textContent)');
+    assert.equal(datasetsRodados.length, 2);
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'hml');
+    await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
+  });
+
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".diag-diff,.diag-log,pre")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
-    for (const kind of ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao']) {
+    for (const kind of ['lint', 'usos', 'comparar', 'log', 'integracoes', 'saude', 'fila', 'busca', 'solicitacao', 'dataset']) {
       await abre(kind);
       for (const [w, h] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
         await b.viewport(w, h);
