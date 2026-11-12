@@ -245,7 +245,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.click('#diag-sol-run');
     await b.waitFor('/não existe/.test(document.getElementById("diag-status").textContent)');
     await escolhe('catalog-server', 'producao');
-    await b.waitFor('/produção/.test(document.getElementById("diag-conn").textContent)');
+    await b.waitFor('/PRODUÇÃO/.test(document.getElementById("diag-conn").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-sol-run").disabled && document.getElementById("diag-fila-run").disabled'), true, 'produção não roda pela tela');
     assert.equal(await b.evaluate('document.getElementById("diag-sol-out").textContent'), '', 'a troca de conexão limpa o resultado');
     await escolhe('catalog-server', 'hml');
@@ -271,9 +271,41 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("diag-sol-numero").value'), '32');
     await escolhe('catalog-server', 'producao');
     await b.click('#diag-kind-busca');
-    await b.waitFor('/produção/.test(document.getElementById("diag-conn").textContent)');
+    await b.waitFor('/PRODUÇÃO/.test(document.getElementById("diag-conn").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-busca-run").disabled'), true, 'produção não roda pela tela');
     await escolhe('catalog-server', 'hml');
+  });
+
+  await t.test('produção: a fila só abre com a senha digitada, log e integrações continuam fechados, e a liberação se revoga', async () => {
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'producao');
+    await b.waitFor('document.getElementById("context-environment").textContent === "PRODUÇÃO"');
+    await b.click('#diag-kind-fila');
+    await b.waitFor('!document.getElementById("diag-prod").hidden');
+    assert.match(await texto('#diag-conn'), /PRODUÇÃO\)\. Digite a senha abaixo para liberar a leitura por 15 minutos\./);
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-run").disabled && document.getElementById("diag-fila-auto").disabled'), true, 'fechada, e sem atualização automática em produção');
+    await b.fill('diag-prod-senha', 'errada');
+    await b.click('#diag-prod-liberar');
+    await b.waitFor('/não confere/.test(document.getElementById("diag-status").textContent)');
+    assert.equal(await b.evaluate('document.getElementById("diag-prod-senha").value'), '', 'o campo é limpo depois de enviar');
+    await b.fill('diag-prod-senha', 'fake');
+    await b.click('#diag-prod-liberar');
+    await b.waitFor('!document.getElementById("diag-fila-run").disabled');
+    assert.match(await texto('#diag-conn'), /\(PRODUÇÃO\), leitura liberada até \d{2}:\d{2}\. Só consulta/);
+    await b.click('#diag-fila-run');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .diag-item").length >= 1');
+    await b.click('#diag-kind-log');
+    assert.equal(await b.evaluate('document.getElementById("diag-log-run").disabled'), true, 'o log de produção é só pelo terminal');
+    assert.equal(await b.evaluate('document.getElementById("diag-prod").hidden'), true);
+    await b.click('#diag-kind-integracoes');
+    assert.equal(await b.evaluate('document.getElementById("diag-int-run").disabled'), true);
+    await b.click('#diag-kind-fila');
+    await b.click('#diag-prod-revogar');
+    await b.waitFor('document.getElementById("diag-fila-run").disabled');
+    assert.equal(await b.evaluate('document.getElementById("diag-prod-form").hidden'), false, 'revogada: volta a pedir a senha');
+    await b.waitFor('!document.getElementById("catalog-server").disabled');
+    await escolhe('catalog-server', 'hml');
+    await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
   });
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {

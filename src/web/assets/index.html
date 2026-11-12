@@ -268,7 +268,7 @@
     </section>
     </section>
     <section id="diag-panel" role="tabpanel" aria-labelledby="diag-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">DIAGNÓSTICO</span><h1>Diagnóstico</h1><p>Confira o código, veja onde algo é usado, compare servidores, leia o log e acompanhe as solicitações que pedem o suporte. Tudo aqui só lê; servidor de produção fica de fora e é pelo terminal.</p></div></div>
+      <div class="page-heading"><div><span class="eyebrow">DIAGNÓSTICO</span><h1>Diagnóstico</h1><p>Confira o código, veja onde algo é usado, compare servidores, leia o log e acompanhe as solicitações que pedem o suporte. Tudo aqui só lê. Produção: só as ferramentas de solicitação, com a senha digitada por você; o resto é pelo terminal.</p></div></div>
       <div class="kind-switch" role="tablist" aria-label="Ferramenta de diagnóstico">
         <div class="kind-group"><span class="kind-group-label" aria-hidden="true">Código</span><div class="kind-group-tabs">
           <button id="diag-kind-lint" type="button" role="tab" aria-selected="true" aria-controls="diag-lint">Conferir código</button>
@@ -287,6 +287,14 @@
         </div></div>
       </div>
       <p id="diag-conn" class="directory-note" hidden></p>
+      <div id="diag-prod" class="diag-prod" hidden>
+        <div id="diag-prod-form" class="sql-bar">
+          <label>Senha de produção<input id="diag-prod-senha" type="password" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="diag-prod-ajuda"></label>
+          <button id="diag-prod-liberar" type="button" class="button-primary">Liberar leitura por 15 min</button>
+        </div>
+        <button id="diag-prod-revogar" type="button" class="button-small" hidden>Revogar a liberação</button>
+        <p id="diag-prod-ajuda" class="directory-note">Só para consultar solicitações (fila, saúde, busca e diagnóstico). A senha só confirma que é você: o fluigctl usa a configurada, não a guarda e não a mostra. Log, comparação e SQL de produção continuam só pelo terminal.</p>
+      </div>
       <p id="diag-status" class="feedback" data-tone="info" role="status" aria-live="polite" hidden></p>
       <div id="diag-lint" role="tabpanel" aria-labelledby="diag-kind-lint" class="diag-section">
         <div class="sql-bar">

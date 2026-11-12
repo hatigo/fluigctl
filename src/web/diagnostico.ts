@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { serverUrl, type Server } from '../config.js';
 import { lintarPasta } from '../commands/lint.js';
 import { lerProjeto } from '../commands/usages.js';
@@ -29,6 +29,8 @@ type Project = ReturnType<typeof openProject>;
  * tela não instala o dataset de log: se faltar, mostra o comando.
  */
 export interface DiagnosticoOptions {
+  /** Só para testes: o relógio da liberação de produção. */
+  agora?: () => number;
   /** O prazos.json; o padrão é o que fica ao lado do servers.json. */
   prazosFile?: string;
   /** Só para testes: troca a leitura do servidor (o navegador nunca fornece). */
@@ -84,7 +86,7 @@ function detalhesDaSolicitacao(project: Project, s: Solicitacao, d: Diagnostico)
   return { campos, linhaDoTempo, codigo };
 }
 
-const bloqueado = (nome: string, comando: string) => ({ blocked: true as const, message: `Servidor de produção: a tela não lê neste destino. Use o terminal: ${comando}`, command: comando, server: nome });
+const bloqueado = (nome: string, comando: string, liberavel = false) => ({ blocked: true as const, message: liberavel ? 'Servidor de produção: digite a senha para liberar a leitura desta ferramenta por 15 minutos (ou use o terminal: ' + comando + ').' : `Servidor de produção: a tela não lê neste destino. Use o terminal: ${comando}`, command: comando, server: nome, ...(liberavel ? { precisaLiberar: true as const } : {}) });
 
 const lado = (lido: Lido, tipo: Tipo): Lado | undefined => {
   if (tipo === 'datasets') return lido.datasets;
@@ -96,6 +98,14 @@ const lado = (lido: Lido, tipo: Tipo): Lado | undefined => {
 export function diagnostico(settings: ReturnType<typeof serverSettings>, options: DiagnosticoOptions = {}) {
   const ler = options.ler ?? ((server, senha, tipos) => lerArtefatos(server, senha, tipos, () => {}));
   let busy = false;
+  const agora = options.agora ?? Date.now;
+  // Leitura de produção: a pessoa digita a senha (o porteiro da produção, como no terminal) e a leitura de solicitações fica liberada
+  // por 15 minutos para aquele servidor. A senha digitada só autoriza: quem vai ao servidor é a do ambiente. Fica só na memória.
+  const LIBERACAO_MS = 15 * 60_000, MAX_ERROS = 5, TRAVA_MS = 60_000;
+  const liberacoes = new Map<string, number>();
+  const erros = { n: 0, ate: 0 };
+  const liberada = (nome: string): boolean => (liberacoes.get(nome) ?? 0) > agora();
+  const iguais = (a: string, b: string): boolean => { const x = Buffer.from(a, 'utf8'), y = Buffer.from(b, 'utf8'); return x.length === y.length && timingSafeEqual(x, y); };
   // A última comparação fica na memória (para mostrar a diferença de um item sem ler tudo de novo) e vale por 10 minutos.
   let ultima: { id: string; ate: number; origem: Record<string, Lado | undefined>; destino: Record<string, Lado | undefined>; de: string; para: string } | undefined;
   async function guarded<T>(work: () => Promise<T>): Promise<T> {
@@ -179,7 +189,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
       return guarded(async () => {
         const acesso = settings.access(b['server'], b['revision']);
         const nome = String(b['server']);
-        if (acesso.server.prod) return bloqueado(nome, `fluigctl request stuck --server ${nome}`);
+        if (acesso.server.prod && !liberada(nome)) return bloqueado(nome, `fluigctl request stuck --server ${nome}`, true);
         try {
           const dados = await (options.fila ?? carregarDados)(acesso.server, acesso.password, typeof b['processo'] === 'string' ? b['processo'] : undefined);
           const fila = await montarFila(dados, Date.now(), { ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), prazos: (p: string) => prazosDe(prazosDoArquivo, nome, p), todas: b['todas'] === true, nomesAte: 100, ...(typeof b['processo'] === 'string' ? { processId: b['processo'] } : {}) });
@@ -197,7 +207,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
       return guarded(async () => {
         const acesso = settings.access(b['server'], b['revision']);
         const nome = String(b['server']);
-        if (acesso.server.prod) return bloqueado(nome, `fluigctl request health --server ${nome}`);
+        if (acesso.server.prod && !liberada(nome)) return bloqueado(nome, `fluigctl request health --server ${nome}`, true);
         try {
           const dados = await (options.fila ?? carregarDados)(acesso.server, acesso.password);
           const saude = await carregarSaude(dados, Date.now(), { servidor: nome, ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), ...(options.prazosFile ? { arquivoDePrazos: options.prazosFile } : {}) });
@@ -227,6 +237,34 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
       });
     },
 
+    /**
+     * Libera por 15 minutos a leitura de solicitações (fila, saúde, busca e diagnóstico) de um servidor de produção. Exige a senha digitada,
+     * que confere com a do ambiente; erra 5 vezes e trava por 1 minuto. Não libera log, comparação nem SQL.
+     */
+    liberarProducao(body: unknown) {
+      const b = so(body, ['server', 'revision', 'senha']);
+      if (typeof b['senha'] !== 'string' || !b['senha'] || b['senha'].length > 4096) return fail(400, 'Digite a senha.');
+      const digitada = b['senha'];
+      if (agora() < erros.ate) return fail(429, 'Muitas tentativas erradas. Aguarde um minuto.');
+      const acesso = settings.access(b['server'], b['revision']);
+      if (!acesso.server.prod) return fail(400, 'Este servidor não é de produção: não precisa de liberação.');
+      if (!iguais(digitada, acesso.password)) {
+        erros.n++;
+        if (erros.n >= MAX_ERROS) { erros.n = 0; erros.ate = agora() + TRAVA_MS; }
+        return fail(403, 'A senha digitada não confere.');
+      }
+      erros.n = 0;
+      const ate = agora() + LIBERACAO_MS;
+      liberacoes.set(String(b['server']), ate);
+      return { liberado: true as const, ate };
+    },
+
+    revogarProducao(body: unknown) {
+      const b = so(body, ['server', 'revision']);
+      liberacoes.delete(String(b['server']));
+      return { liberado: false as const };
+    },
+
     /** `request find`: as solicitações por processo, situação, solicitante, versão e período. Produção é bloqueada. */
     busca(body: unknown) {
       const b = so(body, ['server', 'revision', 'processo', 'status', 'solicitante', 'versao', 'desde', 'ate']);
@@ -241,7 +279,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
       return guarded(async () => {
         const acesso = settings.access(b['server'], b['revision']);
         const nome = String(b['server']);
-        if (acesso.server.prod) return bloqueado(nome, `fluigctl request find --server ${nome}${processo ? ` --process ${processo}` : ''}`);
+        if (acesso.server.prod && !liberada(nome)) return bloqueado(nome, `fluigctl request find --server ${nome}${processo ? ` --process ${processo}` : ''}`, true);
         try {
           const linhas = await (options.busca ?? carregarBusca)(acesso.server, acesso.password, filtros);
           const r = montarBusca(linhas, MAX_BUSCA, filtros);
@@ -261,7 +299,7 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
       return guarded(async () => {
         const acesso = settings.access(b['server'], b['revision']);
         const nome = String(b['server']);
-        if (acesso.server.prod) return bloqueado(nome, `fluigctl request diagnose ${numero} --server ${nome}`);
+        if (acesso.server.prod && !liberada(nome)) return bloqueado(nome, `fluigctl request diagnose ${numero} --server ${nome}`, true);
         try {
           const lido = await (options.solicitacao ?? (async (server, senha, id) => {
             const opcoes = { server, senha, prompt: async () => '' };

@@ -95,7 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
-| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `logs summary`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura; produção fica de fora) | pronto; testada no navegador (as nove ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
+| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `logs summary`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura; produção só com a senha digitada, e só as solicitações) | pronto; testada no navegador (as nove ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -1420,8 +1420,12 @@ A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do t
 **O servidor de Log, Fila e Diagnosticar é a Conexão Fluig do cabeçalho**: essas ferramentas não têm seletor próprio (só o Comparar
 escolhe origem e destino). Trocar a conexão no cabeçalho limpa o que estava na tela.
 
-**Servidor de produção fica de fora**, como na Consulta SQL: aparece desabilitado na lista e o comando de terminal correspondente
-é mostrado. Não existe tela para `promote`, `status` nem `pull all`: são do terminal.
+**Produção.** Log, Integrações, Comparar e a Consulta SQL de produção continuam **só pelo terminal**. A leitura de **solicitações**
+(Saúde da fila, Fila do suporte, Buscar e Diagnosticar) abre na tela com a **senha de produção digitada por você** num campo da
+própria ferramenta: ela confere com a do ambiente (como o porteiro do terminal), vale **15 minutos** para aquele servidor, pode ser
+**revogada** e trava por 1 minuto depois de 5 erros. A senha digitada só autoriza: quem vai ao servidor é a do ambiente, e ela nunca
+é guardada, mostrada nem devolvida pela tela. Só consulta; a atualização automática da fila fica desligada em produção. Como a senha
+é digitada por uma pessoa, um agente (inclusive o que dirige a tela por automação) não consegue abrir a leitura sozinho. Não existe tela para `promote`, `status` nem `pull all`: são do terminal.
 
 ## O que mudou no git
 

@@ -128,20 +128,59 @@ export function initDiag({ $, api, context }) {
     }
     syncControls();
   }
+  /** Produção: só as ferramentas de solicitação, e só depois de a pessoa digitar a senha (vale 15 min, no servidor). */
+  const liberadoAte = new Map();
+  const pedeSolicitacoes = (k) => k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
+  const liberada = (nome) => (liberadoAte.get(nome) || 0) > Date.now();
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  let timerLiberacao = null;
   function syncControls() {
     const from = $('diag-cmp-from').value, to = $('diag-cmp-to').value;
     $('diag-cmp-run').disabled = !catalog || !from || !to || from === to;
-    const conn = $('diag-conn'), nome = contextServer(), ok = !!catalog && !!nome && !contextIsProd();
+    const conn = $('diag-conn'), nome = contextServer(), prod = contextIsProd();
+    const liberadoAgora = prod && liberada(nome) && pedeSolicitacoes(currentKind);
+    const ok = !!catalog && !!nome && (!prod || liberadoAgora);
     conn.hidden = !usaContexto(currentKind);
-    conn.textContent = !nome ? 'Escolha uma Conexão Fluig no cabeçalho para usar esta ferramenta.' : contextIsProd() ? `Conexão Fluig: ${nome} (produção). A tela não lê produção: use o terminal.` : `Conexão Fluig: ${nome}. Para trocar, use o seletor do cabeçalho.`;
-    $('diag-log-run').disabled = !ok;
+    conn.textContent = !nome ? 'Escolha uma Conexão Fluig no cabeçalho para usar esta ferramenta.'
+      : !prod ? `Conexão Fluig: ${nome}. Para trocar, use o seletor do cabeçalho.`
+      : liberadoAgora ? `Conexão Fluig: ${nome} (PRODUÇÃO), leitura liberada até ${hhmm(liberadoAte.get(nome))}. Só consulta; nada é alterado.`
+      : pedeSolicitacoes(currentKind) ? `Conexão Fluig: ${nome} (PRODUÇÃO). Digite a senha abaixo para liberar a leitura por 15 minutos.`
+      : `Conexão Fluig: ${nome} (PRODUÇÃO). Esta ferramenta não lê produção pela tela: use o terminal.`;
+    const prodBox = $('diag-prod');
+    prodBox.hidden = !(prod && pedeSolicitacoes(currentKind));
+    $('diag-prod-form').hidden = liberadoAgora;
+    $('diag-prod-revogar').hidden = !liberadoAgora;
+    $('diag-fila-auto').disabled = prod;
+    if (prod && $('diag-fila-auto').checked) pararAtualizacao();
+    if (timerLiberacao) { clearTimeout(timerLiberacao); timerLiberacao = null; }
+    if (liberadoAgora) timerLiberacao = setTimeout(() => syncControls(), Math.max(1000, liberadoAte.get(nome) - Date.now() + 500));
+    $('diag-log-run').disabled = !ok || prod;
     $('diag-log-follow').disabled = $('diag-log-run').disabled;
     $('diag-fila-run').disabled = !ok;
     $('diag-saude-run').disabled = !ok;
-    $('diag-int-run').disabled = !ok;
+    $('diag-int-run').disabled = !ok || prod;
     $('diag-busca-run').disabled = !ok;
     $('diag-sol-run').disabled = !ok;
   }
+  async function liberarProducao() {
+    const campo = $('diag-prod-senha'), senha = campo.value;
+    campo.value = '';
+    if (!senha) { status('Digite a senha para liberar.', 'error'); return; }
+    $('diag-prod-liberar').disabled = true; status('Conferindo a senha…', 'busy');
+    try {
+      const r = await post('/api/diag/liberar-producao', { server: contextServer(), revision: catalog.revision, senha });
+      liberadoAte.set(contextServer(), r.ate);
+      status(`Leitura de produção liberada até ${hhmm(r.ate)}.`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { $('diag-prod-liberar').disabled = false; syncControls(); }
+  }
+  async function revogarProducao() {
+    try { await post('/api/diag/revogar-producao', { server: contextServer(), revision: catalog.revision }); } catch { /* a liberação expira sozinha */ }
+    liberadoAte.delete(contextServer()); status('Leitura de produção revogada.', 'info'); syncControls();
+  }
+  $('diag-prod-liberar').addEventListener('click', () => void liberarProducao());
+  $('diag-prod-senha').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void liberarProducao(); } });
+  $('diag-prod-revogar').addEventListener('click', () => void revogarProducao());
   for (const id of ['diag-cmp-from', 'diag-cmp-to']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
 
   /* ------------------------------ Comparar servidores ------------------------------ */
@@ -239,7 +278,8 @@ export function initDiag({ $, api, context }) {
 
   /* ------------------------------ Fila do suporte e diagnóstico de uma solicitação ------------------------------ */
   const idade = (ms) => (ms >= 86_400_000 ? `${Math.floor(ms / 86_400_000)} d` : ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`);
-  function blockedNote(note, r) { note.hidden = false; note.textContent = r.message; status('Servidor de produção: pelo terminal.', 'error'); }
+  function blockedNote(note, r) {
+    if (r.precisaLiberar) { liberadoAte.delete(r.server); syncControls(); } note.hidden = false; note.textContent = r.message; status('Servidor de produção: pelo terminal.', 'error'); }
   let fila = null, achadas = null;
   function download(name, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
