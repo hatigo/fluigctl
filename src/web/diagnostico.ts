@@ -5,6 +5,7 @@ import { lerProjeto } from '../commands/usages.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from '../commands/process-versions.js';
 import { carregarDados, montarFila, paraMs, type DadosDaFila } from '../commands/request-fila.js';
 import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from '../commands/prazos.js';
+import { carregarSaude } from '../commands/request-saude.js';
 import { carregarBusca, lerFiltros, montarBusca, type FiltrosDaBusca } from '../commands/request-find.js';
 import { diagnosticar, formatarDiagnostico, type Diagnostico } from '../commands/request-diagnose.js';
 import { lerSolicitacao, type Solicitacao } from '../commands/request.js';
@@ -182,6 +183,24 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
           const fila = await montarFila(dados, Date.now(), { ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), prazos: (p: string) => prazosDe(prazosDoArquivo, nome, p), todas: b['todas'] === true, nomesAte: 100, ...(typeof b['processo'] === 'string' ? { processId: b['processo'] } : {}) });
           acesso.validate();
           return { blocked: false as const, ...fila, itens: fila.itens.slice(0, MAX_FILA), truncado: fila.itens.length > MAX_FILA, totalItens: fila.itens.length };
+        } catch (erro) { return falha(erro); }
+      });
+    },
+
+    /** `request health`: o painel por processo. Produção é bloqueada. */
+    saude(body: unknown) {
+      const b = so(body, ['server', 'revision', 'paradaHa']);
+      let paradaHumanaMs: number | undefined;
+      try { paradaHumanaMs = typeof b['paradaHa'] === 'string' && b['paradaHa'] ? paraMs(b['paradaHa']) : undefined; } catch { return fail(400, 'Prazo inválido: use 12h, 3d, 7d.'); }
+      return guarded(async () => {
+        const acesso = settings.access(b['server'], b['revision']);
+        const nome = String(b['server']);
+        if (acesso.server.prod) return bloqueado(nome, `fluigctl request health --server ${nome}`);
+        try {
+          const dados = await (options.fila ?? carregarDados)(acesso.server, acesso.password);
+          const saude = await carregarSaude(dados, Date.now(), { servidor: nome, ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), ...(options.prazosFile ? { arquivoDePrazos: options.prazosFile } : {}) });
+          acesso.validate();
+          return { blocked: false as const, ...saude };
         } catch (erro) { return falha(erro); }
       });
     },

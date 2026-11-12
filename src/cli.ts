@@ -71,6 +71,7 @@ import { USO_PULL_ALL, comandoPullAll } from './commands/pull-all.js';
 import { USO_FILA, comandoFila } from './commands/request-fila.js';
 import { USO_FIND, comandoFind } from './commands/request-find.js';
 import { USO_PRAZOS, comandoPrazos } from './commands/prazos.js';
+import { USO_SAUDE, comandoSaude } from './commands/request-saude.js';
 import { USO_DIAGNOSE, comandoDiagnose } from './commands/request-diagnose.js';
 import { USO_ABERTAS, comandoAbertas } from './commands/process-abertas.js';
 import { USO_PROMOTE, comandoPromote } from './commands/promote.js';
@@ -201,6 +202,8 @@ ${USO_FILA}
 ${USO_FIND}
 
 ${USO_PRAZOS}
+
+${USO_SAUDE}
 
 ${USO_PULL_ALL}
 
@@ -1291,6 +1294,7 @@ async function comandoRequest(argv: string[]): Promise<void> {
   if (sub === 'stuck') return comandoFila(argv.slice(1));
   if (sub === 'find') return comandoFind(argv.slice(1));
   if (sub === 'prazos') return comandoPrazos(argv.slice(1));
+  if (sub === 'health') return comandoSaude(argv.slice(1));
   const uso =
     'uso: fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run]\n' +
     '     fluigctl request show <número> --server <nome> [--form] [--wait] [--json]\n' +

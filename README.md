@@ -95,7 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
-| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `request stuck`, `request find` e `request diagnose`, só leitura; produção fica de fora) | pronto; testada no navegador (as sete ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
+| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura; produção fica de fora) | pronto; testada no navegador (as oito ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -233,6 +233,12 @@ pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PE
 resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
 todas as abertas, `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
 da Cetenco, 208 abertas em cerca de 4 s).
+**Painel de saúde.** `fluigctl request health --server <nome>` resume a fila **por processo**: quantas solicitações estão abertas,
+quantas pedem o suporte (e por qual marca), a mais antiga parada e o **passivo de versão**, isto é, quantas abertas estão em versão
+anterior à que roda e em quais versões (o `*` marca a em uso). Os processos com mais problemas vêm primeiro; `--json` e `--xlsx`
+dão o detalhe completo. Usa os prazos configurados e `--parada-ha`. É o retrato de agora: o Fluig não guarda o histórico da fila,
+então **não há tendência** (para ter, seria preciso guardar leituras periódicas). Só lê.
+
 **Prazos por processo.** Os 10 min da service task e os 3 dias da tarefa humana são o padrão; `fluigctl request prazos set <processo>
 --automatica 5m --humana 1d` muda para aquele processo (`--server <nome>` só para aquele servidor, `*` para todos; a chave mais
 específica ganha, campo a campo), `unset` volta ao padrão e `list` mostra. Ficam no `prazos.json`, ao lado do `servers.json`, e valem
@@ -1358,7 +1364,7 @@ o `--dry-run` depois (produção pede a senha digitada).
 
 ## Aba Diagnóstico na tela (`fluigctl ui`)
 
-A aba **Diagnóstico** traz para a tela sete ferramentas que antes eram só do terminal. Tudo nela **só lê**:
+A aba **Diagnóstico** traz para a tela oito ferramentas que antes eram só do terminal. Tudo nela **só lê**:
 
 - **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de
   erros e avisos e a lista do que cada regra confere. Mostra até 500 achados na tela (o resto, pelo terminal).
@@ -1369,6 +1375,8 @@ A aba **Diagnóstico** traz para a tela sete ferramentas que antes eram só do t
   lê tudo de novo). Scripts de processo são opcionais, porque são lentos.
 - **Log do servidor** é o `fluigctl logs`: entradas, texto, nível e período; *Acompanhar* lê a cada 2 s só o que foi escrito
   depois. **A tela não instala o dataset de log**: se faltar, ela mostra o comando `fluigctl logs install`.
+- **Saúde da fila** é o `fluigctl request health`: o painel por processo com o passivo de versão; *Ver fila* abre a fila daquele
+  processo e *Baixar planilha* leva o painel para o Excel.
 - **Fila do suporte** é o `fluigctl request stuck`: as solicitações abertas que pedem o suporte (parada, falhou, sem dono), com o
   resumo por marca e as que estão em versão anterior do processo; filtre por processo e pelo prazo de parada de tarefa humana, ou
   inclua as que estão com pessoa. *Baixar planilha* leva para o Excel **o que o filtro e a ordem deixam ver**. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do

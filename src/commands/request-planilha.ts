@@ -1,4 +1,5 @@
 import type { Tabela } from '../rm/tabela.js';
+import type { SaudeDoProcesso } from './request-saude.js';
 import type { Achada } from './request-find.js';
 import type { ItemDaFila } from './request-fila.js';
 
@@ -28,5 +29,16 @@ export function tabelaDaBusca(achadas: Achada[]): Tabela {
   return {
     colunas: COLUNAS_DA_BUSCA,
     linhas: achadas.map((a) => ({ 'Solicitação': a.id, 'Processo': a.processId, 'Versão': a.versao, 'Situação': a.situacao, 'Solicitante': a.solicitante, 'Aberta em': quando(a.abertaEmMs), 'Terminou em': quando(a.fimMs) })),
+  };
+}
+
+export const COLUNAS_DA_SAUDE = ['Processo', 'Abertas', 'Pedem o suporte', 'PARADA', 'FALHOU', 'SEM-DONO', 'COM-PESSOA', 'Mais antiga (h)', 'Versão em uso', 'Em versão anterior', 'Versões abertas'];
+export function tabelaDaSaude(processos: SaudeDoProcesso[]): Tabela {
+  return {
+    colunas: COLUNAS_DA_SAUDE,
+    linhas: processos.map((p) => ({
+      'Processo': p.processId, 'Abertas': p.abertas, 'Pedem o suporte': p.problemas, 'PARADA': p.porMarca.PARADA, 'FALHOU': p.porMarca.FALHOU, 'SEM-DONO': p.porMarca['SEM-DONO'], 'COM-PESSOA': p.porMarca['COM-PESSOA'],
+      'Mais antiga (h)': p.maisAntigaMs ? Math.round((p.maisAntigaMs / HORA) * 10) / 10 : '', 'Versão em uso': p.versaoEmUso ?? '', 'Em versão anterior': p.desatualizadas, 'Versões abertas': p.versoes.map((v) => `v${v.versao}×${v.abertas}`).join(' '),
+    })),
   };
 }

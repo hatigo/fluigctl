@@ -274,6 +274,7 @@
         <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
         <button id="diag-kind-comparar" type="button" role="tab" aria-selected="false" aria-controls="diag-comparar" tabindex="-1">Comparar servidores</button>
         <button id="diag-kind-log" type="button" role="tab" aria-selected="false" aria-controls="diag-log" tabindex="-1">Log do servidor</button>
+        <button id="diag-kind-saude" type="button" role="tab" aria-selected="false" aria-controls="diag-saude" tabindex="-1">Saúde da fila</button>
         <button id="diag-kind-fila" type="button" role="tab" aria-selected="false" aria-controls="diag-fila" tabindex="-1">Fila do suporte</button>
         <button id="diag-kind-busca" type="button" role="tab" aria-selected="false" aria-controls="diag-busca" tabindex="-1">Buscar solicitações</button>
         <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
@@ -323,6 +324,16 @@
         </div>
         <p id="diag-log-note" class="directory-note" hidden></p>
         <pre id="diag-log-out" class="diag-log" tabindex="0" aria-label="Entradas do log"></pre>
+      </div>
+      <div id="diag-saude" role="tabpanel" aria-labelledby="diag-kind-saude" class="diag-section" hidden>
+        <div class="sql-bar">
+          <label>Parada há<select id="diag-saude-parada" aria-label="Tarefa humana parada há"><option value="" selected>Prazo configurado (padrão 3 dias)</option><option value="12h">12 horas, todos os processos</option><option value="3d">3 dias, todos os processos</option><option value="7d">7 dias, todos os processos</option></select></label>
+          <button id="diag-saude-run" type="button" class="button-primary" disabled>Ver painel</button>
+        </div>
+        <p id="diag-saude-note" class="directory-note" hidden></p>
+        <p id="diag-saude-summary" class="directory-note" role="status" hidden></p>
+        <p><button id="diag-saude-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
+        <ul id="diag-saude-list" class="diag-list" aria-label="Saúde por processo"></ul>
       </div>
       <div id="diag-fila" role="tabpanel" aria-labelledby="diag-kind-fila" class="diag-section" hidden>
         <div class="sql-bar">

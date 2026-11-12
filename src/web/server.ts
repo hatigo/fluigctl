@@ -247,6 +247,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/diag/diferenca') return reply(res, 200, await context.run(contextHeader, async () => diag.diferenca(await corpo())));
         if (url.pathname === '/api/diag/log') return reply(res, 200, await context.run(contextHeader, async () => diag.log(await corpo())));
         if (url.pathname === '/api/diag/fila') return reply(res, 200, await context.run(contextHeader, async () => diag.fila(await corpo())));
+        if (url.pathname === '/api/diag/saude') return reply(res, 200, await context.run(contextHeader, async () => diag.saude(await corpo())));
         if (url.pathname === '/api/diag/busca') return reply(res, 200, await context.run(contextHeader, async () => diag.busca(await corpo())));
         if (url.pathname === '/api/diag/solicitacao') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.solicitacao(project, await corpo())));
         return reply(res, 404, { error: 'Recurso não disponível.' });

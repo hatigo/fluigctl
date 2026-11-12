@@ -138,7 +138,7 @@ test('log: devolve as entradas e a posição; sem o dataset auxiliar devolve o c
 
 test('as rotas exigem a sessão e a origem desta página', async (t) => {
   const h = await fixture(t), ctx = await h.contexto();
-  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/busca', '/api/diag/solicitacao']) {
+  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/saude', '/api/diag/busca', '/api/diag/solicitacao']) {
     assert.equal((await h.post(rota, {}, ctx, {})).status, 403, `${rota} sem origem`);
     assert.equal((await h.post(rota, {}, ctx, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
     assert.equal((await fetch(h.origin + rota, { method: 'POST', headers: { origin: h.origin, 'content-type': 'application/json', ...ctx }, body: '{}' })).status, 401, `${rota} sem sessão`);
@@ -278,4 +278,22 @@ test('fila e diagnóstico: usam o prazos.json ao lado do servers.json; o prazo e
   const ruim = await h.post('/api/diag/fila', { server: 'hml', revision: lista.revision }, ctx);
   assert.equal(ruim.status, 400);
   assert.match((await ruim.json()).error, /não é um JSON válido/);
+});
+
+test('saúde: o painel por processo com as marcas e as versões, produção bloqueada, prazo validado, sem senha', async (t) => {
+  const h = await fixture(t, { fila: () => ({
+    abertas: [aberta(1, 'p', 8), aberta(2, 'p', 9), aberta(3, 'q', 1)],
+    movimentosAtivos: [mov(1, 1, 12, 5 * D), mov(2, 1, 10, 30 * MIN), mov(3, 1, 12, D)],
+    tarefasAbertas: [tarefa(1, 1, 'Pool:Group:suporte', 5 * D), tarefa(2, 1, 'System:Auto', 30 * MIN), tarefa(3, 1, 'ana', D)],
+    falhas: [], nomesDeEstado: async () => new Map<number, string>(), versaoEmUso: async (p) => (p === 'p' ? 9 : 1),
+  }) });
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const r = await (await h.post('/api/diag/saude', { server: 'hml', revision: lista.revision }, ctx)).json();
+  assert.equal(r.blocked, false);
+  assert.deepEqual([r.abertas, r.problemas, r.desatualizadas], [3, 2, 1]);
+  assert.deepEqual(r.processos.map((p: { processId: string; abertas: number; problemas: number; versoes: unknown }) => [p.processId, p.abertas, p.problemas, p.versoes]), [['p', 2, 2, [{ versao: 9, abertas: 1 }, { versao: 8, abertas: 1 }]], ['q', 1, 0, [{ versao: 1, abertas: 1 }]]]);
+  assert.ok(!JSON.stringify(r).includes(SENHA));
+  const prod = await (await h.post('/api/diag/saude', { server: 'producao', revision: lista.revision }, ctx)).json();
+  assert.deepEqual([prod.blocked, prod.command], [true, 'fluigctl request health --server producao']);
+  for (const ruim of [{ paradaHa: '3 dias' }, { extra: 1 }]) assert.equal((await h.post('/api/diag/saude', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
 });

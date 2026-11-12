@@ -136,6 +136,24 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await texto('#diag-log-note'), /a tela não instala: rode no terminal fluigctl logs install --server hml/);
   });
 
+  await t.test('saúde da fila: o painel por processo, a planilha e "Ver fila" abrindo a fila daquele processo', async () => {
+    await b.click('#diag-kind-saude');
+    await b.waitFor('!document.getElementById("diag-saude-run").disabled');
+    await b.click('#diag-saude-run');
+    await b.waitFor('document.querySelectorAll("#diag-saude-list .diag-item").length === 1');
+    assert.match(await texto('#diag-saude-summary'), /^2 aberta\(s\) em 1 processo\(s\) · 2 pedem o suporte \(1 PARADA · 0 FALHOU · 1 SEM-DONO · 0 COM-PESSOA\) · 0 em versão anterior/);
+    assert.match(await texto('#diag-saude-list .diag-where'), /^p$/);
+    assert.match(await texto('#diag-saude-list .diag-cause'), /versões abertas \(em uso: \*\): v9\*×2/);
+    await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
+    await b.click('#diag-saude-xlsx');
+    assert.match(await b.evaluate<string>('window.__baixados[0].text()', true), /<t xml:space="preserve">p<\/t>/);
+    assert.match(await b.evaluate<string>('window.__nomes[0]'), /^saude-fila-\d{8}-\d{6}\.xlsx$/);
+    await b.evaluate('document.querySelector("#diag-saude-list .diag-item button").click()');
+    await b.waitFor('!document.getElementById("diag-fila").hidden && document.querySelectorAll("#diag-fila-list .diag-item").length === 2');
+    assert.equal(await b.evaluate('document.getElementById("diag-fila-processo").value'), 'p');
+    await b.fill('diag-fila-processo', '');
+  });
+
   await t.test('fila do suporte e diagnóstico: lista o que pede atenção, abre o diagnóstico a partir da linha e bloqueia produção', async () => {
     await b.click('#diag-kind-fila');
     assert.match(await texto('#diag-conn'), /^Conexão Fluig: hml\./);
@@ -214,7 +232,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {
     const estouros = 'JSON.stringify([...document.querySelectorAll("body *")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1&&!e.closest(".diag-diff,.diag-log,pre")).slice(0,10).map(e=>({tag:e.tagName,id:e.id,class:e.className,right:Math.round(e.getBoundingClientRect().right)})))';
-    for (const kind of ['lint', 'usos', 'comparar', 'log', 'fila', 'busca', 'solicitacao']) {
+    for (const kind of ['lint', 'usos', 'comparar', 'log', 'saude', 'fila', 'busca', 'solicitacao']) {
       await b.click(`#diag-kind-${kind}`);
       for (const [w, h] of [[320, 700], [390, 844], [768, 1024], [1440, 1000], [2560, 1300]] as const) {
         await b.viewport(w, h);

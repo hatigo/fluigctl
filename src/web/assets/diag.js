@@ -5,8 +5,8 @@
 import { paraXlsx } from '/xlsx.js';
 
 export function initDiag({ $, api, context }) {
-  const kinds = ['lint', 'usos', 'comparar', 'log', 'fila', 'busca', 'solicitacao'];
-  const usaContexto = (k) => k === 'log' || k === 'fila' || k === 'busca' || k === 'solicitacao';
+  const kinds = ['lint', 'usos', 'comparar', 'log', 'saude', 'fila', 'busca', 'solicitacao'];
+  const usaContexto = (k) => k === 'log' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
   const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
@@ -24,7 +24,7 @@ export function initDiag({ $, api, context }) {
     }
     if (kind !== 'log') stopFollow();
     currentKind = kind; syncControls();
-    if (kind === 'comparar' || kind === 'log' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
+    if (kind === 'comparar' || kind === 'log' || kind === 'saude' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
     if (kind === 'lint') void loadRules();
   }
   for (const k of kinds) {
@@ -136,6 +136,7 @@ export function initDiag({ $, api, context }) {
     $('diag-log-run').disabled = !ok;
     $('diag-log-follow').disabled = $('diag-log-run').disabled;
     $('diag-fila-run').disabled = !ok;
+    $('diag-saude-run').disabled = !ok;
     $('diag-busca-run').disabled = !ok;
     $('diag-sol-run').disabled = !ok;
   }
@@ -308,6 +309,37 @@ export function initDiag({ $, api, context }) {
   for (const id of ['diag-fila-texto', 'diag-fila-agrupar', 'diag-fila-ordem']) for (const ev of ['input', 'change']) $(id).addEventListener(ev, renderFila);
 
   const SITUACAO = { aberta: 'aberta', cancelada: 'cancelada', finalizada: 'finalizada' };
+  let saude = null;
+  function xlsxDaSaude() {
+    const colunas = ['Processo', 'Abertas', 'Pedem o suporte', 'PARADA', 'FALHOU', 'SEM-DONO', 'COM-PESSOA', 'Mais antiga (h)', 'Versão em uso', 'Em versão anterior', 'Versões abertas'];
+    const linhas = saude.processos.map((p) => ({ 'Processo': p.processId, 'Abertas': p.abertas, 'Pedem o suporte': p.problemas, 'PARADA': p.porMarca.PARADA, 'FALHOU': p.porMarca.FALHOU, 'SEM-DONO': p.porMarca['SEM-DONO'], 'COM-PESSOA': p.porMarca['COM-PESSOA'], 'Mais antiga (h)': p.maisAntigaMs ? Math.round(p.maisAntigaMs / 360000) / 10 : '', 'Versão em uso': p.versaoEmUso ?? '', 'Em versão anterior': p.desatualizadas, 'Versões abertas': p.versoes.map((v) => `v${v.versao}×${v.abertas}`).join(' ') }));
+    download(`saude-fila-${stamp()}.xlsx`, paraXlsx({ colunas, linhas }).bytes, XLSX);
+  }
+  async function runSaude() {
+    $('diag-saude-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');
+    const note = $('diag-saude-note'); note.hidden = true; saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; clear($('diag-saude-list'));
+    try {
+      const r = await post('/api/diag/saude', { server: contextServer(), revision: catalog.revision, ...($('diag-saude-parada').value ? { paradaHa: $('diag-saude-parada').value } : {}) });
+      if (r.blocked) { blockedNote(note, r); return; }
+      saude = r; $('diag-saude-xlsx').hidden = !r.processos.length;
+      const resumo = $('diag-saude-summary'); resumo.hidden = false;
+      resumo.textContent = `${r.abertas} aberta(s) em ${r.processos.length} processo(s) · ${r.problemas} pedem o suporte (${Object.entries(r.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')}) · ${r.desatualizadas} em versão anterior · retrato de agora, sem tendência`;
+      const list = $('diag-saude-list');
+      for (const p of r.processos) {
+        const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', `${p.problemas}/${p.abertas}`), body = el('div'), button = el('button', 'button-small', 'Ver fila');
+        sev.dataset.nivel = p.problemas ? 'erro' : 'info'; button.type = 'button';
+        const versoes = p.versoes.slice(0, 8).map((v) => `v${v.versao}${v.versao === p.versaoEmUso ? '*' : ''}×${v.abertas}`).join(' ') + (p.versoes.length > 8 ? ` … +${p.versoes.length - 8}` : '');
+        body.append(el('div', 'diag-where', p.processId), el('div', '', `${p.abertas} aberta(s) · ${p.problemas} pedem o suporte${p.problemas ? ` (${Object.entries(p.porMarca).filter(([, n]) => n).map(([m, n]) => `${n} ${m}`).join(' · ')}; a mais antiga há ${idade(p.maisAntigaMs)})` : ''} · ${p.desatualizadas} em versão anterior`), el('div', 'diag-cause', `versões abertas (em uso: *): ${versoes}`));
+        button.addEventListener('click', () => { $('diag-fila-processo').value = p.processId; showKind('fila'); void runFila(); });
+        li.append(sev, body, button); list.append(li);
+      }
+      status(`${r.processos.length} processo(s).`, 'success');
+    } catch (error) { status(error.message, 'error'); }
+    finally { syncControls(); }
+  }
+  $('diag-saude-run').addEventListener('click', () => void runSaude());
+  $('diag-saude-xlsx').addEventListener('click', () => { if (saude) xlsxDaSaude(); });
+
   async function runBusca() {
     $('diag-busca-run').disabled = true; status('Buscando…', 'busy');
     const note = $('diag-busca-note'); note.hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-busca-summary').hidden = true; clear($('diag-busca-list'));
@@ -399,7 +431,7 @@ export function initDiag({ $, api, context }) {
     /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       stopFollow(); position = null; entries = []; renderLog();
-      clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
+      clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-view').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;
       void loadServers();
     },
