@@ -242,6 +242,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await texto('#diag-busca-summary'), /^2 solicitação\(ões\) encontrada\(s\)$/);
     const linhas = JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-busca-list .diag-item")].map(li=>[li.querySelector(".diag-sev").textContent,li.querySelector(".diag-where").textContent]))')) as string[][];
     assert.deepEqual(linhas, [['aberta', '#32  p v9'], ['finalizada', '#20  p v8']]);
+    assert.equal(await b.evaluate('[...document.querySelectorAll("#diag-busca-list .diag-item button")].every(x=>x.getBoundingClientRect().height < 40 && x.textContent === "Diagnosticar")'), true, 'o botão não quebra o rótulo em duas linhas');
     await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
     await b.click('#diag-busca-xlsx');
     assert.equal(await b.evaluate<string>('window.__baixados[0].arrayBuffer().then(a=>[...new Uint8Array(a).slice(0,4)].join(","))', true), '80,75,3,4', 'a planilha é um zip (PK)');

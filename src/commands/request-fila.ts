@@ -8,7 +8,7 @@ import { semControle } from '../saida-segura.js';
 import { gravarXlsx } from './sql.js';
 import { tabelaDaFila } from './request-planilha.js';
 import { carregarTodasAsVersoes, versoesDoProcesso } from './process-versions.js';
-import { duracao } from './request-diagnose.js';
+import { duracao, limparMensagem } from './request-diagnose.js';
 import { arquivoDePrazos, lerArquivoDePrazos, PRAZOS_PADRAO, prazosDe, type Prazos } from './prazos.js';
 
 export const USO_FILA = `  fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]
@@ -43,7 +43,8 @@ const TENTATIVA = /Tentativa:\s*(\d+)/;
 /** `30m`, `12h`, `3d` em milissegundos. */
 /** O erro dentro de "Atividade de serviço executada com falha: Tentativa: N - Erro …". */
 export function causaDaFalha(observacao: string): string {
-  const texto = observacao.replace(/^\s*Atividade de serviço executada com falha:?\s*/i, '').replace(/^Tentativa:\s*\d+\s*-?\s*/i, '').replace(/^Erro\s*:\s*/i, '').replace(/\s+/g, ' ').trim();
+  // Sem a moldura do Fluig: o HTML do formatMessage, o "Erro java.lang.Exception:" e o "- Tempo de Execução ..." do fim.
+  const texto = limparMensagem(observacao.replace(/^\s*Atividade de serviço executada com falha:?\s*/i, '').replace(/^Tentativa:\s*\d+\s*-?\s*/i, '')).replace(/^Erro\s*:\s*/i, '');
   return texto.length > 200 ? `${texto.slice(0, 200)}…` : texto;
 }
 /** Números, datas e ids trocados por # para que "falha na solicitação 12" e "…13" sejam a mesma causa. */

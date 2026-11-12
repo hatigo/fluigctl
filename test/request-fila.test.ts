@@ -161,3 +161,13 @@ test('comando: --xlsx grava todas as linhas da fila (sem o corte do limite) e n�
     rmSync(casa, { recursive: true, force: true });
   }
 });
+
+test('causaDaFalha: tira a moldura do Fluig (HTML, "Erro java.lang.Exception:" e "- Tempo de Execução"), e o mesmo erro com outro tempo é a mesma causa', async () => {
+  const { causaDaFalha, chaveDaCausa } = await import('../src/commands/request-fila.js');
+  const a = causaDaFalha('Atividade de serviço executada com falha: Tentativa: 2 - Erro java.lang.Exception: documentid nao informado. - Tempo de Execução 406 ms');
+  const b = causaDaFalha('Atividade de serviço executada com falha: Tentativa: 1 - Erro java.lang.Exception: documentid nao informado. - Tempo de Execução 594 ms');
+  assert.equal(a, 'documentid nao informado.');
+  assert.equal(chaveDaCausa(a), chaveDaCausa(b));
+  const html = causaDaFalha("Atividade de serviço executada com falha: Tentativa: 1 - Erro java.lang.Exception: <ul style='list-style-type: disc' class='alert'><li>Mensagem de retorno do RM: não foi possível concluir</li></ul> - Tempo de Execução 900 ms");
+  assert.equal(html, 'Mensagem de retorno do RM: não foi possível concluir');
+});

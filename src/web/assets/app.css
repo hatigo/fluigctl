@@ -614,3 +614,9 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diag-group > summary { cursor: pointer; font-weight: 600; padding: 6px 0; overflow-wrap: anywhere; }
 .diag-group > .diag-list { margin-left: 12px; }
 .diag-subtitle { font-size: 14px; margin: 12px 0 4px; }
+.diag-item:has(> button) { grid-template-columns: 72px minmax(0, 1fr) auto; align-items: start; }
+.diag-item > button { white-space: nowrap; align-self: center; }
+@media (max-width: 720px) { .diag-item:has(> button) { grid-template-columns: 1fr; } }
+.diag-rat-feito { display: grid; gap: 4px; font-size: 13px; }
+.diag-rat-feito textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.feedback[hidden] { display: none; }

@@ -60,3 +60,10 @@ test('RAT: caractere de controle vindo do servidor não passa', () => {
   const s = aberta(); s.processId = 'p\u001b[31mx';
   assert.ok(!redigirRat(diagnosticar(s, AGORA, { servidor: 'hml' }), AGORA).includes('\u001b'));
 });
+
+test('RAT: passar várias vezes por uma etapa só vira "repetição de tentativas" quando essa etapa falhou', () => {
+  const laco: Solicitacao = { id: 9, processId: 'p', versao: 1, status: 0, campos: {}, movimentos: Array.from({ length: 4 }, (_, i) => ({ sequencia: i + 1, estado: 5, nomeEstado: 'Aprovar', ativo: i === 3, thread: 0, quando: '', quandoMs: AGORA - (4 - i) * H, tarefas: [{ responsavel: 'ana', status: i === 3 ? 0 : 2, observacao: '' }] })) };
+  const t = redigirRat(diagnosticar(laco, AGORA, { servidor: 'hml' }), AGORA);
+  assert.match(t, /passou 4 vezes pela etapa "Aprovar"\./);
+  assert.ok(!/repetição de tentativas/.test(t), 'um laço de aprovação não é retentativa');
+});

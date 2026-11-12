@@ -268,7 +268,7 @@
     </section>
     </section>
     <section id="diag-panel" role="tabpanel" aria-labelledby="diag-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">DIAGNÓSTICO</span><h1>Diagnóstico</h1><p>Confira o código do projeto, veja onde algo é usado, compare dois servidores e leia o log. Tudo aqui só lê; servidor de produção fica de fora e é pelo terminal.</p></div></div>
+      <div class="page-heading"><div><span class="eyebrow">DIAGNÓSTICO</span><h1>Diagnóstico</h1><p>Confira o código, veja onde algo é usado, compare servidores, leia o log e acompanhe as solicitações que pedem o suporte. Tudo aqui só lê; servidor de produção fica de fora e é pelo terminal.</p></div></div>
       <div class="kind-switch" role="tablist" aria-label="Ferramenta de diagnóstico">
         <button id="diag-kind-lint" type="button" role="tab" aria-selected="true" aria-controls="diag-lint">Conferir código</button>
         <button id="diag-kind-usos" type="button" role="tab" aria-selected="false" aria-controls="diag-usos" tabindex="-1">Onde é usado</button>
@@ -281,7 +281,7 @@
         <button id="diag-kind-solicitacao" type="button" role="tab" aria-selected="false" aria-controls="diag-solicitacao" tabindex="-1">Diagnosticar solicitação</button>
       </div>
       <p id="diag-conn" class="directory-note" hidden></p>
-      <p id="diag-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha uma ferramenta.</p>
+      <p id="diag-status" class="feedback" data-tone="info" role="status" aria-live="polite" hidden></p>
       <div id="diag-lint" role="tabpanel" aria-labelledby="diag-kind-lint" class="diag-section">
         <div class="sql-bar">
           <label>Escopo<select id="diag-lint-escopo" aria-label="Escopo da conferência"><option value="todos">Projeto inteiro</option><option value="alterados">Só o que o git alterou</option></select></label>
@@ -391,7 +391,7 @@
         <details id="diag-sol-rat" class="sql-box" hidden>
           <summary>Descrição para o RAT</summary>
           <p class="directory-note">Na estrutura do RAT da Strategi, em linguagem do cliente. O que o diagnóstico não sabe fica como [confirmar: ...]. Escreva abaixo o que você fez, um item por linha, e atualize.</p>
-          <label>O que foi feito além da análise<textarea id="diag-sol-feito" rows="3" maxlength="4000" spellcheck="true" aria-label="O que foi feito além da análise, um item por linha"></textarea></label>
+          <label class="diag-rat-feito">O que foi feito além da análise<textarea id="diag-sol-feito" rows="3" maxlength="4000" spellcheck="true" aria-label="O que foi feito além da análise, um item por linha"></textarea></label>
           <p><button id="diag-sol-rat-run" type="button" class="button-small">Atualizar descrição</button> <button id="diag-sol-rat-copy" type="button" class="button-small">Copiar</button></p>
           <pre id="diag-sol-rat-out" class="diag-log" tabindex="0" aria-label="Descrição para o RAT"></pre>
         </details>

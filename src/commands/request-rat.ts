@@ -46,7 +46,7 @@ export function redigirRat(d: Diagnostico, agora: number, opc: OpcoesDoRat = {})
     const ultima = Math.max(0, ...d.falhas.map((f) => f.tentativa ?? 0));
     atividades.push(`${d.falhas.length === 1 ? 'Analisada' : 'Analisadas'} ${plural(d.falhas.length, 'falha registrada', 'falhas registradas')} na execução automática da${etapas.length > 1 ? 's etapas' : ' etapa'} ${etapas.map(entre).join(', ')}${ultima ? `, com até ${plural(ultima, 'tentativa', 'tentativas')} de execução` : ''}.`);
   }
-  for (const v of d.voltas) atividades.push(`Verificado que a solicitação passou ${v.vezes} vezes pela etapa ${entre(v.estado)}, o que indica repetição de tentativas.`);
+  for (const v of d.voltas) atividades.push(`Verificado que a solicitação passou ${v.vezes} vezes pela etapa ${entre(v.estado)}${d.falhas.some((f) => f.nomeEstado === v.estado) ? ', o que indica repetição de tentativas' : ''}.`);
   if (d.versaoEmUso !== undefined) atividades.push(d.versao < d.versaoEmUso
     ? `Conferida a versão do processo: a solicitação foi aberta na versão ${d.versao}, anterior à versão ${d.versaoEmUso}, que é a que está em uso hoje.`
     : `Conferida a versão do processo: a solicitação está na versão ${d.versao}, a que está em uso.`);

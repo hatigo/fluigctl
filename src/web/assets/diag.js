@@ -10,7 +10,8 @@ export function initDiag({ $, api, context }) {
   /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
   const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
-  const status = (text, tone = 'info') => { $('diag-status').textContent = text; $('diag-status').dataset.tone = tone; };
+  const status = (text, tone = 'info') => { $('diag-status').textContent = text; $('diag-status').dataset.tone = tone; $('diag-status').hidden = !text; };
+  const ateAs = () => `Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
   const clear = (el) => el.replaceChildren();
   const el = (tag, className, text) => { const e = document.createElement(tag); if (className) e.className = className; if (text !== undefined) e.textContent = text; return e; };
 
@@ -23,7 +24,7 @@ export function initDiag({ $, api, context }) {
       $(`diag-${k}`).hidden = !active;
     }
     if (kind !== 'log') stopFollow();
-    currentKind = kind; syncControls();
+    currentKind = kind; status(''); syncControls();
     if (kind === 'comparar' || kind === 'log' || kind === 'integracoes' || kind === 'saude' || kind === 'fila' || kind === 'busca' || kind === 'solicitacao') void loadServers();
     if (kind === 'lint') void loadRules();
   }
@@ -264,11 +265,12 @@ export function initDiag({ $, api, context }) {
   $('diag-fila-xlsx').addEventListener('click', () => { if (fila) xlsxDaFila(); });
   $('diag-busca-xlsx').addEventListener('click', () => { if (achadas) xlsxDaBusca(); });
   const RESTO = '(sem causa registrada)';
+  /** Cada grupo é [chave, nome]: o erro com outro número (id, data) é o mesmo grupo, e o nome é o do primeiro membro. */
   const GRUPOS = {
-    causa: (i) => (i.causa ? [i.causa] : [RESTO]),
-    processo: (i) => [i.processId],
-    marca: (i) => (i.marcas.length ? i.marcas : ['(sem marca)']),
-    atividade: (i) => (i.estados.length ? i.estados : ['(sem atividade)']),
+    causa: (i) => (i.causa ? [[i.causaChave || i.causa, i.causa]] : [[RESTO, RESTO]]),
+    processo: (i) => [[i.processId, i.processId]],
+    marca: (i) => (i.marcas.length ? i.marcas : ['(sem marca)']).map((m) => [m, m]),
+    atividade: (i) => (i.estados.length ? i.estados : ['(sem atividade)']).map((e) => [e, e]),
   };
   const ORDENS = {
     idade: (x, y) => y.idadeMs - x.idadeMs || x.id - y.id,
@@ -276,11 +278,11 @@ export function initDiag({ $, api, context }) {
     numero: (x, y) => x.id - y.id,
     processo: (x, y) => x.processId.localeCompare(y.processId) || y.idadeMs - x.idadeMs,
   };
-  function filaRow(i) {
+  function filaRow(i, semCausa = false) {
     const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', i.marcas.join(' ')), body = el('div'), button = el('button', 'button-small', 'Diagnosticar');
     sev.dataset.nivel = i.marcas.includes('FALHOU') || i.marcas.includes('PARADA') ? 'erro' : 'aviso'; button.type = 'button';
     body.append(el('div', 'diag-where', `#${i.id}  ${i.processId} v${i.versao}${i.desatualizada ? ` (em uso: v${i.versaoEmUso})` : ''}  há ${idade(i.idadeMs)}`), el('div', '', `${i.estados.join(', ') || '—'} · ${i.responsaveis.join(', ') || '—'}${i.tentativaDaFalha ? ` · falhou na tentativa ${i.tentativaDaFalha}` : ''}`));
-    if (i.causa) body.append(el('div', 'diag-cause', i.causa));
+    if (i.causa && !semCausa) body.append(el('div', 'diag-cause', i.causa));
     button.addEventListener('click', () => { $('diag-sol-numero').value = String(i.id); showKind('solicitacao'); void runSolicitacao(); });
     li.append(sev, body, button); return li;
   }
@@ -300,10 +302,10 @@ export function initDiag({ $, api, context }) {
     resumo.textContent = `${fila.abertas} aberta(s) · ${Object.entries(fila.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${fila.desatualizadas} em versão anterior${fila.truncado ? ` · lidas ${fila.itens.length} de ${fila.totalItens}` : ''}${termo ? ` · ${itens.length} no filtro` : ''}`;
     if (!agrupar) { for (const i of itens) list.append(filaRow(i)); return; }
     const grupos = new Map();
-    for (const i of itens) for (const g of agrupar(i)) grupos.set(g, [...(grupos.get(g) || []), i]);
-    for (const [nome, membros] of [...grupos].sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0]))) {
+    for (const i of itens) for (const [chave, nome] of agrupar(i)) { const g = grupos.get(chave) || { nome, membros: [] }; g.membros.push(i); grupos.set(chave, g); }
+    for (const { nome, membros } of [...grupos.values()].sort((x, y) => y.membros.length - x.membros.length || x.nome.localeCompare(y.nome))) {
       const d = el('details', 'diag-group'), sum = el('summary', '', `${membros.length} · ${nome}`), inner = el('ul', 'diag-list');
-      d.open = grupos.size <= 3; for (const i of membros) inner.append(filaRow(i));
+      d.open = grupos.size <= 3; for (const i of membros) inner.append(filaRow(i, $('diag-fila-agrupar').value === 'causa'));
       d.append(sum, inner); const li = el('li'); li.append(d); list.append(li);
     }
   }
@@ -338,7 +340,7 @@ export function initDiag({ $, api, context }) {
         body.append(el('div', 'diag-where', `${e.dataset}  ${e.nivel}  último ${e.ultimaVez}`), el('div', 'diag-cause', e.exemplo));
         li.append(sev, body); erros.append(li);
       }
-      status(`${r.lentas.length} operação(ões) lenta(s), ${r.erros.length} erro(s) de dataset.`, 'success');
+      status(ateAs(), 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
@@ -362,13 +364,14 @@ export function initDiag({ $, api, context }) {
       const list = $('diag-saude-list');
       for (const p of r.processos) {
         const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', `${p.problemas}/${p.abertas}`), body = el('div'), button = el('button', 'button-small', 'Ver fila');
+        sev.title = `${p.problemas} pedem o suporte de ${p.abertas} abertas`;
         sev.dataset.nivel = p.problemas ? 'erro' : 'info'; button.type = 'button';
         const versoes = p.versoes.slice(0, 8).map((v) => `v${v.versao}${v.versao === p.versaoEmUso ? '*' : ''}×${v.abertas}`).join(' ') + (p.versoes.length > 8 ? ` … +${p.versoes.length - 8}` : '');
         body.append(el('div', 'diag-where', p.processId), el('div', '', `${p.abertas} aberta(s) · ${p.problemas} pedem o suporte${p.problemas ? ` (${Object.entries(p.porMarca).filter(([, n]) => n).map(([m, n]) => `${n} ${m}`).join(' · ')}; a mais antiga há ${idade(p.maisAntigaMs)})` : ''} · ${p.desatualizadas} em versão anterior`), el('div', 'diag-cause', `versões abertas (em uso: *): ${versoes}`));
         button.addEventListener('click', () => { $('diag-fila-processo').value = p.processId; showKind('fila'); void runFila(); });
         li.append(sev, body, button); list.append(li);
       }
-      status(`${r.processos.length} processo(s).`, 'success');
+      status(ateAs(), 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
@@ -395,7 +398,7 @@ export function initDiag({ $, api, context }) {
         button.addEventListener('click', () => { $('diag-sol-numero').value = String(a.id); showKind('solicitacao'); void runSolicitacao(); });
         li.append(sev, body2, button); list.append(li);
       }
-      status(`${r.achadas.length} solicitação(ões) listada(s).`, 'success');
+      status(ateAs(), 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
@@ -413,7 +416,7 @@ export function initDiag({ $, api, context }) {
       const resumo = $('diag-fila-summary'); resumo.hidden = false;
       resumo.textContent = `${r.abertas} aberta(s) · ${Object.entries(r.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')} · ${r.desatualizadas} em versão anterior${r.truncado ? ` · mostrando ${r.itens.length} de ${r.totalItens}` : ''}`;
       fila = r; $('diag-fila-view').hidden = false; $('diag-fila-xlsx').hidden = !r.itens.length; renderFila();
-      status(r.itens.length ? `${r.itens.length} solicitação(ões) pedem atenção.` : 'Nenhuma solicitação pede atenção.', 'success');
+      status(r.itens.length ? ateAs() : 'Nenhuma solicitação pede atenção.', 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
