@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { formatarTabela, lerRestricao, rodarDataset } from '../src/commands/dataset-run.js';
+import { formatarTabela, lerParametro, lerRestricao, rodarDataset } from '../src/commands/dataset-run.js';
+import { ErroFluigctl } from '../src/errors.js';
+import type { Restricao } from '../src/fluig/dataset-rest.js';
 import type { Server } from '../src/config.js';
 
 const SERVIDOR: Server = { host: 'fluig.exemplo', port: 8080, ssl: false, username: 'admin', companyId: 1, userCode: 'admin', passwordEnv: 'X' };
@@ -56,4 +58,24 @@ test('--limit corta as linhas, e a tabela alinha e encurta valores longos', asyn
   assert.equal(tabela[0], `A     B`);
   assert.equal(tabela[2], `um    ${'x'.repeat(59)}…`);
   assert.equal(tabela[3], 'dois');
+});
+
+test('--param: vai ao servidor como constraint e não vira aviso de coluna (ao contrário do --where)', async () => {
+  assert.deepEqual(lerParametro('documentid=77314'), { campo: 'documentid', inicial: '77314', final: '77314', tipo: 1 });
+  assert.deepEqual(lerParametro('EXECUTAR=a=b'), { campo: 'EXECUTAR', inicial: 'a=b', final: 'a=b', tipo: 1 }, 'só o primeiro = separa');
+  for (const ruim of ['semigual', '=1', 'a!=1', 'a~1', 'a b=1']) assert.throws(() => lerParametro(ruim), (e) => e instanceof ErroFluigctl && e.codigo === 2, ruim);
+  let enviadas: Restricao[] = [];
+  const dataset = { colunas: ['ETAPA', 'STATUS'], linhas: [{ ETAPA: 'fim', STATUS: 'INFO' }] };
+  const comParam = await rodarDataset({ server: SERVIDOR, senha: 's', parametros: [lerParametro('documentid=77314')], consultar: async (r) => { enviadas = r; return dataset; } }, 'dsX');
+  assert.deepEqual(enviadas.map((r) => [r.campo, r.inicial]), [['documentid', '77314']]);
+  assert.deepEqual(comParam.avisos, [], 'um parâmetro não é coluna e não deve avisar');
+  const comWhere = await rodarDataset({ server: SERVIDOR, senha: 's', restricoes: [lerRestricao('documentid=77314')], consultar: async () => dataset }, 'dsX');
+  assert.equal(comWhere.avisos.length, 1, 'o --where continua avisando');
+});
+
+test('formatarTabela: com largura Infinity a mensagem sai inteira', () => {
+  const longa = 'x'.repeat(200);
+  const r = { colunas: ['MESSAGE'], linhas: [{ MESSAGE: longa }] };
+  assert.ok(formatarTabela(r).includes('…'));
+  assert.ok(formatarTabela(r, Infinity).includes(longa) && !formatarTabela(r, Infinity).includes('…'));
 });

@@ -85,7 +85,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |
 | `group ls` / `show` / `add` / `add-member` (grupos sem o painel do Fluig) | pronto |
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
-| `dataset run` (roda um dataset no servidor e mostra as linhas; só lê) | pronto |
+| `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
 | `form new` (pasta de formulário como a do Studio: style guide, `form name="form"`, campos — inclusive select e radio — e `validateForm` dos obrigatórios) | pronto; publicado com `push form --create` (que assume a pasta dos formulários, `ds<nome>` e a persistência do Studio) no localdev e usado por um processo criado pelo `diagram new` |
 | `form bootstrap` / `open` / `close` (preview local do formulário: baixa o Style Guide para um cache local e serve tudo dele, com reload ao salvar) | implementado e validado: `form open` aceita `--modo ADD|MOD|VIEW` (padrão ADD), `--atividade <n>` (padrão 0) e `--usuario <login>` (padrão `preview`) e injeta no frame um contexto SIMULADO com a API do formulário (`getValue`/`setValue`, `form.getChildrenIndexes`, `wdkAddChild`/`fnWdkRemoveChild` com sufixo `___N`) e uma ponte FLUIGC (`__fluigPreview.calendar`/`select`) sobre o `fluig-style-guide.min.js` do cache. O bootstrap resolve o Style Guide por candidatos (no `fluig-localdev` o CSS veio do `-flat`, 182 arquivos) e registra como ignorado o que faltar. Eventos de servidor (displayFields/enableFields/validateForm) e datasets/DatasetFactory NÃO são executados sem `--server` — viram diagnóstico; com `--server <alias>` o frame consulta datasets reais via `DatasetFactory` pela ponte do controle (o frame não recebe cookie nem faz rede). Sem `--server` a chamada devolve erro explícito, sem dado inventado; datasets não são cacheados e podem ter efeito no servidor (prefira datasets de leitura). Demonstração offline sem navegador, nenhum navegador real exercitado |
@@ -156,11 +156,18 @@ conversão é pela tela do Fluig, e este inventário diz o que converter.
 fluigctl dataset run dsContratacaoCadastro --server hml --where LOGIN=admin
 fluigctl dataset run colleague --server hml --where login~adm% --fields login,mail --json
 fluigctl dataset run dsContratacaoAlcadas --server hml --where UNIDADE=Fabrica --where VALOR=8000 --limit 10
+fluigctl dataset run dsFaturarManual --server hml --param documentid=77314 --full
 ```
 
 - **`--where`:** `campo=valor` (MUST), `campo!=valor` (MUST_NOT), `campo~valor`
   (`%` é curinga) e `campo=inicio..fim`. Repita para mais de uma restrição.
-- **Só lê.** Passa pelo mesmo REST do `DatasetFactory` do navegador.
+- **`--param nome=valor`:** manda uma constraint que o dataset recebe como **parâmetro** (por exemplo o `documentid` de um dataset
+  que lê um formulário), sem conferir se existe uma coluna com esse nome. O `--where` é filtro por coluna e **avisa** quando a
+  coluna não existe; para parâmetro, o aviso é ruído, e é para isso que o `--param` existe.
+- **`--full`:** mostra a mensagem inteira em vez de cortá-la em 60 caracteres (o `--json` também mostra tudo).
+- **O fluigctl só consulta, mas o dataset roda o próprio script.** Passa pelo mesmo REST do `DatasetFactory` do navegador. Um
+  dataset que escreve em outro sistema (como o de faturamento manual do projeto da Cetenco, com `EXECUTAR=SIM`) **escreve** quando
+  é rodado por aqui: `dataset run` não tem como saber. Use datasets que só lêem, ou os que escrevem só com um parâmetro explícito.
 - **Dataset que não devolve nada:** o REST responde 200 com o conteúdo vazio
   tanto para dataset que não existe quanto para script que lançou erro. O
   `fluigctl` consulta a lista do servidor e diz qual dos dois aconteceu. Foi

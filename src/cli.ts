@@ -17,7 +17,7 @@ import { serverUi } from './commands/server-ui.js';
 import { checarDiagrama } from './diagram/check.js';
 import { adicionarMembro, criarGrupo, listarGrupos, verGrupo } from './commands/group.js';
 import { liberarVersao, versoesDoProcesso } from './commands/process-versions.js';
-import { formatarTabela, lerRestricao, rodarDataset } from './commands/dataset-run.js';
+import { formatarTabela, lerParametro, lerRestricao, rodarDataset } from './commands/dataset-run.js';
 import { abrirSolicitacao, aguardar, cancelarSolicitacao, formatarSolicitacao, lerCampo, lerSolicitacao, moverSolicitacao } from './commands/request.js';
 import { estado as estadoDaSkill, instalarSkill, origensDasSkills, removerSkill } from './commands/skill.js';
 import { pushDataset } from './commands/push-dataset.js';
@@ -159,10 +159,13 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       tasks; --fix acrescenta fontes, pontos e o visual do Studio que faltam
       e devolve ao canto da tarefa o evento de erro que ficou para trás
 
-  fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--fields a,b]
-                              [--order a,b] [--limit N] [--json]
-      roda o dataset no servidor e mostra as linhas; só lê. --where aceita
-      campo=valor, campo!=valor, campo~valor (% é curinga) e campo=inicio..fim
+  fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--param nome=valor]... [--fields a,b]
+                              [--order a,b] [--limit N] [--json | --full]
+      roda o dataset no servidor e mostra as linhas. O fluigctl só consulta, mas o script do dataset RODA: um dataset que escreve
+      escreve. --where aceita
+      campo=valor, campo!=valor, campo~valor (% é curinga) e campo=inicio..fim e filtra por COLUNA (avisa se a coluna não existe);
+      --param nome=valor manda uma constraint que o dataset recebe como PARÂMETRO, sem conferir coluna (é o caso do documentid
+      de um dataset que consulta um formulário). --full mostra as mensagens inteiras em vez de cortá-las em 60 caracteres
 
   fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run]
   fluigctl request show <número> --server <nome> [--form] [--wait] [--json]
@@ -1246,17 +1249,19 @@ async function comandoProcess(argv: string[]): Promise<void> {
 async function comandoDataset(argv: string[]): Promise<void> {
   if (argv[0] === 'new') return comandoDatasetNovo(argv.slice(1));
   const uso =
-    'uso: fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--fields a,b] [--order a,b] [--limit N] [--json]\n     fluigctl dataset new <nome> [--folder <pasta>] [--required NOME]... [--constraint NOME]... [--column NOME]...';
+    'uso: fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--param nome=valor]... [--fields a,b] [--order a,b] [--limit N] [--json | --full]\n     fluigctl dataset new <nome> [--folder <pasta>] [--required NOME]... [--constraint NOME]... [--column NOME]...';
   const { values, positionals } = parseArgs({
     args: argv.slice(1),
     allowPositionals: true,
     options: {
       server: { type: 'string', short: 's' },
       where: { type: 'string', multiple: true },
+      param: { type: 'string', multiple: true },
       fields: { type: 'string' },
       order: { type: 'string' },
       limit: { type: 'string' },
       json: { type: 'boolean', default: false },
+      full: { type: 'boolean', default: false },
     },
   });
   const nome = positionals[0];
@@ -1274,6 +1279,7 @@ async function comandoDataset(argv: string[]): Promise<void> {
       senha: resolvePassword(servidor),
       campos: lista(values.fields),
       restricoes: (values.where ?? []).map(lerRestricao),
+      parametros: (values.param ?? []).map(lerParametro),
       ordem: lista(values.order),
       limite,
     },
@@ -1283,7 +1289,7 @@ async function comandoDataset(argv: string[]): Promise<void> {
     console.log(JSON.stringify(r.linhas, null, 2));
     return;
   }
-  console.log(formatarTabela(r));
+  console.log(formatarTabela(r, values.full ? Infinity : undefined));
   console.log(`\n${r.linhas.length} linha(s)`);
   for (const aviso of r.avisos) console.log(`aviso: ${aviso}`);
 }

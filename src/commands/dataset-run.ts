@@ -31,15 +31,24 @@ export function lerRestricao(texto: string): Restricao {
   return { campo, inicial: valor, final: valor, tipo: 1 };
 }
 
+/** `--param campo=valor`: um valor que o dataset recebe como parâmetro (constraint), não um filtro por coluna; só o `=` vale. */
+export function lerParametro(texto: string): Restricao {
+  const m = /^([^=!~\s]+)=(.*)$/s.exec(texto);
+  if (!m) throw new ErroFluigctl(`--param "${texto}": use nome=valor`, 2);
+  return { campo: m[1]!, inicial: m[2]!, final: m[2]!, tipo: 1 };
+}
+
 export interface OpcoesDatasetRun {
   server: Server;
   senha: string;
   campos?: string[] | undefined;
   restricoes?: Restricao[] | undefined;
+  /** Constraints de parâmetro (`--param`): vão ao servidor, mas não são conferidas como coluna. */
+  parametros?: Restricao[] | undefined;
   ordem?: string[] | undefined;
   limite?: number | undefined;
   /** Para testes: a resposta do servidor e os datasets customizados. */
-  consultar?: () => Promise<ResultadoDataset | undefined>;
+  consultar?: (restricoes: Restricao[]) => Promise<ResultadoDataset | undefined>;
   /** Para testes: a resposta à consulta sem filtros, que diz se o dataset existe. */
   sondar?: () => Promise<ResultadoDataset | undefined>;
   customizados?: () => Promise<string[]>;
@@ -66,7 +75,7 @@ function semColuna(o: OpcoesDatasetRun, colunas: string[]): { campo: string; opc
 
 export async function rodarDataset(o: OpcoesDatasetRun, nome: string): Promise<ResultadoRun> {
   const url = serverUrl(o.server);
-  const restricoes = [...(o.restricoes ?? [])];
+  const restricoes = [...(o.restricoes ?? []), ...(o.parametros ?? [])];
   // sqlLimit é o limite que o próprio Fluig entende (datasets internos e de
   // formulário); o corte aqui embaixo garante o mesmo para os customizados.
   const limite = (n: number) => ({ campo: 'sqlLimit', inicial: String(n), final: String(n), tipo: 1 as const });
@@ -74,7 +83,7 @@ export async function rodarDataset(o: OpcoesDatasetRun, nome: string): Promise<R
   let resultado: ResultadoDataset | undefined;
   let cookie: string | undefined;
   if (o.consultar) {
-    resultado = await o.consultar();
+    resultado = await o.consultar(restricoes);
   } else {
     cookie = await login(url, o.server.username, o.senha);
     resultado = await consultarDataset(url, cookie, { nome, campos: o.campos, restricoes, ordem: o.ordem });
@@ -120,7 +129,7 @@ export async function rodarDataset(o: OpcoesDatasetRun, nome: string): Promise<R
   return { ...resultado, avisos: faltam.map((c) => `${c.campo} (${c.opcao}) não é coluna do dataset: confira o nome`) };
 }
 
-/** Tabela alinhada para o terminal; valores longos são cortados em `largura`. */
+/** Tabela alinhada para o terminal; valores longos são cortados em `largura` (`Infinity` não corta). */
 export function formatarTabela(r: ResultadoDataset, largura = 60): string {
   const celula = (v: unknown) => {
     const t = v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ');
