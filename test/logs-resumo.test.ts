@@ -66,3 +66,14 @@ test('leitura: três consultas ao log (lentas, ### em WARN, ERROR) com o períod
     }
   } finally { console.log = log; }
 });
+
+test('cobertura: diz se o server.log foi lido inteiro ou só os últimos 4 MB, e o texto repete o aviso', async () => {
+  const lerCom = (tamanho: number) => async (p: ParametrosDeLog): Promise<ResultadoLog> => ({ entradas: p.grep === 'executou por' ? [cronos('08:00:00', 'A.b', '1 segundo')] : [], posicao: 0, tamanho, rotacionado: false, pulado: 0, arquivo: 'server.log' });
+  const pequeno = await lerEResumir(lerCom(2 * 1048576), {});
+  assert.deepEqual([pequeno.arquivoBytes, pequeno.completo], [2 * 1048576, true]);
+  assert.match(formatarResumo(pequeno, { servidor: 'hml' }), /O server\.log tem 2\.0 MB e foi lido inteiro\./);
+  const grande = await lerEResumir(lerCom(120 * 1048576), {});
+  assert.equal(grande.completo, false);
+  assert.match(formatarResumo(grande, { servidor: 'hml' }), /ATENÇÃO: o server\.log tem 120 MB e só os últimos 4 MB foram lidos/);
+  assert.equal((await lerEResumir(lerCom(0), {})).arquivoBytes, undefined, 'sem tamanho, sem afirmação');
+});

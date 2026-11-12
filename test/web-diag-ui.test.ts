@@ -148,6 +148,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await texto('#diag-int-lentas .diag-where'), /^DatasetFactory\.getDataset\.dsSTGA$/);
     assert.match(await texto('#diag-int-lentas .diag-item div:last-child'), /soma 4 s · maior 4 s · média 4 s/);
     assert.match(await texto('#diag-int-erros .diag-where'), /^dsSTGA {2}ERROR {2}último 2026-11-12 09:00:00$/);
+    assert.match(await texto('#diag-int-cobertura'), /^O server\.log tem 0\.0 MB e foi lido inteiro\.$/);
     assert.match(await texto('#diag-int-summary'), /^1 chamada\(s\) lenta\(s\) entre 2026-11-12 08:00:00 e 2026-11-12 08:00:00 · 1 erro\(s\)\/aviso\(s\) de dataset/);
     instalado = false;
     await b.click('#diag-int-run');

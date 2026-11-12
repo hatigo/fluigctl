@@ -313,7 +313,7 @@ export function initDiag({ $, api, context }) {
 
   const SITUACAO = { aberta: 'aberta', cancelada: 'cancelada', finalizada: 'finalizada' };
   const segs = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${Number.isInteger(n) ? n : n.toFixed(1)} s`);
-  function clearIntegracoes() { clear($('diag-int-lentas')); clear($('diag-int-erros')); for (const id of ['diag-int-summary', 'diag-int-note', 'diag-int-lentas-titulo', 'diag-int-erros-titulo']) $(id).hidden = true; }
+  function clearIntegracoes() { clear($('diag-int-lentas')); clear($('diag-int-erros')); for (const id of ['diag-int-summary', 'diag-int-cobertura', 'diag-int-note', 'diag-int-lentas-titulo', 'diag-int-erros-titulo']) $(id).hidden = true; }
   async function runIntegracoes() {
     $('diag-int-run').disabled = true; status('Lendo o log (três consultas)…', 'busy'); clearIntegracoes();
     try {
@@ -322,7 +322,10 @@ export function initDiag({ $, api, context }) {
       if (r.blocked) { blockedNote(note, r); return; }
       if (r.naoInstalado) { note.hidden = false; note.textContent = `${r.message} (a tela não instala: rode no terminal ${r.command}).`; status('O dataset de log não está instalado neste servidor.', 'error'); return; }
       const resumo = $('diag-int-summary'); resumo.hidden = false;
-      resumo.textContent = `${r.entradasLentas} chamada(s) lenta(s)${r.primeira ? ` entre ${r.primeira} e ${r.ultima}` : ''} · ${r.entradasComErro} erro(s)/aviso(s) de dataset · o dataset lê até 4 MB do fim do log, então um período grande pode ficar incompleto`;
+      const mb = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
+      resumo.textContent = `${r.entradasLentas} chamada(s) lenta(s)${r.primeira ? ` entre ${r.primeira} e ${r.ultima}` : ''} · ${r.entradasComErro} erro(s)/aviso(s) de dataset`;
+      const cobertura = $('diag-int-cobertura'); cobertura.hidden = r.arquivoBytes === undefined;
+      if (r.arquivoBytes !== undefined) { cobertura.textContent = r.completo ? `O server.log tem ${mb(r.arquivoBytes)} e foi lido inteiro.` : `Atenção: o server.log tem ${mb(r.arquivoBytes)} e só os últimos 4 MB foram lidos. Um período maior que isso pode estar incompleto.`; cobertura.dataset.tone = r.completo ? 'info' : 'warning'; }
       $('diag-int-lentas-titulo').hidden = false; $('diag-int-erros-titulo').hidden = false;
       const lentas = $('diag-int-lentas');
       if (!r.lentas.length) lentas.append(el('li', 'directory-note', 'Nenhuma chamada lenta no período lido.'));
@@ -403,7 +406,7 @@ export function initDiag({ $, api, context }) {
     finally { syncControls(); }
   }
   $('diag-busca-run').addEventListener('click', () => void runBusca());
-  for (const id of ['diag-busca-processo', 'diag-busca-solicitante', 'diag-busca-versao']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
+  for (const id of ['diag-busca-processo', 'diag-busca-status', 'diag-busca-solicitante', 'diag-busca-versao', 'diag-busca-desde', 'diag-busca-ate']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
 
   async function runFila() {
     $('diag-fila-run').disabled = true; status('Lendo as solicitações abertas…', 'busy');

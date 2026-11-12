@@ -623,3 +623,9 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diag-rat-feito { display: grid; gap: 4px; font-size: 13px; }
 .diag-rat-feito textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .feedback[hidden] { display: none; }
+/* Controles da aba Diagnóstico com o mesmo desenho dos outros painéis (RM, Consulta SQL). */
+#diag-panel select, #diag-panel input:not([type="checkbox"]), #diag-panel textarea { box-sizing: border-box; min-height: 36px; padding: 7px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--input-bg); color: var(--input-ink); font: inherit; font-size: 13px; }
+#diag-panel textarea { min-height: 72px; resize: vertical; }
+#diag-panel .sql-bar input[type="text"] { min-width: 180px; }
+#diag-panel select:focus-visible, #diag-panel input:focus-visible, #diag-panel textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.diag-cobertura[data-tone="warning"] { color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 6px; padding: 6px 10px; }

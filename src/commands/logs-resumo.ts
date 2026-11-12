@@ -22,7 +22,9 @@ export const USO_LOGS_RESUMO = `  fluigctl logs summary --server <nome> [--since
 
 export interface Lenta { operacao: string; chamadas: number; totalSeg: number; maiorSeg: number; mediaSeg: number }
 export interface ErroDeDataset { dataset: string; mensagem: string; nivel: string; ocorrencias: number; ultimaVez: string; exemplo: string }
-export interface ResumoDoLog { lentas: Lenta[]; erros: ErroDeDataset[]; entradasLentas: number; entradasComErro: number; primeira?: string; ultima?: string }
+/** `arquivoBytes`: o tamanho do server.log; `completo`: o arquivo inteiro coube nos 4 MB que o dataset lê (senão, só o fim dele foi lido). */
+export interface ResumoDoLog { lentas: Lenta[]; erros: ErroDeDataset[]; entradasLentas: number; entradasComErro: number; primeira?: string; ultima?: string; arquivoBytes?: number; completo?: boolean }
+export const BYTES_LIDOS_DO_LOG = 4 * 1024 * 1024;
 
 const CRONOS = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d{3}\s+\w+\s+\[com\.fluig\.monitoring\.jschronos\.JSChronos\]\s+\([^)]*\)\s+(\S+) executou por (\d+) (milissegundos?|segundos?|minutos?|horas?)\b/;
 const UNIDADE: Record<string, number> = { milissegundo: 0.001, segundo: 1, minuto: 60, hora: 3600 };
@@ -71,11 +73,13 @@ export function resumirLog(lentas: string[], erros: string[], top = 15): ResumoD
   return { lentas: lista.slice(0, top), erros: errosLista.slice(0, top), entradasLentas: lentas.length, entradasComErro: comErro, ...(primeira ? { primeira } : {}), ...(ultima ? { ultima } : {}) };
 }
 
+const mb = (bytes: number): string => `${(bytes / 1048576).toFixed(bytes < 10_485_760 ? 1 : 0)} MB`;
 const seg = (n: number): string => (n >= 120 ? `${Math.round(n / 60)} min` : `${Number.isInteger(n) ? n : n.toFixed(1)} s`);
 
 export function formatarResumo(r: ResumoDoLog, opc: { servidor: string; desdeMin?: number }): string {
   const l: string[] = [];
   l.push(`${r.entradasLentas} chamada(s) lenta(s) registrada(s)${r.primeira ? ` entre ${r.primeira} e ${r.ultima}` : ''}; ${r.entradasComErro} erro(s)/aviso(s) de dataset`);
+  if (r.arquivoBytes !== undefined) l.push(r.completo ? `O server.log tem ${mb(r.arquivoBytes)} e foi lido inteiro.` : `ATENÇÃO: o server.log tem ${mb(r.arquivoBytes)} e só os últimos 4 MB foram lidos: um período maior que isso pode estar incompleto.`);
   if (r.lentas.length) {
     l.push('', 'LENTAS (o Fluig só anota o que passa de 1 s)');
     const larg = Math.min(70, Math.max(...r.lentas.map((x) => x.operacao.length)));
@@ -93,10 +97,12 @@ export function formatarResumo(r: ResumoDoLog, opc: { servidor: string; desdeMin
 /** Lê o log em três consultas (as chamadas lentas, o "###" e os erros) e resume. */
 export async function lerEResumir(ler: (p: ParametrosDeLog) => Promise<ResultadoLog>, opc: { desdeMin?: number; top?: number }): Promise<ResumoDoLog> {
   const base = { ...(opc.desdeMin ? { desdeMin: opc.desdeMin } : {}), linhas: 5000 };
-  const lentas = (await ler({ ...base, grep: 'executou por' })).entradas;
+  const primeira = await ler({ ...base, grep: 'executou por' });
+  const lentas = primeira.entradas;
   const marcados = (await ler({ ...base, grep: '###', nivel: 'WARN' })).entradas;
   const erros = (await ler({ ...base, nivel: 'ERROR' })).entradas;
-  return resumirLog(lentas, [...marcados, ...erros], opc.top ?? 15);
+  const r = resumirLog(lentas, [...marcados, ...erros], opc.top ?? 15);
+  return primeira.tamanho > 0 ? { ...r, arquivoBytes: primeira.tamanho, completo: primeira.tamanho <= BYTES_LIDOS_DO_LOG } : r;
 }
 
 export async function comandoLogsResumo(argv: string[], deps: { ler?: (p: ParametrosDeLog) => Promise<ResultadoLog> } = {}): Promise<void> {
