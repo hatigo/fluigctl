@@ -115,7 +115,6 @@ export async function comandoLogsResumo(argv: string[], deps: { ler?: (p: Parame
   if (!ler) {
     const server = resolveServer(loadConfig(), values.server);
     const senha = resolvePassword(server);
-    if (server.prod) throw new ErroFluigctl(`logs summary não lê produção (cada leitura pede a senha digitada): use fluigctl logs --server ${values.server} --grep "executou por"`, 5);
     ler = abrirLeitorDeLog({ server, nome: values.server, senha }).ler;
     console.error(`lendo o log de ${serverUrl(server)}…`);
   }

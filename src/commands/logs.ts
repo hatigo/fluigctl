@@ -3,8 +3,6 @@ import { parseArgs } from 'node:util';
 import { loadConfig, resolvePassword, resolveServer, serverUrl } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { abrirLeitorDeLog, caminhoDoDatasetLog, DATASET_LOG, DESCRICAO_DATASET_LOG, LINHAS_MAXIMO_LOG, versaoDoScriptLog, type ParametrosDeLog, type ResultadoLog } from '../fluig/logs.js';
-import { confirmProduction } from '../guard.js';
-import { promptPassword } from '../prompt.js';
 import { semControle } from '../saida-segura.js';
 import { BYTES_LIDOS_DO_LOG, comandoLogsResumo, minutosDe, USO_LOGS_RESUMO } from './logs-resumo.js';
 import { instalarDataset } from './sql.js';
@@ -17,7 +15,7 @@ export const USO_LOGS = `  fluigctl logs --server <nome> [--lines N] [--grep tex
       quem consulta datasets do servidor consegue ler o server.log, que pode ter dados de usuários
 ${USO_LOGS_RESUMO}
   fluigctl logs install --server <nome> [--dry-run]
-      instala (ou atualiza) o dataset dsFluigctlLog no servidor Fluig. Em produção pede a senha digitada`;
+      instala (ou atualiza) o dataset dsFluigctlLog no servidor Fluig. Em produção pede a senha digitada (é uma escrita); ler o log não pede`;
 
 export { minutosDe };
 
@@ -69,7 +67,6 @@ export async function comandoLogs(argv: string[], deps: { leitor?: Parameters<ty
   const inicial: ParametrosDeLog = { linhas, grep: values.grep, nivel: values.level, desdeMin: values.since === undefined ? undefined : minutosDe(values.since) };
   const server = resolveServer(loadConfig(), values.server);
   const senha = resolvePassword(server);
-  await confirmProduction(server, senha, `logs --server ${values.server}`, promptPassword);
   const leitor = deps.leitor ?? abrirLeitorDeLog({ server, nome: values.server, senha });
   const escrever = (lista: string[]): void => {
     for (const e of lista) process.stdout.write(values.json ? `${JSON.stringify(e)}\n` : `${semControle(e, true)}\n`);

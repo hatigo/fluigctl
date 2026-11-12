@@ -13,8 +13,8 @@ export const USO_DIAGNOSE = `  fluigctl request diagnose <número> --server <nom
       por que uma solicitação está parada, em português: onde ela está agora (quem tem a tarefa e há quanto tempo; service task esperando o
       job do servidor; pool que ninguém assumiu), as falhas das service tasks com a mensagem limpa e o número da tentativa, os laços de
       retentativa, e se ela está numa versão anterior do processo. Termina com os comandos que vale rodar, só leitura ou com --dry-run:
-      o diagnóstico NUNCA mexe na solicitação. --log acrescenta as entradas do server.log que citam o número (precisa do dataset de log;
-      em produção use o fluigctl logs, que pede a senha digitada). --rat escreve só a descrição do que foi feito, na estrutura do RAT
+      o diagnóstico NUNCA mexe na solicitação. --log acrescenta as entradas do server.log que citam o número (precisa do dataset de log
+      no servidor). --rat escreve só a descrição do que foi feito, na estrutura do RAT
       da Strategi e em linguagem do cliente (sem código, tabela ou erro técnico); o que o diagnóstico não sabe fica como [confirmar: ...]
       e --feito (repetível) acrescenta, nas suas palavras, o que você executou. O texto nunca diz que algo foi corrigido`;
 
@@ -183,7 +183,6 @@ export async function comandoDiagnose(argv: string[], deps: { prazos?: string; l
   const numero = positionals[0];
   if (!numero || positionals.length !== 1 || !values.server || !/^\d+$/.test(numero)) throw new ErroFluigctl(`uso: fluigctl request diagnose <número> --server <nome> [--log] [--json]\n\n${USO_DIAGNOSE}`, 2);
   const server = resolveServer(loadConfig(), values.server);
-  if (values.log && server.prod && !deps.logs) throw new ErroFluigctl(`--log não lê o log de produção (cada leitura pede a senha digitada): use fluigctl logs --server ${values.server} --grep ${numero}`, 5);
   const senha = resolvePassword(server);
   const opcoes = { server, senha, prompt: async () => '' };
   const s = await (deps.ler ?? lerSolicitacao)(opcoes, Number(numero));

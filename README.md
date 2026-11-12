@@ -23,8 +23,9 @@ repetível e difícil de errar:
 - **Simula antes e prova depois.** Todo push tem `--dry-run`, que mostra o alvo e
   o que vai. No dataset, guarda uma cópia do código anterior e confere que o
   servidor devolve o código local.
-- **Produção é humana.** Servidor marcado como produção exige a senha digitada
-  num terminal de verdade. Um agente ou um script não consegue — por construção,
+- **Escrever em produção é humano.** Servidor marcado como produção exige, para
+  escrever (push, instalar dataset), a senha digitada num terminal de verdade. Ler
+  produção não pede senha. Um agente ou um script não consegue — por construção,
   não por convenção.
 - **A senha não passa por quem chama.** Vem da variável de ambiente, de um
   arquivo próprio com permissão 600 ou do `.vscode/servers.json` da extensão,
@@ -95,7 +96,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
-| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `logs summary`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura; produção só com a senha digitada, e só as solicitações) | pronto; testada no navegador (as nove ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
+| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `logs summary`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura, em produção também) | pronto; testada no navegador (as nove ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -231,7 +232,7 @@ como está, a partir do histórico, das tarefas e das observações que o Fluig 
   volta à service task. Nesse caso o comando sugere `request move <n> --to <service task> --dry-run`, e só depois de corrigir a causa.
 - **Laços:** estados por onde passou três vezes ou mais. **Versão:** se está numa versão anterior à que roda hoje.
 - **`--log`** acrescenta as entradas do `server.log` que citam o número, no período que cobre os movimentos (precisa do dataset de
-  log; em produção use `fluigctl logs`, que pede a senha digitada). `--json` dá a estrutura.
+  log; precisa do dataset de log no servidor; em produção lê sem pedir senha). `--json` dá a estrutura.
 
 **A fila do suporte.** `fluigctl request stuck --server <nome>` lista **todas** as solicitações abertas com problema, da mais antiga
 para a mais nova, com o número para levar ao `request diagnose`. As marcas: **PARADA** (service task esperando o job há mais de
@@ -1256,12 +1257,12 @@ caminho vem de fora), em modo leitura.
 Limites, medidos no homologação da Cetenco: o Fluig **só anota o que passa de 1 s**, então chamada rápida não aparece; falha de
 integração que o dataset trata sem `log.error` (devolve a linha `STATUS=ERROR` e segue) **não deixa rastro no log**, e o resumo só vê
 o que foi escrito; e o dataset lê no máximo 4 MB do fim do arquivo, então um período grande pode ficar incompleto. São três leituras
-(lentas, `###` e `ERROR`). Produção fica para o `fluigctl logs`, que pede a senha digitada. Na tela é a ferramenta **Integrações no
+(lentas, `###` e `ERROR`). Em produção também lê, sem pedir senha. Na tela é a ferramenta **Integrações no
 log** da aba Diagnóstico.
 
 **Segurança.** O dataset não tem chave nem restrição de usuário, por escolha de quem instala: qualquer usuário que
 possa consultar datasets do servidor consegue ler o `server.log`, que pode ter dados de usuários e de processos.
-O aviso está no topo do script. Produção é pelo terminal e pede a senha digitada, tanto para instalar quanto para ler.
+O aviso está no topo do script. Ler o log de produção não pede senha (é leitura); instalar o dataset em produção pede a senha digitada (é escrita).
 O fluigctl não remove o dataset do servidor.
 
 ## Esqueletos de código (`dataset new`, `script new`, `mechanism new`)
@@ -1428,12 +1429,10 @@ A aba **Diagnóstico** traz para a tela nove ferramentas que antes eram só do t
 **O servidor de Log, Fila e Diagnosticar é a Conexão Fluig do cabeçalho**: essas ferramentas não têm seletor próprio (só o Comparar
 escolhe origem e destino). Trocar a conexão no cabeçalho limpa o que estava na tela.
 
-**Produção.** Log, Integrações, Comparar e a Consulta SQL de produção continuam **só pelo terminal**. A leitura de **solicitações**
-(Saúde da fila, Fila do suporte, Buscar e Diagnosticar) abre na tela com a **senha de produção digitada por você** num campo da
-própria ferramenta: ela confere com a do ambiente (como o porteiro do terminal), vale **15 minutos** para aquele servidor, pode ser
-**revogada** e trava por 1 minuto depois de 5 erros. A senha digitada só autoriza: quem vai ao servidor é a do ambiente, e ela nunca
-é guardada, mostrada nem devolvida pela tela. Só consulta; a atualização automática da fila fica desligada em produção. Como a senha
-é digitada por uma pessoa, um agente (inclusive o que dirige a tela por automação) não consegue abrir a leitura sozinho. Não existe tela para `promote`, `status` nem `pull all`: são do terminal.
+**Produção.** **Ler produção é o padrão**, no terminal e na tela: Log, Integrações no log, Comparar, Saúde da fila, Fila do suporte,
+Buscar e Diagnosticar leem qualquer servidor cadastrado, produção inclusive, **sem pedir senha**. A tela marca a conexão de produção
+em amarelo, e a leitura nunca devolve a senha. **A senha digitada é só para escrever em produção** (push, instalar dataset). A Consulta
+SQL de produção segue como estava, em decisão separada, porque a conferência de "só SELECT" é feita por análise do texto.
 
 ## O que mudou no git
 

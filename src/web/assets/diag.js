@@ -123,64 +123,29 @@ export function initDiag({ $, api, context }) {
     for (const id of ['diag-cmp-from', 'diag-cmp-to']) {
       const select = $(id), previous = select.value; clear(select);
       select.append(new Option(catalog.servers.length ? 'Escolha o servidor…' : 'Nenhum servidor Fluig cadastrado', ''));
-      for (const server of catalog.servers) { const o = new Option(server.name + (server.prod ? ' (produção: pelo terminal)' : ''), server.name); o.disabled = !!server.prod; select.append(o); }
-      if (catalog.servers.some((s) => s.name === previous && !s.prod)) select.value = previous;
+      for (const server of catalog.servers) { const o = new Option(server.name + (server.prod ? ' (PRODUÇÃO)' : ''), server.name); select.append(o); }
+      if (catalog.servers.some((s) => s.name === previous)) select.value = previous;
     }
     syncControls();
   }
-  /** Produção: só as ferramentas de solicitação, e só depois de a pessoa digitar a senha (vale 15 min, no servidor). */
-  const liberadoAte = new Map();
-  const pedeSolicitacoes = (k) => k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
-  const liberada = (nome) => (liberadoAte.get(nome) || 0) > Date.now();
-  const hhmm = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  let timerLiberacao = null;
   function syncControls() {
     const from = $('diag-cmp-from').value, to = $('diag-cmp-to').value;
     $('diag-cmp-run').disabled = !catalog || !from || !to || from === to;
     const conn = $('diag-conn'), nome = contextServer(), prod = contextIsProd();
-    const liberadoAgora = prod && liberada(nome) && pedeSolicitacoes(currentKind);
-    const ok = !!catalog && !!nome && (!prod || liberadoAgora);
+    const ok = !!catalog && !!nome;
     conn.hidden = !usaContexto(currentKind);
+    conn.dataset.prod = prod ? 'true' : 'false';
     conn.textContent = !nome ? 'Escolha uma Conexão Fluig no cabeçalho para usar esta ferramenta.'
-      : !prod ? `Conexão Fluig: ${nome}. Para trocar, use o seletor do cabeçalho.`
-      : liberadoAgora ? `Conexão Fluig: ${nome} (PRODUÇÃO), leitura liberada até ${hhmm(liberadoAte.get(nome))}. Só consulta; nada é alterado.`
-      : pedeSolicitacoes(currentKind) ? `Conexão Fluig: ${nome} (PRODUÇÃO). Digite a senha abaixo para liberar a leitura por 15 minutos.`
-      : `Conexão Fluig: ${nome} (PRODUÇÃO). Esta ferramenta não lê produção pela tela: use o terminal.`;
-    const prodBox = $('diag-prod');
-    prodBox.hidden = !(prod && pedeSolicitacoes(currentKind));
-    $('diag-prod-form').hidden = liberadoAgora;
-    $('diag-prod-revogar').hidden = !liberadoAgora;
-    $('diag-fila-auto').disabled = prod;
-    if (prod && $('diag-fila-auto').checked) pararAtualizacao();
-    if (timerLiberacao) { clearTimeout(timerLiberacao); timerLiberacao = null; }
-    if (liberadoAgora) timerLiberacao = setTimeout(() => syncControls(), Math.max(1000, liberadoAte.get(nome) - Date.now() + 500));
-    $('diag-log-run').disabled = !ok || prod;
+      : prod ? `Conexão Fluig: ${nome} · PRODUÇÃO. Aqui só se lê; nada é alterado.`
+      : `Conexão Fluig: ${nome}. Para trocar, use o seletor do cabeçalho.`;
+    $('diag-log-run').disabled = !ok;
     $('diag-log-follow').disabled = $('diag-log-run').disabled;
     $('diag-fila-run').disabled = !ok;
     $('diag-saude-run').disabled = !ok;
-    $('diag-int-run').disabled = !ok || prod;
+    $('diag-int-run').disabled = !ok;
     $('diag-busca-run').disabled = !ok;
     $('diag-sol-run').disabled = !ok;
   }
-  async function liberarProducao() {
-    const campo = $('diag-prod-senha'), senha = campo.value;
-    campo.value = '';
-    if (!senha) { status('Digite a senha para liberar.', 'error'); return; }
-    $('diag-prod-liberar').disabled = true; status('Conferindo a senha…', 'busy');
-    try {
-      const r = await post('/api/diag/liberar-producao', { server: contextServer(), revision: catalog.revision, senha });
-      liberadoAte.set(contextServer(), r.ate);
-      status(`Leitura de produção liberada até ${hhmm(r.ate)}.`, 'success');
-    } catch (error) { status(error.message, 'error'); }
-    finally { $('diag-prod-liberar').disabled = false; syncControls(); }
-  }
-  async function revogarProducao() {
-    try { await post('/api/diag/revogar-producao', { server: contextServer(), revision: catalog.revision }); } catch { /* a liberação expira sozinha */ }
-    liberadoAte.delete(contextServer()); status('Leitura de produção revogada.', 'info'); syncControls();
-  }
-  $('diag-prod-liberar').addEventListener('click', () => void liberarProducao());
-  $('diag-prod-senha').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void liberarProducao(); } });
-  $('diag-prod-revogar').addEventListener('click', () => void revogarProducao());
   for (const id of ['diag-cmp-from', 'diag-cmp-to']) $(id).addEventListener('change', () => { stopFollow(); syncControls(); });
 
   /* ------------------------------ Comparar servidores ------------------------------ */
@@ -203,7 +168,6 @@ export function initDiag({ $, api, context }) {
     $('diag-cmp-run').disabled = true; status('Lendo os dois servidores…', 'busy');
     try {
       const r = await post('/api/diag/comparar', { from: $('diag-cmp-from').value, to: $('diag-cmp-to').value, revision: catalog.revision, tipos });
-      if (r.blocked) { status(r.message, 'error'); return; }
       compareId = r.id; renderCompare(r);
       status(`Comparado ${r.de} (${r.urlOrigem}) com ${r.para} (${r.urlDestino}).`, 'success');
     } catch (error) { status(error.message, 'error'); }
@@ -237,7 +201,6 @@ export function initDiag({ $, api, context }) {
   function renderLog() { $('diag-log-out').textContent = entries.join('\n'); $('diag-log-out').scrollTop = $('diag-log-out').scrollHeight; }
   function logProblem(r) {
     const note = $('diag-log-note');
-    if (r.blocked) { note.hidden = false; note.textContent = r.message; status('Servidor de produção: pelo terminal.', 'error'); return true; }
     if (r.naoInstalado) { note.hidden = false; note.textContent = `${r.message} (a tela não instala: rode no terminal ${r.command}).`; status('O dataset de log não está instalado neste servidor.', 'error'); return true; }
     note.hidden = true; return false;
   }
@@ -278,8 +241,6 @@ export function initDiag({ $, api, context }) {
 
   /* ------------------------------ Fila do suporte e diagnóstico de uma solicitação ------------------------------ */
   const idade = (ms) => (ms >= 86_400_000 ? `${Math.floor(ms / 86_400_000)} d` : ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`);
-  function blockedNote(note, r) {
-    if (r.precisaLiberar) { liberadoAte.delete(r.server); syncControls(); } note.hidden = false; note.textContent = r.message; status('Servidor de produção: pelo terminal.', 'error'); }
   let fila = null, achadas = null;
   function download(name, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -361,7 +322,6 @@ export function initDiag({ $, api, context }) {
     try {
       const r = await post('/api/diag/resumo-log', { server: contextServer(), revision: catalog.revision, desdeMin: Number($('diag-int-desde').value) });
       const note = $('diag-int-note');
-      if (r.blocked) { blockedNote(note, r); return; }
       if (r.naoInstalado) { note.hidden = false; note.textContent = `${r.message} (a tela não instala: rode no terminal ${r.command}).`; status('O dataset de log não está instalado neste servidor.', 'error'); return; }
       const resumo = $('diag-int-summary'); resumo.hidden = false;
       const mb = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
@@ -402,7 +362,6 @@ export function initDiag({ $, api, context }) {
     const note = $('diag-saude-note'); note.hidden = true; saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; clear($('diag-saude-list'));
     try {
       const r = await post('/api/diag/saude', { server: contextServer(), revision: catalog.revision, ...($('diag-saude-parada').value ? { paradaHa: $('diag-saude-parada').value } : {}) });
-      if (r.blocked) { blockedNote(note, r); return; }
       saude = r; $('diag-saude-xlsx').hidden = !r.processos.length;
       const resumo = $('diag-saude-summary'); resumo.hidden = false;
       resumo.textContent = `${r.abertas} aberta(s) em ${r.processos.length} processo(s) · ${r.problemas} pedem o suporte (${Object.entries(r.porMarca).map(([m, n]) => `${n} ${m}`).join(' · ')}) · ${r.desatualizadas} em versão anterior · retrato de agora, sem tendência`;
@@ -431,7 +390,6 @@ export function initDiag({ $, api, context }) {
       for (const [campo, id] of [['processo', 'diag-busca-processo'], ['solicitante', 'diag-busca-solicitante'], ['desde', 'diag-busca-desde'], ['ate', 'diag-busca-ate']]) if ($(id).value.trim()) body[campo] = $(id).value.trim();
       if ($('diag-busca-versao').value) body.versao = Number($('diag-busca-versao').value);
       const r = await post('/api/diag/busca', body);
-      if (r.blocked) { blockedNote(note, r); return; }
       const resumo = $('diag-busca-summary'); resumo.hidden = false;
       resumo.textContent = r.total ? `${r.total} solicitação(ões) encontrada(s)${r.truncado ? `; mostrando as ${r.achadas.length} mais novas (refine o filtro ou use fluigctl request find --limite)` : ''}` : 'Nenhuma solicitação encontrada.';
       achadas = r.achadas; $('diag-busca-xlsx').hidden = !r.achadas.length;
@@ -467,7 +425,6 @@ export function initDiag({ $, api, context }) {
       const chave = chaveDaFila(body);
       if (chave !== filaChave) { anterior = null; diffFila = null; filaChave = chave; }
       const r = await post('/api/diag/fila', body);
-      if (r.blocked) { pararAtualizacao(); blockedNote(note, r); return; }
       const ids = new Set(r.itens.map((i) => i.id));
       if (anterior) diffFila = { novas: new Set([...ids].filter((id) => !anterior.ids.has(id))), sairam: [...anterior.ids].filter((id) => !ids.has(id)).length, desde: anterior.hora };
       anterior = { ids, hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
@@ -526,7 +483,6 @@ export function initDiag({ $, api, context }) {
     $('diag-sol-run').disabled = true; status('Diagnosticando…', 'busy'); $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true;
     try {
       const r = await post('/api/diag/solicitacao', { server: contextServer(), revision: catalog.revision, numero, log: $('diag-sol-log').checked, feito: feitoDaTela() });
-      if (r.blocked) { blockedNote(note, r); return; }
       $('diag-sol-out').textContent = r.texto; $('diag-sol-rat-out').textContent = r.rat; $('diag-sol-rat').hidden = false; renderDetalhes(r); status(`Solicitação ${numero}: ${r.diagnostico.situacao}.`, 'success');
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }

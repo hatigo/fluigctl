@@ -119,7 +119,9 @@ test('comando: texto, --json, --log e as recusas', async () => {
     for (const [args, padrao] of [[[], /uso: fluigctl request diagnose/], [['abc', '--server', 'hml'], /uso:/], [['77'], /uso:/], [['77', '88', '--server', 'hml'], /uso:/]] as const) {
       await assert.rejects(comandoDiagnose([...args], deps), padrao);
     }
-    await assert.rejects(comandoDiagnose(['77', '--server', 'prod', '--log'], { ler: deps.ler }), (e) => e instanceof ErroFluigctl && e.codigo === 5 && /use fluigctl logs --server prod --grep 77/.test(e.message));
+    saidas.length = 0;
+    await comandoDiagnose(['77', '--server', 'prod', '--log'], { ...deps, logs: async () => ({ entradas: ['2026-11-12 10:00:00,000 ERROR [x] (t) 77 falhou'] }) });
+    assert.match(saidas.join('\n'), /LOG DO SERVIDOR[\s\S]*77 falhou/, 'o log de produção também é lido (só leitura, sem senha digitada)');
     saidas.length = 0;
     await comandoDiagnose(['77', '--server', 'prod'], deps);
     assert.match(saidas.join('\n'), /^solicitação 77/, 'ler a solicitação em produção é só leitura, como o request show');
