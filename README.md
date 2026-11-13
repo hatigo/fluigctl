@@ -1429,11 +1429,12 @@ o código e a mensagem) e a duração.
 
 ## Propostas: o agente propõe, você aprova (`fluigctl propose`, `proposals`, `policy` e a aba Pendentes)
 
-Ver o que a IA faz não basta quando você quer decidir antes. Com a política **`aprovacao: todas`**, um agente **não escreve em nenhum servidor**:
-ele deixa uma **proposta** e você aprova na tela.
+Ver o que a IA faz não basta quando você quer decidir antes. Por padrão, em **servidor de produção** um agente **não escreve**: ele deixa uma
+**proposta** e você aprova na tela, com a senha digitada. Nos outros servidores (hml) ele escreve como sempre.
 
 ```sh
-fluigctl policy --aprovacao todas      # um agente só propõe; "nenhuma" (padrão) volta ao normal
+fluigctl policy                        # mostra a política; o padrão é aprovacao: producao
+fluigctl policy --aprovacao todas      # um agente propõe em qualquer servidor ("nenhuma" tira as propostas)
 fluigctl propose push dataset datasets/dsFoo.js --server cetenco-hml
 fluigctl propose request move 14693 --to 143 --server cetenco-hml --comment "refaturar"
 fluigctl propose request cancel 14693 --comment "duplicada" --server cetenco-hml
@@ -1441,8 +1442,8 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
 ```
 
 - **O que se propõe:** publicar (dataset, form, process, diagram, event, mechanism, widget, layout; só o que mudou no git) e mover ou cancelar
-  uma solicitação. Nada vai ao servidor ao propor. Com a política `todas`, um agente que tenta `push`, `request move` e afins recebe o exit 5
-  com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres.
+  uma solicitação. Nada vai ao servidor ao propor. Um agente que tenta `push`, `request move` e afins em produção (ou em qualquer servidor, com a
+  política `todas`) recebe o exit 5 com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres, em produção também.
 - **Na tela, aba Pendentes (menu ACOMPANHAR):** cada proposta mostra quem propôs, quando, o servidor (com a marca **PRODUÇÃO**) e três botões:
   **Simular agora** (o que mudaria neste momento, sem escrever), **Aprovar e executar** (só depois de simular; em produção pede a **senha digitada**) e
   **Recusar**. O menu avisa quantas esperam você. É preciso estar na conexão da proposta (escolha no Contexto).

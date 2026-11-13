@@ -66,7 +66,7 @@ import { USO_DB, comandoDb } from './commands/db.js';
 import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_ACTIVITY, comandoActivity } from './commands/activity.js';
 import { USO_PROPOSE, comandoPolicy, comandoPropose, comandoProposals } from './commands/propose.js';
-import { lerPolitica } from './politica.js';
+import { lerPolitica, servidorEhProducao } from './politica.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
@@ -1722,11 +1722,15 @@ async function comDiario(argv: string[]): Promise<void> {
   const inicio = Date.now();
   const d = descreverComando(argv);
   const ator = detectarAtor();
-  // Com a política "todas", um agente não escreve em servidor: propõe, e a pessoa aprova na tela.
-  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao && lerPolitica().aprovacao === 'todas') {
-    const erro = new ErroFluigctl(`esta escrita em servidor exige a aprovação da pessoa (política "aprovacao: todas"). Proponha com: fluigctl propose ${argv.join(' ')}  — e peça para ela aprovar em fluigctl ui → Pendentes`, 5);
-    registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: 'exige aprovação (política todas)', ms: 0 });
-    throw erro;
+  // Um agente não escreve em produção (nem em nenhum servidor, com a política "todas"): propõe, e a pessoa aprova na tela.
+  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao) {
+    const aprovacao = lerPolitica().aprovacao;
+    const producao = servidorEhProducao(d.servidor);
+    if (aprovacao === 'todas' || (aprovacao === 'producao' && producao)) {
+      const erro = new ErroFluigctl(`esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa, propõe. Proponha com: fluigctl propose ${argv.join(' ')}  — e peça para ela aprovar em fluigctl ui → Pendentes (em produção, com a senha digitada)`, 5);
+      registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: `exige aprovação da pessoa (${producao ? 'produção' : 'política todas'})`, ms: 0 });
+      throw erro;
+    }
   }
   const base = { ator, comando: d.comando, efeito: d.efeito, simulacao: d.simulacao, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args };
   if (d.efeito === 'sessao') registrar({ ...base, estado: 'iniciado' });

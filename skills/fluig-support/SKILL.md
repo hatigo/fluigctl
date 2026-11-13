@@ -85,8 +85,8 @@ fluigctl request cancel <número> --server <servidor> --comment <motivo> --dry-r
 - **Never loop on a failure.** One retry, then read the new failure.
 - **Cancel is final** (a request can be cancelled, never deleted) and needs a reason (`--comment`). Do not cancel to make the queue shorter.
 - A pool task is taken before the move. After a move, read the request again (`request show`) and report what actually changed; do not assume.
-- In production you cannot run these. Give the human the exact command (with `--dry-run` first) or point them to the buttons in the UI.
-- **Propose instead of asking, when the policy requires approval** (`aprovacao: todas`, or you simply want the human to click): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused or failed. Never retry a refused write and never change the policy.
+- In production you cannot run these directly.
+- **In production, propose** (a write there is refused with exit 5 and the exact command to propose; the same happens on any server if the human's policy is `aprovacao: todas`): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused or failed. Never retry a refused write and never change the policy.
 - `request move` and `cancel` details, `--wait` and how a test request is started: [references in fluig-deploy](../fluig-deploy/references/requests-for-testing.md).
 
 ## The RAT

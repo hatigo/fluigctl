@@ -28,11 +28,11 @@ test('ator: FLUIGCTL_ATOR manda, o Claude Code se anuncia e sem terminal é agen
 });
 
 test('efeito: escrever no servidor, no projeto, na configuração, abrir sessão e o resto é leitura', () => {
-  for (const c of ['push dataset', 'push form', 'process release', 'request move', 'request cancel', 'request start', 'logs install', 'sql install', 'group add-member', 'promote']) assert.equal(efeitoDoComando(c), 'servidor', c);
+  for (const c of ['push dataset', 'push form', 'process release', 'request move', 'request cancel', 'request start', 'logs install', 'sql install', 'group add-member']) assert.equal(efeitoDoComando(c), 'servidor', c);
   for (const c of ['server add', 'server rm', 'rm password', 'skill install', 'request prazos set']) assert.equal(efeitoDoComando(c), 'config', c);
   for (const c of ['pull dataset', 'pull all', 'dataset new', 'form new', 'diagram add', 'diagram undo', 'sentence pull', 'form bootstrap']) assert.equal(efeitoDoComando(c), 'arquivos', c);
   for (const c of ['ui', 'diagram open', 'form close', 'server ui']) assert.equal(efeitoDoComando(c), 'sessao', c);
-  for (const c of ['request diagnose', 'request stuck', 'request find', 'logs summary', 'sql run', 'lint', 'status', 'server ls', 'db fluig table', 'dataset run', 'diagram check', 'request prazos list']) assert.equal(efeitoDoComando(c), 'leitura', c);
+  for (const c of ['request diagnose', 'request stuck', 'request find', 'logs summary', 'sql run', 'lint', 'status', 'server ls', 'db fluig table', 'dataset run', 'diagram check', 'request prazos list', 'promote']) assert.equal(efeitoDoComando(c), 'leitura', c);
 });
 
 test('descrever: as palavras do comando, operandos curtos, o servidor e a simulação', () => {

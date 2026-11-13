@@ -13,13 +13,14 @@ export const USO_PROPOSE = `  fluigctl propose push <dataset|form|process|diagra
   fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--comment C]
   fluigctl propose request cancel <número> --comment <motivo> --server <nome>
       em vez de escrever, deixa uma PROPOSTA para a pessoa aprovar na tela (fluigctl ui, aba Pendentes), que mostra o que muda, simula e, em
-      produção, pede a senha digitada. É o caminho de um agente quando a política exige aprovação (fluigctl policy). Guarda uma impressão
+      produção, pede a senha digitada. É o caminho de um agente em produção (e em qualquer servidor, se a política for "todas"). Guarda uma impressão
       digital dos arquivos: se eles mudarem depois de propor, a aprovação é recusada e é preciso propor de novo. Nada é enviado ao servidor
   fluigctl proposals [--todas] [--json] | show <id> | wait <id> [--timeout 600]
       as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada ou falhou)
-  fluigctl policy [--aprovacao nenhuma|todas]
-      a política da pessoa para o que um agente faz sozinho. "nenhuma" (padrão): o agente escreve em servidor que não é de produção, como
-      sempre. "todas": o agente não escreve em nenhum servidor, só propõe. É um trilho para agentes que cooperam, não uma barreira`;
+  fluigctl policy [--aprovacao producao|todas|nenhuma]
+      a política da pessoa para o que um agente faz sozinho. "producao" (padrão): em servidor de produção o agente só propõe e a pessoa
+      aprova na tela com a senha digitada; nos outros escreve como sempre. "todas": o agente propõe em qualquer servidor. "nenhuma": sem
+      proposta (em produção, só a recusa do portão). É um trilho para agentes que cooperam, não uma barreira`;
 
 const TIPOS = ['dataset', 'form', 'process', 'diagram', 'event', 'mechanism', 'widget', 'layout'] as const;
 const posix = (p: string): string => p.split(sep).join('/');
@@ -109,11 +110,12 @@ export async function comandoProposals(argv: string[], deps: { esperar?: (ms: nu
 
 export function comandoPolicy(argv: string[]): void {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { aprovacao: { type: 'string' } } });
-  if (positionals.length > 0) throw new ErroFluigctl('uso: fluigctl policy [--aprovacao nenhuma|todas]', 2);
+  if (positionals.length > 0) throw new ErroFluigctl('uso: fluigctl policy [--aprovacao producao|todas|nenhuma]', 2);
   if (values.aprovacao !== undefined) {
-    if (values.aprovacao !== 'nenhuma' && values.aprovacao !== 'todas') throw new ErroFluigctl('--aprovacao é nenhuma ou todas', 2);
+    if (values.aprovacao !== 'nenhuma' && values.aprovacao !== 'producao' && values.aprovacao !== 'todas') throw new ErroFluigctl('--aprovacao é producao, todas ou nenhuma', 2);
     gravarPolitica({ aprovacao: values.aprovacao });
   }
   const p = lerPolitica();
-  console.log(`aprovacao: ${p.aprovacao}${p.aprovacao === 'todas' ? ' (um agente não escreve em servidor: propõe com fluigctl propose)' : ' (um agente escreve em servidor que não é de produção; produção é sempre da pessoa)'}\narquivo: ${arquivoDaPolitica()}`);
+  const explica = { producao: 'um agente propõe em produção e escreve nos outros servidores', todas: 'um agente não escreve em nenhum servidor: propõe', nenhuma: 'sem proposta: em produção um agente só recebe a recusa do portão' }[p.aprovacao];
+  console.log(`aprovacao: ${p.aprovacao} (${explica})\narquivo: ${arquivoDaPolitica()}`);
 }
