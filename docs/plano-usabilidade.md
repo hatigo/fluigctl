@@ -81,9 +81,9 @@ confirmar**; em produção o mesmo painel pede a **senha digitada**. Copiar o RA
 ## Ordem de construção
 
 Feito: **1** (estrutura, com Servidor em três itens de menu), **2** (ações do suporte: mover, repetir e cancelar, com simulação e
-senha só em produção), **3** (Rodar dataset) e **4** (Publicar mudanças: dataset, mecanismo, evento, scripts do processo, diagrama
-e formulário que já existe no servidor; a versão do formulário vem da comparação de campos; formulário novo, widget e layout pelo
-terminal) e **5** (revisão, abaixo).
+senha só em produção), **3** (Rodar dataset) e **4** (Publicar mudanças: dataset, formulário, mecanismo, evento, scripts do
+processo, diagrama, widget e layout; a versão do formulário vem da comparação de campos e o formulário novo é criado quando a
+simulação resolve pasta, dataset e persistência sem dúvida) e **5** (revisão, abaixo).
 
 ### Fase 5, o que ficou decidido e feito
 
