@@ -244,14 +244,24 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
 
     /** `request find`: as solicitações por processo, situação, solicitante, versão e período. Produção é bloqueada. */
     busca(body: unknown) {
-      const b = so(body, ['server', 'revision', 'processo', 'status', 'solicitante', 'versao', 'desde', 'ate']);
+      const b = so(body, ['server', 'revision', 'processo', 'status', 'solicitante', 'versao', 'desde', 'ate', 'campos']);
       const texto = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
       const processo = texto(b['processo']), solicitante = texto(b['solicitante']);
       if (b['processo'] !== undefined && processo !== undefined && !/^[\w.-]{1,100}$/.test(processo)) return fail(400, 'Processo inválido.');
       if (solicitante !== undefined && !/^[\w.@-]{1,100}$/.test(solicitante)) return fail(400, 'Solicitante inválido.');
+      // Cada campo do formulário vira o `nome=valor` (igual) ou `nome~texto` (contém) do terminal e passa pela mesma leitura.
+      const camposBrutos = b['campos'];
+      if (camposBrutos !== undefined && (!Array.isArray(camposBrutos) || camposBrutos.length > 5)) return fail(400, 'Campos do formulário: até 5.');
+      const campo: string[] = [];
+      for (const c of (camposBrutos ?? []) as unknown[]) {
+        if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).some((k) => !['nome', 'valor', 'contem'].includes(k))) return fail(400, 'Campo do formulário inválido.');
+        const { nome, valor, contem } = c as { nome?: unknown; valor?: unknown; contem?: unknown };
+        if (typeof nome !== 'string' || typeof valor !== 'string' || (contem !== undefined && typeof contem !== 'boolean')) return fail(400, 'Campo do formulário inválido.');
+        campo.push(`${nome.trim()}${contem === true ? '~' : '='}${valor}`);
+      }
       let filtros: FiltrosDaBusca;
       try {
-        filtros = lerFiltros({ status: texto(b['status']), process: processo, solicitante, versao: b['versao'] === undefined || b['versao'] === '' ? undefined : String(b['versao']), desde: texto(b['desde']), ate: texto(b['ate']) }, Date.now());
+        filtros = lerFiltros({ status: texto(b['status']), process: processo, solicitante, versao: b['versao'] === undefined || b['versao'] === '' ? undefined : String(b['versao']), desde: texto(b['desde']), ate: texto(b['ate']), campo }, Date.now());
       } catch (erro) { return fail(400, erro instanceof ErroFluigctl ? erro.message : 'Filtro inválido.'); }
       return guarded(async () => {
         const acesso = settings.access(b['server'], b['revision']);

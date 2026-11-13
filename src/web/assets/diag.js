@@ -686,6 +686,7 @@ export function initDiag({ $, api, context }) {
       const body = { server: contextServer(), revision: catalog.revision, status: $('diag-busca-status').value };
       for (const [campo, id] of [['processo', 'diag-busca-processo'], ['solicitante', 'diag-busca-solicitante'], ['desde', 'diag-busca-desde'], ['ate', 'diag-busca-ate']]) if ($(id).value.trim()) body[campo] = $(id).value.trim();
       if ($('diag-busca-versao').value) body.versao = Number($('diag-busca-versao').value);
+      if ($('diag-busca-campo').value.trim() || $('diag-busca-valor').value.trim()) body.campos = [{ nome: $('diag-busca-campo').value.trim(), valor: $('diag-busca-valor').value.trim(), contem: $('diag-busca-contem').checked }];
       const r = await post('/api/diag/busca', body);
       const resumo = $('diag-busca-summary'); resumo.hidden = false;
       resumo.textContent = r.total ? `${r.total} solicitação(ões) encontrada(s)${r.truncado ? `; mostrando as ${r.achadas.length} mais novas (refine o filtro ou use fluigctl request find --limite)` : ''}` : 'Nenhuma solicitação encontrada.';
@@ -708,7 +709,7 @@ export function initDiag({ $, api, context }) {
     finally { syncControls(); }
   }
   $('diag-busca-run').addEventListener('click', () => void runBusca());
-  for (const id of ['diag-busca-processo', 'diag-busca-status', 'diag-busca-solicitante', 'diag-busca-versao', 'diag-busca-desde', 'diag-busca-ate']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
+  for (const id of ['diag-busca-campo', 'diag-busca-valor', 'diag-busca-processo', 'diag-busca-status', 'diag-busca-solicitante', 'diag-busca-versao', 'diag-busca-desde', 'diag-busca-ate']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
 
   /** Ao abrir o Suporte com uma conexão escolhida e nada lido dela, lista a fila sozinho: é a primeira coisa que se faz. */
   function autoListar() { if (currentKind === 'fila' && !$('suporte-panel').hidden && catalog && contextServer() && !fila && !lendoFila) void runFila(); }

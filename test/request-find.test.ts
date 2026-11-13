@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { tabelaDaBusca, tabelaDaFila } from '../src/commands/request-planilha.js';
 import { ErroFluigctl } from '../src/errors.js';
-import { comandoFind, formatarBusca, lerFiltros, lerMomento, montarBusca, restricoesDaBusca } from '../src/commands/request-find.js';
+import { comandoFind, filtrarPorCampos, formatarBusca, lerCampoDeBusca, lerFiltros, lerMomento, montarBusca, restricoesDaBusca } from '../src/commands/request-find.js';
 
 const AGORA = new Date(2026, 10, 11, 12, 0, 0).getTime();
 const D = 86_400_000;
@@ -38,6 +38,60 @@ test('busca: o período filtra depois de ler, ordena da mais nova e corta no lim
   assert.deepEqual(periodo.achadas.map((a) => a.id), [3, 4]);
   const cortado = montarBusca(linhas, 2);
   assert.deepEqual([cortado.achadas.length, cortado.total], [2, 4]);
+});
+
+test('--campo: nome=valor é igual, nome~texto é contém, e a entrada ruim é recusada', () => {
+  assert.deepEqual(lerCampoDeBusca('idmov=17910'), { nome: 'idmov', valor: '17910', contem: false });
+  assert.deepEqual(lerCampoDeBusca('  obra~Torre = A '), { nome: 'obra', valor: 'Torre = A', contem: true });
+  assert.deepEqual(lerCampoDeBusca('a=b=c'), { nome: 'a', valor: 'b=c', contem: false }, 'só o primeiro operador separa');
+  for (const ruim of ['', 'semoperador', '=x', 'a=', 'a= ', '1a=x', 'a b=x', `a=${'x'.repeat(201)}`]) assert.throws(() => lerCampoDeBusca(ruim), (e) => e instanceof ErroFluigctl && e.codigo === 2, ruim);
+  assert.deepEqual(lerFiltros({ process: 'p', campo: ['a=1', 'b~2'] }, AGORA).campos, [{ nome: 'a', valor: '1', contem: false }, { nome: 'b', valor: '2', contem: true }]);
+  assert.throws(() => lerFiltros({ campo: ['a=1'] }, AGORA), /exige --process/);
+  assert.throws(() => lerFiltros({ process: 'p', campo: ['a=1', 'a=2', 'a=3', 'a=4', 'a=5', 'a=6'] }, AGORA), /até 5/);
+  assert.equal(lerFiltros({ process: 'p' }, AGORA).campos, undefined);
+});
+
+function formularioFalso(linhasDoForm: Array<Record<string, unknown>>, colunas = ['documentid', 'idmov', 'obra']) {
+  const consultas: Array<{ nome: string; restricoes: unknown }> = [];
+  return {
+    consultas,
+    io: {
+      formularios: async () => [{ documentId: 7, datasetName: 'dsForm' }],
+      consultar: async (c: { nome: string; restricoes?: Array<{ campo: string; inicial: string }> | undefined }) => {
+        consultas.push({ nome: c.nome, restricoes: c.restricoes });
+        // O servidor simulado ignora o filtro de uma coluna que não existe, como o Fluig faz: devolve tudo.
+        const validas = (c.restricoes ?? []).filter((r) => colunas.includes(r.campo));
+        const linhas = linhasDoForm.filter((l) => validas.every((r) => (r.inicial.startsWith('%') ? String(l[r.campo]).toLowerCase().includes(r.inicial.slice(1, -1).toLowerCase()) : String(l[r.campo]) === r.inicial)));
+        return { colunas, linhas };
+      },
+    },
+  };
+}
+const sol = (id: number, card: number, form = 7) => ({ ...linha(id, 'p', 0, 'ana', D), cardDocumentId: card, cardIndexDocumentId: form });
+
+test('filtrarPorCampos: cruza o cartão da solicitação com o dataset do formulário (igual e contém) e confere cada linha devolvida', async () => {
+  const f = formularioFalso([{ documentid: 100, idmov: '17910', obra: 'Torre A' }, { documentid: 101, idmov: '17911', obra: 'Torre B' }, { documentid: 102, idmov: '17910', obra: 'Casa' }]);
+  const todas = [sol(1, 100), sol(2, 101), sol(3, 102), sol(4, 999)];
+  const igual = await filtrarPorCampos(todas, [{ nome: 'idmov', valor: '17910', contem: false }], f.io);
+  assert.deepEqual(igual.map((l) => l['workflowProcessPK.processInstanceId']), [1, 3]);
+  const dois = await filtrarPorCampos(todas, [{ nome: 'idmov', valor: '17910', contem: false }, { nome: 'obra', valor: 'torre', contem: true }], f.io);
+  assert.deepEqual(dois.map((l) => l['workflowProcessPK.processInstanceId']), [1]);
+  assert.deepEqual(await filtrarPorCampos(todas, [{ nome: 'idmov', valor: '000', contem: false }], f.io), []);
+  assert.deepEqual((f.consultas[0]!.restricoes as Array<{ campo: string; inicial: string }>)[0], { campo: 'documentid', inicial: '100', final: '100', tipo: 1 }, 'a sonda pede um cartão só');
+});
+
+test('filtrarPorCampos: campo que não é coluna do formulário é recusado com a lista de campos, em vez de devolver tudo', async () => {
+  const f = formularioFalso([{ documentid: 100, idmov: '1', obra: 'x' }], ['metadata#id', 'documentid', 'idmov', 'obra']);
+  await assert.rejects(filtrarPorCampos([sol(1, 100)], [{ nome: 'naoExiste', valor: '1', contem: false }], f.io), (e) => e instanceof ErroFluigctl && e.codigo === 2 && /não tem o campo "naoExiste"\. Campos: documentid, idmov, obra/.test(e.message));
+  assert.equal(f.consultas.length, 1, 'só a sonda; a busca não rodou');
+});
+
+test('filtrarPorCampos: sem solicitação não consulta; formulário sem dataset ou dataset inexistente é erro claro', async () => {
+  const f = formularioFalso([]);
+  assert.deepEqual(await filtrarPorCampos([], [{ nome: 'a', valor: '1', contem: false }], f.io), []);
+  assert.equal(f.consultas.length, 0);
+  await assert.rejects(filtrarPorCampos([sol(1, 100, 55)], [{ nome: 'a', valor: '1', contem: false }], f.io), /não achei o dataset do formulário 55/);
+  await assert.rejects(filtrarPorCampos([sol(1, 100)], [{ nome: 'a', valor: '1', contem: false }], { formularios: async () => [{ documentId: 7, datasetName: 'dsForm' }], consultar: async () => undefined }), /não existe ou não devolveu/);
 });
 
 test('formatar: cabeçalho com o corte, uma linha por solicitação e a dica do diagnose; vazio é dito', () => {

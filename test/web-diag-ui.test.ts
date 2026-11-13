@@ -325,6 +325,12 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
   await t.test('buscar solicitações: lista pelo filtro, abre o diagnóstico da linha', async () => {
     await abre('busca');
     assert.equal(await b.evaluate('document.getElementById("diag-busca-run").disabled'), false);
+    // Campo do formulário sem o processo: o servidor recusa e a tela mostra por quê, sem buscar nada.
+    await b.fill('diag-busca-campo', 'idmov'); await b.fill('diag-busca-valor', '17910');
+    await b.click('#diag-busca-run');
+    await b.waitFor('/exige --process/.test(document.getElementById("diag-status").textContent)');
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-busca-list .sup-row").length'), 0);
+    await b.fill('diag-busca-campo', ''); await b.fill('diag-busca-valor', '');
     await b.fill('diag-busca-solicitante', 'ana');
     await b.click('#diag-busca-run');
     await b.waitFor('document.querySelectorAll("#diag-busca-list .sup-row").length === 2');

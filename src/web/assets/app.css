@@ -714,3 +714,4 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .file-lint[hidden] { display: none; }
 .file-lint summary { cursor: pointer; font-weight: 600; }
 .file-lint ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.diag-panel label.check { display: flex; align-items: center; gap: 6px; align-self: end; min-height: 36px; }

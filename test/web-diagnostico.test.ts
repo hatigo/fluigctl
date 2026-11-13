@@ -270,6 +270,10 @@ test('busca: os filtros chegam ao servidor, o período é aplicado na resposta e
   assert.deepEqual([pedidos[0]!.processId, pedidos[0]!.situacao, pedidos[0]!.solicitante, pedidos[0]!.versao], ['p', 'aberta', 'ana', 3]);
   assert.deepEqual([r.total, r.truncado, r.achadas.map((a: { id: number }) => a.id)], [1, false, [1]], 'a de 40 dias fica fora do período');
   assert.ok(!JSON.stringify(r).includes(SENHA));
+  await h.post('/api/diag/busca', { server: 'hml', revision: lista.revision, processo: 'p', campos: [{ nome: 'idmov', valor: '17910' }, { nome: 'obra', valor: 'Torre', contem: true }] }, ctx);
+  assert.deepEqual(pedidos.at(-1)!.campos, [{ nome: 'idmov', valor: '17910', contem: false }, { nome: 'obra', valor: 'Torre', contem: true }]);
+  for (const ruim of [{ campos: [{ nome: 'idmov', valor: '1' }] }, { processo: 'p', campos: 'x' }, { processo: 'p', campos: [{ nome: 'a', valor: 1 }] }, { processo: 'p', campos: [{ nome: 'a', valor: '1', extra: 1 }] }, { processo: 'p', campos: [{ nome: 'a b', valor: '1' }] }, { processo: 'p', campos: Array(6).fill({ nome: 'a', valor: '1' }) }]) assert.equal((await h.post('/api/diag/busca', { server: 'hml', revision: lista.revision, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
+  pedidos.length = 1;
   const vazio = await (await h.post('/api/diag/busca', { server: 'hml', revision: lista.revision }, ctx)).json();
   assert.equal(vazio.total, 2, 'sem filtro, tudo');
   assert.equal(pedidos.length, 2, 'produção não foi lida');
