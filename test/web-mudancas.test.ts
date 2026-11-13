@@ -23,7 +23,7 @@ async function fixture(t: test.TestContext, falhaEm?: string, formulario: Partia
   const registra = (tipo: string) => async (o: { dryRun?: boolean; senha?: string | undefined; arquivo?: string; processId?: string }) => {
     chamadas.push(`${tipo} ${o.dryRun ? 'dry' : 'real'} ${o.senha === SENHA ? 'senhaDoAmbiente' : o.senha ?? '-'}`);
     if (falhaEm === tipo && !o.dryRun) throw new ErroFluigctl(`${tipo}: o servidor recusou`, 7);
-    return { nome: 'dsA', acao: 'update' as const, bytes: 30, jaIgual: false, alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: !o.dryRun, liberado: true, criado: false };
+    return { nome: 'dsA', acao: 'update' as const, bytes: 30, jaIgual: false, alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: !o.dryRun, liberado: true, criado: false, conferido: tipo === 'dataset' && !o.dryRun };
   };
   // As pastas do servidor: raiz (0) com "Formulários Fluig" (2) e "Outra" (5); "Outra" tem "Sub" (9).
   const arvore = [{ id: 2, nome: 'Formulários Fluig', pai: 0 }, { id: 5, nome: 'Outra', pai: 0 }, { id: 9, nome: 'Sub', pai: 5 }];
@@ -40,6 +40,7 @@ async function fixture(t: test.TestContext, falhaEm?: string, formulario: Partia
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
+    history: { directory: join(home, 'operations') },
     mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never, form: form as never, wcm: wcm as never }, pastas: pastas as never },
   });
   const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
@@ -53,7 +54,8 @@ async function fixture(t: test.TestContext, falhaEm?: string, formulario: Partia
     return (await (await get('/api/servers')).json()) as { revision: string };
   }
   const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
-  return { post, cadastrar, contexto, chamadas, root, escreve };
+  const historico = async () => ((await (await get('/api/operations/history')).json()).entries as Array<Record<string, string>>).map((e) => ({ domain: e.domain, action: e.action, state: e.state, id: e.id, path: e.path, target: e.target, message: e.message }));
+  return { historico, post, cadastrar, contexto, chamadas, root, escreve };
 }
 
 test('listar: um artefato por linha, na ordem de publicação, e o que só se publica pelo terminal fica marcado', async (t) => {
@@ -207,4 +209,41 @@ test('widget e layout: a simulação diz o pacote e publicar envia, avisando que
   const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
   assert.match(pub.resultados[0].resumo, /^enviado: meuWidget · 1234 bytes\. O Fluig aceitou o pacote; a instalação roda em segundo plano/);
   assert.deepEqual(h.chamadas, ['wcm widget real', 'wcm layout real']);
+});
+
+test('histórico: cada item publicado de verdade vira uma linha em Operações; simular, senha errada e o que não rodou não deixam rastro', async (t) => {
+  const h = await fixture(t, 'diagram');
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const corpo = { server: 'hml', revision: lista.revision, itens: ['dataset:datasets/dsA.js', 'process:p'] };
+  await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx);
+  assert.deepEqual(await h.historico(), [], 'simular não deixa rastro');
+  await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx);
+  const [processo, dataset] = await h.historico(); // a mais nova primeiro
+  assert.deepEqual([dataset!.domain, dataset!.action, dataset!.state, dataset!.id, dataset!.path, dataset!.target], ['Publicação · mudanças', 'publicar', 'verified', 'dsA', 'datasets/dsA.js', 'hml'], 'o dataset foi relido pelo próprio push: conferido');
+  assert.match(dataset!.message!, /^atualizado · 30 bytes/);
+  assert.deepEqual([processo!.state, processo!.id], ['accepted', 'p'], 'o resto só foi aceito pelo servidor, sem releitura');
+  // Produção: senha errada não vira linha; a certa registra o servidor como produção e a senha nunca aparece.
+  const prod = { server: 'producao', revision: lista.revision, itens: ['dataset:datasets/dsA.js'], simular: false };
+  assert.equal((await h.post('/api/diag/publicar', { ...prod, senha: 'errada' }, ctx)).status, 403);
+  assert.equal((await h.historico()).length, 2);
+  assert.equal((await h.post('/api/diag/publicar', { ...prod, senha: SENHA }, ctx)).status, 200);
+  const [nova] = await h.historico();
+  assert.equal(nova!.target, 'producao (produção)');
+  assert.ok(!JSON.stringify(await h.historico()).includes(SENHA));
+});
+
+test('histórico: erro do servidor é incerto; recusa antes de enviar é "não enviado"; o que não rodou depois do erro não é registrado', async (t) => {
+  const h = await fixture(t, 'dataset');
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  await h.post('/api/diag/publicar', { server: 'hml', revision: lista.revision, itens: ['dataset:datasets/dsA.js', 'process:p'], simular: false }, ctx);
+  const entradas = await h.historico();
+  assert.equal(entradas.length, 1, 'só o dataset que falhou; o processo não rodou');
+  assert.equal(entradas[0]!.state, 'uncertain', 'o servidor respondeu com erro: o efeito pode ter ocorrido');
+  assert.match(entradas[0]!.message!, /^Falha ao publicar: o efeito é incerto, confira o servidor antes de tentar de novo\. dataset: o servidor recusou/);
+  // Formulário novo sem pasta, publicado de verdade: recusado antes de enviar.
+  const h2 = await fixture(t, undefined, { acao: 'create' });
+  const l2 = await h2.cadastrar('hml'); const c2 = await h2.contexto();
+  await h2.post('/api/diag/publicar', { server: 'hml', revision: l2.revision, itens: ['form:forms/formX'], simular: false }, c2);
+  const [recusa] = await h2.historico();
+  assert.deepEqual([recusa!.state, recusa!.message], ['failed', 'Não enviado: formulário novo sem pasta de destino']);
 });

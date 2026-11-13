@@ -12,6 +12,7 @@ import { pushProcess, type ResultadoPushProcess } from '../commands/push-process
 import type { Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import type { PromptSenha } from '../guard.js';
+import type { OperationHistoryEntry } from './operation-history.js';
 import { ProjectError, type openProject } from './project.js';
 import { lerPastaFluig, listarPastasFluig, type PastaFluig } from './pastas-fluig.js';
 import type { serverSettings } from './servers.js';
@@ -33,7 +34,13 @@ export interface PushDeps {
   wcm?: typeof pushWcm;
 }
 export interface PastasDeps { listar?: typeof listarPastasFluig; ler?: typeof lerPastaFluig }
-export interface MudancasOptions { push?: PushDeps; pastas?: PastasDeps; agora?: () => number }
+export interface MudancasOptions {
+  push?: PushDeps;
+  pastas?: PastasDeps;
+  agora?: () => number;
+  /** Uma linha no histórico durável de operações (Operações → Carregar histórico local). */
+  registrar?: (entrada: Partial<OperationHistoryEntry>) => void;
+}
 
 export interface ItemDeMudanca { id: string; tipo: string; rotulo: string; detalhe: string; suportado: boolean; comando: string; ordem: number }
 /** `pasta`: formulário novo, falta escolher a pasta de destino no servidor. */
@@ -161,12 +168,20 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
         const prompt: PromptSenha = async () => senha;
         const resultados: ResultadoDoItem[] = [];
         let parou = false;
+        const alvoDoHistorico = `${String(b['server'])}${servidor.prod ? ' (produção)' : ''}`;
         for (const { a, item } of itens.filter((x) => escolhidos.has(x.item.id))) {
+          const contexto: Contexto = { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root, pasta: pastasEscolhidas.get(item.id), pastas: options.pastas ?? {}, conferido: false };
           if (parou) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'nao-executado', resumo: 'Não executado: um item anterior falhou.' }); continue; }
           try {
-            const resumo = await publicarUm(a, { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root, pasta: pastasEscolhidas.get(item.id), pastas: options.pastas ?? {} }, options.push ?? {});
+            const resumo = await publicarUm(a, contexto, options.push ?? {});
             resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'ok', resumo });
+            // O histórico só guarda o que foi enviado de verdade. "Conferido" só quando o próprio push releu o servidor (dataset).
+            if (!simular) options.registrar?.({ domain: 'Publicação · mudanças', action: 'publicar', state: contexto.conferido ? 'verified' : 'accepted', id: item.rotulo, path: item.id.replace(/^[a-z]+:/, ''), target: alvoDoHistorico, message: resumo });
           } catch (erro) {
+            if (!simular && !(erro instanceof ErroFluigctl && erro.codigo === 5)) {
+              const antes = erro instanceof PedePasta || (erro instanceof ErroFluigctl && [2, 3, 6].includes(erro.codigo));
+              options.registrar?.({ domain: 'Publicação · mudanças', action: 'publicar', state: antes ? 'failed' : 'uncertain', id: item.rotulo, path: item.id.replace(/^[a-z]+:/, ''), target: alvoDoHistorico, message: antes ? `Não enviado: ${erro instanceof PedePasta ? 'formulário novo sem pasta de destino' : (erro as ErroFluigctl).message}` : `Falha ao publicar: o efeito é incerto, confira o servidor antes de tentar de novo.${erro instanceof ErroFluigctl ? ` ${erro.message}` : ''}` });
+            }
             if (erro instanceof PedePasta && simular) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'pasta', resumo: 'Formulário novo: escolha a pasta de destino no servidor.' }); continue; }
             if (erro instanceof PedePasta) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'erro', resumo: 'Formulário novo sem pasta de destino: simule de novo e escolha a pasta.' }); parou = true; continue; }
             if (erro instanceof ErroFluigctl && erro.codigo === 5) return fail(403, 'A senha digitada não confere. Nada foi publicado.');
@@ -181,7 +196,7 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
   };
 }
 
-interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string; pasta: number | undefined; pastas: PastasDeps }
+interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string; pasta: number | undefined; pastas: PastasDeps; conferido: boolean }
 
 /** Um artefato: chama o mesmo código do `push` do terminal, com `dryRun` na simulação, e resume o que aconteceria (ou aconteceu). */
 async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<string> {
@@ -189,6 +204,7 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
   const base = { server: c.servidor, senha: c.senha, dryRun: c.simular, prompt: c.prompt };
   if (a.tipo === 'dataset') {
     const r: ResultadoPushDataset = await (deps.dataset ?? pushDataset)({ ...base, arquivo: join(c.raiz, a.arquivo) });
+    c.conferido = !!r.conferido && !c.simular;
     return `${seria}${r.acao === 'create' ? 'criado' : 'atualizado'}${r.jaIgual ? ' (já era igual ao do servidor)' : ''} · ${r.bytes} bytes${r.backup ? ` · cópia do anterior: ${r.backup}` : ''}${r.conferido ? ' · conferido no servidor' : ''}`;
   }
   if (a.tipo === 'mechanism') {

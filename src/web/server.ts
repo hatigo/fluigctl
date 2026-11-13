@@ -114,7 +114,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const sqlHist = sqlHistory(options.sqlHistory);
   const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
-  const mudancasWeb = mudancasDoProjeto(settings, options.mudancas);
+  const mudancasWeb = mudancasDoProjeto(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.mudancas });
   const diag = diagnostico(settings, { ...(options.servers?.configFile ? { prazosFile: join(dirname(options.servers.configFile), 'prazos.json') } : {}), ...options.diagnostico });
   const salvas = consultasSalvas();
   /** Anota no histórico a execução que o servidor local acabou de fazer (o que bloqueou ou pediu instalação não executou). */
