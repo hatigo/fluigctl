@@ -686,7 +686,8 @@ export function initDiag({ $, api, context }) {
       const body = { server: contextServer(), revision: catalog.revision, status: $('diag-busca-status').value };
       for (const [campo, id] of [['processo', 'diag-busca-processo'], ['solicitante', 'diag-busca-solicitante'], ['desde', 'diag-busca-desde'], ['ate', 'diag-busca-ate']]) if ($(id).value.trim()) body[campo] = $(id).value.trim();
       if ($('diag-busca-versao').value) body.versao = Number($('diag-busca-versao').value);
-      if ($('diag-busca-campo').value.trim() || $('diag-busca-valor').value.trim()) body.campos = [{ nome: $('diag-busca-campo').value.trim(), valor: $('diag-busca-valor').value.trim(), contem: $('diag-busca-contem').checked }];
+      const campos = [...document.querySelectorAll('#diag-busca-campos .diag-campo-linha')].map((l) => ({ nome: l.querySelector('.bc-campo').value.trim(), valor: l.querySelector('.bc-valor').value.trim(), contem: l.querySelector('.bc-contem').checked })).filter((c) => c.nome || c.valor);
+      if (campos.length) body.campos = campos;
       const r = await post('/api/diag/busca', body);
       const resumo = $('diag-busca-summary'); resumo.hidden = false;
       resumo.textContent = r.total ? `${r.total} solicitação(ões) encontrada(s)${r.truncado ? `; mostrando as ${r.achadas.length} mais novas (refine o filtro ou use fluigctl request find --limite)` : ''}` : 'Nenhuma solicitação encontrada.';
@@ -708,6 +709,23 @@ export function initDiag({ $, api, context }) {
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
+  // Campos do formulário: a primeira linha é fixa; "+ campo" acrescenta linhas, até 5 (o mesmo limite do terminal).
+  const MAX_CAMPOS = 5;
+  const linhasDeCampo = () => document.querySelectorAll('#diag-busca-campos .diag-campo-linha');
+  function acrescentarCampo() {
+    if (linhasDeCampo().length >= MAX_CAMPOS) return;
+    const linha = el('div', 'diag-campo-linha');
+    const campo = el('input'), valor = el('input'), contem = el('input'), rotuloContem = el('label', 'check'), remover = el('button', 'button-small', '− remover');
+    for (const [input, classe, max, dica] of [[campo, 'bc-campo', 100, 'Campo do formulário'], [valor, 'bc-valor', 200, 'Valor do campo']]) { input.type = 'text'; input.className = classe; input.maxLength = max; input.autocomplete = 'off'; input.spellcheck = false; input.setAttribute('aria-label', dica); input.placeholder = dica; }
+    contem.type = 'checkbox'; contem.className = 'bc-contem'; rotuloContem.append(contem, ' contém');
+    remover.type = 'button'; remover.addEventListener('click', () => { linha.remove(); $('diag-busca-mais').disabled = false; });
+    for (const input of [campo, valor]) input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
+    linha.append(campo, valor, rotuloContem, remover);
+    $('diag-busca-campos').append(linha);
+    $('diag-busca-mais').disabled = linhasDeCampo().length >= MAX_CAMPOS;
+    campo.focus();
+  }
+  $('diag-busca-mais').addEventListener('click', acrescentarCampo);
   $('diag-busca-run').addEventListener('click', () => void runBusca());
   for (const id of ['diag-busca-campo', 'diag-busca-valor', 'diag-busca-processo', 'diag-busca-status', 'diag-busca-solicitante', 'diag-busca-versao', 'diag-busca-desde', 'diag-busca-ate']) $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runBusca(); } });
 

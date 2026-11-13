@@ -330,6 +330,19 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.click('#diag-busca-run');
     await b.waitFor('/exige --process/.test(document.getElementById("diag-status").textContent)');
     assert.equal(await b.evaluate('document.querySelectorAll("#diag-busca-list .sup-row").length'), 0);
+    // Mais de um campo: "+ campo" acrescenta linhas até 5 e o botão desliga; remover devolve o botão.
+    for (let i = 0; i < 4; i++) await b.click('#diag-busca-mais');
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-busca-campos .diag-campo-linha").length'), 5);
+    assert.equal(await b.evaluate('document.getElementById("diag-busca-mais").disabled'), true);
+    await b.click('#diag-busca-campos .diag-campo-linha:last-child button.button-small');
+    assert.equal(await b.evaluate('document.querySelectorAll("#diag-busca-campos .diag-campo-linha").length'), 4);
+    assert.equal(await b.evaluate('document.getElementById("diag-busca-mais").disabled'), false);
+    // Os campos da linha extra vão junto na busca (aqui recusada por falta do processo, e o corpo mostra os dois).
+    await b.evaluate('(()=>{const l=document.querySelectorAll("#diag-busca-campos .diag-campo-linha")[1];l.querySelector(".bc-campo").value="obra";l.querySelector(".bc-valor").value="Torre";l.querySelector(".bc-contem").checked=true;window.__corpos=[];const f=window.fetch;window.fetch=(u,o)=>{if(String(u).includes("/api/diag/busca"))window.__corpos.push(o.body);return f(u,o)}})()');
+    await b.click('#diag-busca-run');
+    await b.waitFor('window.__corpos.length === 1');
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('window.__corpos[0]')).campos, [{ nome: 'idmov', valor: '17910', contem: false }, { nome: 'obra', valor: 'Torre', contem: true }]);
+    await b.evaluate('(()=>{for(const l of [...document.querySelectorAll("#diag-busca-campos .diag-campo-linha")].slice(1))l.remove();document.getElementById("diag-busca-mais").disabled=false})()');
     await b.fill('diag-busca-campo', ''); await b.fill('diag-busca-valor', '');
     await b.fill('diag-busca-solicitante', 'ana');
     await b.click('#diag-busca-run');

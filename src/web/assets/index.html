@@ -348,9 +348,14 @@
                 <label>Versão<input id="diag-busca-versao" type="number" min="1" step="1" aria-label="Versão do processo"></label>
                 <label>Aberta de<input id="diag-busca-desde" type="date" aria-label="Aberta a partir de"></label>
                 <label>até<input id="diag-busca-ate" type="date" aria-label="Aberta até"></label>
-                <label>Campo do formulário<input id="diag-busca-campo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="ex.: idmov (exige o processo)" aria-label="Campo do formulário"></label>
-                <label>Valor<input id="diag-busca-valor" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="valor do campo" aria-label="Valor do campo"></label>
-                <label class="check"><input id="diag-busca-contem" type="checkbox"> contém</label>
+                <div id="diag-busca-campos" class="diag-campos">
+                  <div class="diag-campo-linha">
+                  <label>Campo do formulário<input id="diag-busca-campo" class="bc-campo" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="ex.: idmov (exige o processo)" aria-label="Campo do formulário"></label>
+                  <label>Valor<input id="diag-busca-valor" class="bc-valor" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="valor do campo" aria-label="Valor do campo"></label>
+                  <label class="check"><input id="diag-busca-contem" class="bc-contem" type="checkbox"> contém</label>
+                  <button id="diag-busca-mais" type="button" class="button-small" title="Filtrar por mais de um campo do formulário (até 5)">+ campo</button>
+                  </div>
+                </div>
                 <button id="diag-busca-run" type="button" class="button-primary" disabled>Buscar</button>
               </div>
               <p id="diag-busca-note" class="directory-note" hidden></p>
