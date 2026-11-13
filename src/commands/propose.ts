@@ -34,7 +34,7 @@ function inteiro(v: string | undefined, nome: string): number | undefined {
 }
 
 function mostrar(p: Proposta): string {
-  return [`Proposta ${p.id} · ${p.estado} · ${p.titulo}`, `  criada ${new Date(p.criadaEm).toLocaleString('pt-BR')} por ${p.ator} · servidor ${p.servidor}`, ...(p.resultado ? [`  ${p.estado === 'recusada' ? 'motivo' : 'resultado'}: ${p.resultado}`] : [])].join('\n');
+  return [`Proposta ${p.id} · ${p.estado} · ${p.titulo}`, `  criada ${new Date(p.criadaEm).toLocaleString('pt-BR')} por ${p.ator} · servidor ${p.servidor}`, ...(p.resultado ? [`  ${p.estado === 'recusada' ? 'motivo' : p.estado === 'ajuste' ? 'ajuste pedido' : 'resultado'}: ${p.resultado}`] : [])].join('\n');
 }
 
 function proporPublicacao(argv: string[], cwd: string): Proposta {

@@ -168,3 +168,22 @@ test('propostas na tela: as rotas exigem sessão e origem, e recusam campo fora 
   assert.equal((await h.post('/api/propostas/listar', { extra: 1 })).status, 400);
   assert.equal(lerProposta(p.id)!.estado, 'pendente');
 });
+
+test('propostas na tela: pedir ajuste fecha a proposta com o comentário, exige o comentário e não se decide de novo', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const p = h.proporDataset();
+  assert.equal((await h.post('/api/propostas/ajustar', { id: p.id })).status, 400, 'sem comentário');
+  assert.equal((await h.post('/api/propostas/ajustar', { id: p.id, comentario: '   ' })).status, 400);
+  assert.equal((await h.post('/api/propostas/ajustar', { id: p.id, comentario: 'x'.repeat(501) })).status, 400);
+  assert.equal((await h.post('/api/propostas/ajustar', { id: p.id, comentario: 'ok', extra: 1 })).status, 400);
+  assert.equal(lerProposta(p.id)!.estado, 'pendente');
+  const r = await (await h.post('/api/propostas/ajustar', { id: p.id, comentario: 'Use --keep-version' })).json();
+  assert.deepEqual([r.proposta.estado, r.proposta.resultado], ['ajuste', 'Use --keep-version']);
+  assert.equal((await h.post('/api/propostas/ajustar', { id: p.id, comentario: 'de novo' })).status, 409);
+  assert.equal((await h.post('/api/propostas/executar', { id: p.id, server: 'hml', revision: lista.revision, simular: false }, ctx)).status, 409, 'ajuste não se executa');
+  assert.deepEqual(h.chamadas, [], 'nada foi enviado');
+  const diario = lerDiario({ limite: 1000 }).entradas.filter((e) => e.ator === 'tela');
+  assert.ok(diario.some((e) => e.comando === 'Proposta · pedir ajuste' && e.args === p.id));
+  assert.equal((await h.post('/api/propostas/ajustar', { id: 'x', comentario: 'y' })).status, 400);
+});

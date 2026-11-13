@@ -7,6 +7,7 @@ import { loadConfig, resolveServer, serverUrl } from '../config.js';
 import { detectarAtor, lerDiario, type Ator } from '../diario.js';
 import { CODIGOS_DE_SAIDA, ErroFluigctl } from '../errors.js';
 import { arquivoDaPolitica, lerPolitica, type Aprovacao } from '../politica.js';
+import { listarPerguntas } from '../perguntas.js';
 import { listarPropostas } from '../propostas.js';
 import { loadRmConfig, resolveRm } from '../rm/config.js';
 import { estado as estadoDasSkills, raizDoPacote } from './skill.js';
@@ -27,6 +28,7 @@ export interface ContextoDoAgente {
   servidores: { fluig: Array<{ nome: string; url: string; producao: boolean }>; rm: Array<{ nome: string; url: string; producao: boolean }> };
   skills: Array<{ nome: string; instalada: boolean; desatualizada: boolean }>;
   propostasPendentes: number;
+  perguntasPendentes: number;
   atividadeNaUltimaHora: { total: number; agente: number; humano: number; tela: number; erros: number };
   codigosDeSaida: Record<string, string>;
   proximosPassos: string[];
@@ -64,6 +66,7 @@ export function montarContexto(cwd: string = process.cwd(), agora: number = Date
   const skills = [...porSkill].map(([nome, v]) => ({ nome, ...v }));
 
   const pendentes = listarPropostas().filter((p) => p.estado === 'pendente').length;
+  const perguntas = listarPerguntas().filter((p) => p.estado === 'pendente').length;
   const recentes = lerDiario({ limite: 1000 }).entradas.filter((e) => agora - new Date(e.em).getTime() <= 3_600_000);
   const atividade = { total: recentes.length, agente: recentes.filter((e) => e.ator === 'agente').length, humano: recentes.filter((e) => e.ator === 'humano').length, tela: recentes.filter((e) => e.ator === 'tela').length, erros: recentes.filter((e) => e.estado === 'erro').length };
 
@@ -72,8 +75,10 @@ export function montarContexto(cwd: string = process.cwd(), agora: number = Date
   if (fluig.length === 0) passos.push('Nenhum servidor Fluig cadastrado: peça à pessoa para cadastrar (fluigctl server ui); não adicione nem leia credenciais.');
   else passos.push('fluigctl status   # quais servidores respondem e se os datasets auxiliares estão em dia');
   if (mudancas && mudancas.total > 0) passos.push(`fluigctl changed --server <servidor>   # ${mudancas.total} artefato(s) mudaram e esperam publicação`);
+  if (perguntas > 0) passos.push(`${perguntas} pergunta(s) sua(s) esperam a pessoa responder (fluigctl questions)`);
   if (pendentes > 0) passos.push(`${pendentes} proposta(s) esperam a pessoa (fluigctl proposals): não proponha o mesmo de novo`);
   if (skills.some((s) => !s.instalada || s.desatualizada)) passos.push('fluigctl skill install   # as skills do fluigctl não estão todas instaladas ou em dia');
+  passos.push('Precisa de uma decisão da pessoa? Pergunte em vez de adivinhar: fluigctl ask "..." --opcoes a,b --wait');
   passos.push(politica.aprovacao === 'nenhuma' ? 'Escrever em produção é da pessoa (senha digitada num terminal).' : politica.aprovacao === 'todas' ? 'Escrever em qualquer servidor é da pessoa: proponha com fluigctl propose.' : 'Em produção você propõe (fluigctl propose); nos outros servidores escreve normalmente.');
 
   return {
@@ -84,6 +89,7 @@ export function montarContexto(cwd: string = process.cwd(), agora: number = Date
     servidores: { fluig, rm },
     skills,
     propostasPendentes: pendentes,
+    perguntasPendentes: perguntas,
     atividadeNaUltimaHora: atividade,
     codigosDeSaida: Object.fromEntries(Object.entries(CODIGOS_DE_SAIDA)),
     proximosPassos: passos,
@@ -99,7 +105,7 @@ export function textoDoContexto(c: ContextoDoAgente): string {
   l.push(`Fluig: ${c.servidores.fluig.length ? c.servidores.fluig.map((s) => `${s.nome}${s.producao ? ' (PRODUÇÃO)' : ''}`).join(', ') : 'nenhum cadastrado'}`);
   l.push(`RM: ${c.servidores.rm.length ? c.servidores.rm.map((s) => `${s.nome}${s.producao ? ' (PRODUÇÃO)' : ''}`).join(', ') : 'nenhum cadastrado'}`);
   l.push(`skills: ${c.skills.length ? c.skills.map((s) => `${s.nome} ${s.instalada ? (s.desatualizada ? 'desatualizada' : 'ok') : 'não instalada'}`).join(', ') : 'nenhuma'}`);
-  l.push(`propostas esperando a pessoa: ${c.propostasPendentes} · última hora: ${c.atividadeNaUltimaHora.total} comando(s) (${c.atividadeNaUltimaHora.agente} agente, ${c.atividadeNaUltimaHora.humano} você, ${c.atividadeNaUltimaHora.tela} tela, ${c.atividadeNaUltimaHora.erros} erro(s))`);
+  l.push(`propostas esperando a pessoa: ${c.propostasPendentes} · perguntas: ${c.perguntasPendentes} · última hora: ${c.atividadeNaUltimaHora.total} comando(s) (${c.atividadeNaUltimaHora.agente} agente, ${c.atividadeNaUltimaHora.humano} você, ${c.atividadeNaUltimaHora.tela} tela, ${c.atividadeNaUltimaHora.erros} erro(s))`);
   l.push('', 'próximos passos:', ...c.proximosPassos.map((p) => `  ${p}`));
   return l.join('\n');
 }

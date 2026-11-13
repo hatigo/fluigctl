@@ -100,6 +100,8 @@ test('contexto: sem rede nem senha, com o que um agente precisa saber de uma vez
   assert.deepEqual(c.servidores.rm.map((s) => [s.nome, s.producao]), [['rmhml', false], ['rmprod', true]]);
   assert.deepEqual(c.skills.map((s) => s.nome).sort(), ['fluig-deploy', 'fluig-patterns', 'fluig-support']);
   assert.equal(c.propostasPendentes, 0);
+  assert.equal((c as unknown as { perguntasPendentes: number }).perguntasPendentes, 0);
+  assert.ok(c.proximosPassos.some((p) => /fluigctl ask/.test(p)), 'lembra o agente de perguntar em vez de adivinhar');
   assert.deepEqual(Object.keys(c.codigosDeSaida), Object.keys(CODIGOS_DE_SAIDA), 'os códigos de saída vêm da mesma tabela do código');
   assert.ok(c.proximosPassos.some((p) => /fluigctl status/.test(p)) && c.proximosPassos.some((p) => /1 artefato/.test(p)));
   assert.ok(!r.stdout.includes('X_SENHA_QUE_NAO_EXISTE') && !r.stdout.includes('usuario-x'), 'nem senha, nem nome de variável, nem usuário');

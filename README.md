@@ -81,6 +81,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 |---|---|
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
+| `ask`, `questions` e as perguntas na aba Pendentes (o agente pergunta, você responde na tela) | pronto |
 | `propose`, `proposals`, `policy` e a aba Pendentes (o agente propõe, você aprova na tela) | pronto |
 | `context` e `--json` em todo comando de leitura (a saída que um agente lê por programa) | pronto |
 | `activity` e a aba Atividade (o diário de execução: o que agentes, você e a tela fizeram) | pronto |
@@ -1470,7 +1471,25 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
   propostas em `$XDG_STATE_HOME/fluigctl/propostas/`). É um trilho para agentes que **cooperam**, não uma barreira: quem roda como você consegue
   editá-los. A barreira que não depende de cooperação continua sendo a de produção, que exige a senha digitada num terminal de verdade ou na tela.
   Um agente é reconhecido por não ter terminal ou por estar no Claude Code (veja o diário).
+- **Pedir ajuste:** além de aprovar e recusar, você pode **devolver** a proposta com um comentário ("use `--keep-version`", "não publique o formulário
+  junto"). O texto vai para o agente, que o lê em `fluigctl proposals wait <id>` (a proposta fecha como "ajuste pedido") e propõe de novo. Ao
+  **recusar**, o mesmo campo vira o motivo.
 - Formulário **novo** (que pede a pasta de destino) e outras escolhas interativas continuam em **Publicar mudanças**.
+
+### Perguntas: o agente pergunta, você responde na tela (`fluigctl ask`)
+
+Quando uma decisão é sua, o agente **pergunta em vez de adivinhar**:
+
+```sh
+fluigctl ask "A solicitação 14693 é do hml ou da produção?" --opcoes hml,produção --wait
+fluigctl questions                     # pendentes primeiro; show <id> detalha; wait <id> espera a resposta
+```
+
+A pergunta aparece na aba **Pendentes**, junto das propostas (e conta no aviso do menu): as opções viram botões, há um campo para outra resposta
+e você pode **dispensar**. Com `--wait`, o `ask` imprime só a resposta (fácil de capturar) e sai com 0; se você dispensou, sai com 1; se o tempo
+acabou, com 6. O que você digitou não é apagado quando a lista se atualiza. **Uma resposta nunca autoriza escrever em produção**: isso continua só
+pela aprovação de uma proposta, com a senha digitada. A pergunta e a resposta ficam em `$XDG_STATE_HOME/fluigctl/perguntas/` e a sua ação aparece na
+aba Atividade; `fluigctl context` mostra quantas perguntas esperam você.
 
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 

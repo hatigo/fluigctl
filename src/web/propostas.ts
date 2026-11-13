@@ -49,6 +49,16 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
       return { proposta: nova };
     },
 
+    /** A pessoa não recusa: pede uma mudança. O texto vai para quem propôs (`proposals wait`), que propõe de novo já ajustado. */
+    ajustar(body: unknown) {
+      const b = so(body, ['id', 'comentario']);
+      const p = pendente(b['id']);
+      if (typeof b['comentario'] !== 'string' || !b['comentario'].trim() || b['comentario'].length > 500) return fail(400, 'Diga o que ajustar (1 a 500 caracteres).');
+      const nova = decidirProposta(p.id, 'ajuste', b['comentario'].trim());
+      diario(p, 'pedir ajuste', 'ok', `${p.titulo}: ${b['comentario'].trim()}`);
+      return { proposta: nova };
+    },
+
     /**
      * Simula (não escreve) ou executa a proposta. Só vale na conexão e no projeto em que foi proposta, e só se os arquivos continuam como
      * estavam quando foi proposta. Executar em produção pede a senha digitada, como em qualquer outra escrita da tela.

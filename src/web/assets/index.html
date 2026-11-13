@@ -536,10 +536,10 @@
       </div>
     </section>
     <section id="pendentes-panel" role="tabpanel" aria-labelledby="pendentes-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Pendentes</h1><p>O que um agente propôs e espera a sua aprovação (<code>fluigctl propose</code>). Nada é enviado antes de você aprovar: simule para ver o que mudaria agora e aprove ou recuse. Em produção, aprovar pede a senha digitada. Se um arquivo mudou depois da proposta, ela não pode ser aprovada.</p></div></div>
+      <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Pendentes</h1><p>O que um agente propôs (<code>fluigctl propose</code>) ou perguntou (<code>fluigctl ask</code>) e espera você. Uma pergunta se responde com um clique ou com texto. Uma proposta não é enviada antes de você aprovar: simule para ver o que mudaria agora e aprove, recuse ou peça um ajuste (o seu comentário vai para o agente). Em produção, aprovar pede a senha digitada. Se um arquivo mudou depois da proposta, ela não pode ser aprovada.</p></div></div>
       <p id="pend-resumo" class="directory-note" role="status"></p>
       <ul id="pend-lista" class="atv-lista" aria-label="Propostas dos agentes"></ul>
-      <p id="pend-vazio" class="empty-state" hidden>Nenhuma proposta. Em produção, o que o agente quiser escrever aparece aqui para você aprovar (<code>fluigctl policy --aprovacao todas</code> estende isso a todos os servidores).</p>
+      <p id="pend-vazio" class="empty-state" hidden>Nada por aqui. Quando o agente tiver uma pergunta, ela aparece aqui. Em produção, o que o agente quiser escrever aparece aqui para você aprovar (<code>fluigctl policy --aprovacao todas</code> estende isso a todos os servidores).</p>
     </section>
     <section id="atividade-panel" role="tabpanel" aria-labelledby="atividade-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Atividade</h1><p>O que o fluigctl fez neste computador: por agentes, por você no terminal e por esta tela. Atualiza sozinho enquanto esta aba está aberta. Só mostra o que foi feito; não guarda código nem senhas.</p></div></div>

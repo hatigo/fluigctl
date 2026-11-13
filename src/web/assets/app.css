@@ -755,3 +755,6 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .pend-senha { display: block; margin: 8px 0 0; font-size: 12px; max-width: 360px; }
 .pend-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .pend-aviso { margin-top: 6px; }
+.pend-comentario { display: block; margin: 8px 0 0; font-size: 12px; max-width: 520px; }
+.pend-comentario input { margin-top: 4px; }
+.pend-opcoes { margin-top: 10px; }

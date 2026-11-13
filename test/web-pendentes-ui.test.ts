@@ -50,12 +50,12 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   await escolhe('hml');
   await b.waitFor(`!document.querySelector(${JSON.stringify(card(aprovada.id) + ' .pend-botoes button')}).disabled`);
   const botoes = (id: string) => b.evaluate<string>(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(card(id) + ' .pend-botoes button')})].map(x=>[x.textContent,x.disabled]))`);
-  assert.deepEqual(JSON.parse(await botoes(aprovada.id)), [['Simular agora', false], ['Aprovar e executar', true], ['Recusar', false]], 'só se aprova depois de simular');
+  assert.deepEqual(JSON.parse(await botoes(aprovada.id)), [['Simular agora', false], ['Aprovar e executar', true], ['Pedir ajuste', false], ['Recusar', false]], 'só se aprova depois de simular');
   await b.click(`${card(aprovada.id)} .pend-botoes button`);
   await b.waitFor(`!document.querySelector(${JSON.stringify(card(aprovada.id) + ' .pend-saida')}).hidden`);
   assert.match(await texto(`${card(aprovada.id)} .pend-saida`), /^dsA: seria atualizado · 30 bytes/);
   assert.deepEqual(chamadas, ['dataset dry'], 'simular não escreve');
-  assert.deepEqual(JSON.parse(await botoes(aprovada.id)).map((x: [string, boolean]) => x[1]), [false, false, false]);
+  assert.deepEqual(JSON.parse(await botoes(aprovada.id)).map((x: [string, boolean]) => x[1]), [false, false, false, false]);
   // Aprovar executa e fecha a proposta; o menu passa a mostrar só a que sobrou.
   await b.evaluate(`document.querySelectorAll(${JSON.stringify(card(aprovada.id) + ' .pend-botoes button')})[1].click()`);
   await b.waitFor(`document.querySelector(${JSON.stringify(card(aprovada.id))})?.dataset.estado === "executada"`);
@@ -63,7 +63,7 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   assert.match(await texto(card(aprovada.id)), /Resultado: dsA: atualizado · 30 bytes/);
   assert.equal(await b.evaluate('document.getElementById("pend-novas").textContent'), '1 aguardando você');
   // Recusar.
-  await b.evaluate(`document.querySelectorAll(${JSON.stringify(card(recusada.id) + ' .pend-botoes button')})[2].click()`);
+  await b.evaluate(`document.querySelectorAll(${JSON.stringify(card(recusada.id) + ' .pend-botoes button')})[3].click()`);
   await b.waitFor(`document.querySelector(${JSON.stringify(card(recusada.id))})?.dataset.estado === "recusada"`);
   assert.equal(await b.evaluate('document.getElementById("pend-novas").textContent'), '');
   assert.deepEqual(chamadas, ['dataset dry', 'dataset real'], 'recusar não escreve');
@@ -91,4 +91,26 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   await b.waitFor(`document.querySelector(${JSON.stringify(card(prod.id))})?.dataset.estado === "executada"`);
   assert.deepEqual(chamadas, ['dataset dry', 'dataset real', 'dataset dry', 'dataset real']);
   assert.ok(!(await b.evaluate<string>('document.body.innerText')).includes(SENHA));
+
+  // Pedir ajuste: o comentário é obrigatório, vai para o agente e a proposta fecha sem enviar nada.
+  await escolhe('hml');
+  const ajustavel = propor('hml', 'Publicar dataset dsA em hml (ajustável)');
+  await b.waitFor(`!!document.querySelector(${JSON.stringify(card(ajustavel.id))})`);
+  const antes = chamadas.length;
+  const pedir = `[...document.querySelectorAll(${JSON.stringify(card(ajustavel.id) + ' .pend-botoes button')})].find(x=>x.textContent==="Pedir ajuste").click()`;
+  await b.evaluate(pedir);
+  await b.waitFor(`/Diga o que ajustar/.test(document.querySelector(${JSON.stringify(card(ajustavel.id) + ' .feedback')}).textContent)`);
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(card(ajustavel.id))}).dataset.estado`), 'pendente', 'sem comentário nada é decidido');
+  await b.fill(`pend-comentario-${ajustavel.id}`, 'Use --keep-version e não inclua o formulário');
+  await b.evaluate(pedir);
+  await b.waitFor(`document.querySelector(${JSON.stringify(card(ajustavel.id))})?.dataset.estado === "ajuste"`);
+  assert.match(await texto(card(ajustavel.id)), /Ajuste pedido: Use --keep-version e não inclua o formulário/);
+  assert.equal(chamadas.length, antes, 'pedir ajuste não envia nada');
+  // Recusar com o comentário: ele vira o motivo.
+  const aRecusar = propor('hml', 'Publicar dataset dsA em hml (a recusar)');
+  await b.waitFor(`!!document.querySelector(${JSON.stringify(card(aRecusar.id))})`);
+  await b.fill(`pend-comentario-${aRecusar.id}`, 'Não é hora de publicar');
+  await b.evaluate(`[...document.querySelectorAll(${JSON.stringify(card(aRecusar.id) + ' .pend-botoes button')})].find(x=>x.textContent==="Recusar").click()`);
+  await b.waitFor(`document.querySelector(${JSON.stringify(card(aRecusar.id))})?.dataset.estado === "recusada"`);
+  assert.match(await texto(card(aRecusar.id)), /Motivo: Não é hora de publicar/);
 });

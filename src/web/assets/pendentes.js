@@ -1,16 +1,21 @@
 /**
- * Aba "Pendentes": o que um agente propôs (fluigctl propose) e espera a aprovação da pessoa. Nada é enviado antes de aprovar: "Simular
+ * Aba "Pendentes": o que um agente propôs (fluigctl propose) ou perguntou (fluigctl ask) e espera a pessoa. Uma pergunta se responde com um
+ * clique numa opção ou com texto, ou se dispensa; uma proposta se aprova, se recusa ou se devolve com um pedido de ajuste (o texto vai para
+ * o agente). Nada de uma mensagem desta tela autoriza escrever em produção: isso só a aprovação, com a senha digitada.
+ *
+ * Sobre as propostas: Nada é enviado antes de aprovar: "Simular
  * agora" mostra o que mudaria neste momento, e "Aprovar e executar" usa os mesmos caminhos de Publicar mudanças e das ações do suporte
  * (em produção, a senha digitada). O que se executa é o que está guardado na proposta, não o que esta tela mandar. Texto vai ao DOM por
  * textContent.
  */
 export function initPendentes({ $, api, conexao }) {
   const ABERTA_MS = 4000, FECHADA_MS = 10_000;
-  let propostas = [], timer = null, aberta = false, lendo = false, catalogo = null;
+  let propostas = [], perguntas = [], timer = null, aberta = false, lendo = false, catalogo = null;
   const simulado = new Map(); // id -> { ok, texto, producao } da última simulação desta tela
 
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
-  const ESTADO = { pendente: 'Aguardando você', executada: 'Executada', falhou: 'Falhou', recusada: 'Recusada' };
+  const ESTADO = { pendente: 'Aguardando você', executada: 'Executada', falhou: 'Falhou', recusada: 'Recusada', ajuste: 'Ajuste pedido', respondida: 'Respondida', dispensada: 'Dispensada' };
+  const QUEM = { agente: 'Agente', humano: 'Você, no terminal', tela: 'Tela' };
   const ehProducao = (nome) => !!catalogo?.servers.find((s) => s.name === nome)?.prod;
   const quando = (iso) => {
     const ms = Date.now() - new Date(iso).getTime();
@@ -36,11 +41,11 @@ export function initPendentes({ $, api, conexao }) {
     topo.append(estado);
     li.append(topo);
     const meta = el('div', 'atv-marcas');
-    meta.append(el('span', '', `${p.ator === 'agente' ? 'Agente' : p.ator === 'humano' ? 'Você, no terminal' : 'Tela'} · ${quando(p.criadaEm)}`), el('span', 'badge', p.servidor));
+    meta.append(el('span', '', `${QUEM[p.ator] || p.ator} · ${quando(p.criadaEm)}`), el('span', 'badge', p.servidor));
     if (ehProducao(p.servidor)) { const prod = el('span', 'badge', 'PRODUÇÃO'); prod.dataset.tone = 'warning'; meta.append(prod); }
     li.append(meta);
     if (p.estado !== 'pendente') {
-      if (p.resultado) li.append(el(p.estado === 'falhou' ? 'div' : 'p', p.estado === 'falhou' ? 'atv-erro' : 'directory-note', `${p.estado === 'recusada' ? 'Motivo' : 'Resultado'}: ${p.resultado}`));
+      if (p.resultado) li.append(el(p.estado === 'falhou' ? 'div' : 'p', p.estado === 'falhou' ? 'atv-erro' : 'directory-note', `${p.estado === 'recusada' ? 'Motivo' : p.estado === 'ajuste' ? 'Ajuste pedido' : 'Resultado'}: ${p.resultado}`));
       return li;
     }
     const aqui = conexao() === p.servidor;
@@ -50,9 +55,11 @@ export function initPendentes({ $, api, conexao }) {
     const senha = el('input'); senha.id = `pend-senha-${p.id}`; senha.type = 'password'; senha.autocomplete = 'off'; senha.spellcheck = false; senha.maxLength = 4096; senhaRotulo.append(senha);
     const msg = el('p', 'feedback'); msg.hidden = true; msg.setAttribute('role', 'status');
     const mostra = (texto, tom = 'info') => { msg.hidden = !texto; msg.textContent = texto; msg.dataset.tone = tom; };
+    const comentarioRotulo = el('label', 'pend-comentario', 'Comentário para o agente (obrigatório para pedir ajuste; vira o motivo ao recusar)');
+    const comentario = el('input'); comentario.id = `pend-comentario-${p.id}`; comentario.type = 'text'; comentario.maxLength = 500; comentario.autocomplete = 'off'; comentarioRotulo.append(comentario);
     const botoes = el('p', 'pend-botoes');
-    const simular = el('button', 'button-small', 'Simular agora'), aprovar = el('button', 'button-small button-primary', 'Aprovar e executar'), recusar = el('button', 'button-small sup-perigo', 'Recusar');
-    for (const b of [simular, aprovar, recusar]) b.type = 'button';
+    const simular = el('button', 'button-small', 'Simular agora'), aprovar = el('button', 'button-small button-primary', 'Aprovar e executar'), ajuste = el('button', 'button-small', 'Pedir ajuste'), recusar = el('button', 'button-small sup-perigo', 'Recusar');
+    for (const b of [simular, aprovar, ajuste, recusar]) b.type = 'button';
     simular.disabled = !aqui; aprovar.disabled = true;
     const anterior = simulado.get(p.id);
     if (anterior) { saida.hidden = false; saida.textContent = anterior.texto; aprovar.disabled = !aqui || !anterior.ok; senhaRotulo.hidden = !(anterior.ok && anterior.producao); }
@@ -71,41 +78,101 @@ export function initPendentes({ $, api, conexao }) {
     });
     aprovar.addEventListener('click', async () => {
       const digitada = senha.value; senha.value = '';
-      aprovar.disabled = true; simular.disabled = true; recusar.disabled = true; mostra('Executando…');
+      aprovar.disabled = true; simular.disabled = true; recusar.disabled = true; ajuste.disabled = true; mostra('Executando…');
       try {
         const r = await api('/api/propostas/executar', { method: 'POST', body: { id: p.id, server: p.servidor, revision: await revisao(), simular: false, ...(digitada ? { senha: digitada } : {}) }, timeout: 130000 });
         simulado.delete(p.id);
         mostra(r.proposta.estado === 'executada' ? 'Executada.' : `Falhou: ${r.proposta.resultado}`, r.proposta.estado === 'executada' ? 'success' : 'error');
-        await ler();
-      } catch (erro) { mostra(erro.message, 'error'); recusar.disabled = false; simular.disabled = conexao() !== p.servidor; aprovar.disabled = false; }
+        await ler(true);
+      } catch (erro) { mostra(erro.message, 'error'); recusar.disabled = false; ajuste.disabled = false; simular.disabled = conexao() !== p.servidor; aprovar.disabled = false; }
     });
     recusar.addEventListener('click', async () => {
       recusar.disabled = true;
-      try { await api('/api/propostas/recusar', { method: 'POST', body: { id: p.id, motivo: 'Recusada pela pessoa.' } }); simulado.delete(p.id); await ler(); }
+      try { await api('/api/propostas/recusar', { method: 'POST', body: { id: p.id, motivo: comentario.value.trim() || 'Recusada pela pessoa.' } }); simulado.delete(p.id); await ler(true); }
       catch (erro) { mostra(erro.message, 'error'); recusar.disabled = false; }
     });
-    botoes.append(simular, aprovar, recusar);
-    li.append(saida, senhaRotulo, botoes, msg);
+    ajuste.addEventListener('click', async () => {
+      if (!comentario.value.trim()) { mostra('Diga o que ajustar no campo de comentário.', 'error'); comentario.focus(); return; }
+      ajuste.disabled = true;
+      try { await api('/api/propostas/ajustar', { method: 'POST', body: { id: p.id, comentario: comentario.value.trim() } }); simulado.delete(p.id); await ler(true); }
+      catch (erro) { mostra(erro.message, 'error'); ajuste.disabled = false; }
+    });
+    botoes.append(simular, aprovar, ajuste, recusar);
+    li.append(saida, senhaRotulo, comentarioRotulo, botoes, msg);
+    return li;
+  }
+
+  /** Uma pergunta do agente: um clique numa opção, ou texto, ou dispensar. */
+  function cardDePergunta(q) {
+    const li = el('li', 'pend-card'); li.dataset.estado = q.estado; li.dataset.id = q.id; li.dataset.tipo = 'pergunta';
+    const topo = el('div', 'pend-topo');
+    topo.append(el('strong', 'pend-titulo', q.texto));
+    const estado = el('span', 'badge', q.estado === 'pendente' ? 'Pergunta do agente' : ESTADO[q.estado]); estado.dataset.tone = q.estado === 'pendente' ? 'warning' : 'info';
+    topo.append(estado);
+    li.append(topo);
+    const meta = el('div', 'atv-marcas');
+    meta.append(el('span', '', `${QUEM[q.ator] || q.ator} · ${quando(q.criadaEm)}`));
+    if (q.servidor) meta.append(el('span', 'badge', q.servidor));
+    li.append(meta);
+    if (q.estado !== 'pendente') {
+      li.append(el('p', 'directory-note', q.estado === 'respondida' ? `Sua resposta: ${q.resposta}` : 'Você dispensou esta pergunta.'));
+      return li;
+    }
+    const msg = el('p', 'feedback'); msg.hidden = true; msg.setAttribute('role', 'status');
+    const erro = (texto) => { msg.hidden = false; msg.textContent = texto; msg.dataset.tone = 'error'; };
+    const responder = async (resposta) => {
+      if (!resposta.trim()) { erro('Escreva a resposta ou clique numa opção.'); return; }
+      for (const b of li.querySelectorAll('button')) b.disabled = true;
+      try { await api('/api/perguntas/responder', { method: 'POST', body: { id: q.id, resposta } }); await ler(true); }
+      catch (e) { erro(e.message); for (const b of li.querySelectorAll('button')) b.disabled = false; }
+    };
+    if (q.opcoes.length) {
+      const opcoes = el('p', 'pend-botoes pend-opcoes');
+      for (const o of q.opcoes) { const b = el('button', 'button-small button-primary', o); b.type = 'button'; b.addEventListener('click', () => void responder(o)); opcoes.append(b); }
+      li.append(opcoes);
+    }
+    const rotulo = el('label', 'pend-comentario', q.opcoes.length ? 'Ou outra resposta' : 'Sua resposta');
+    const campo = el('input'); campo.id = `pend-resposta-${q.id}`; campo.type = 'text'; campo.maxLength = 500; campo.autocomplete = 'off'; rotulo.append(campo);
+    campo.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void responder(campo.value); } });
+    const botoes = el('p', 'pend-botoes');
+    const enviar = el('button', 'button-small', 'Responder'), dispensar = el('button', 'button-small sup-perigo', 'Dispensar');
+    enviar.type = dispensar.type = 'button';
+    enviar.addEventListener('click', () => void responder(campo.value));
+    dispensar.addEventListener('click', async () => {
+      for (const b of li.querySelectorAll('button')) b.disabled = true;
+      try { await api('/api/perguntas/dispensar', { method: 'POST', body: { id: q.id } }); await ler(true); }
+      catch (e) { erro(e.message); for (const b of li.querySelectorAll('button')) b.disabled = false; }
+    });
+    botoes.append(enviar, dispensar);
+    li.append(rotulo, botoes, msg);
     return li;
   }
 
   const emUso = () => !!document.activeElement?.closest?.('#pend-lista input');
 
-  function render() {
-    const pendentes = propostas.filter((p) => p.estado === 'pendente').length;
-    $('pend-resumo').textContent = propostas.length ? `${pendentes} aguardando você · ${propostas.length - pendentes} decidida(s)` : 'Nenhuma proposta ainda.';
-    $('pend-vazio').hidden = propostas.length > 0;
-    // Redesenhar enquanto a pessoa digita a senha apagaria o que ela digitou.
-    if (!emUso()) $('pend-lista').replaceChildren(...propostas.map(card));
+  /** Propostas e perguntas juntas: o que espera você primeiro, e dentro de cada grupo o mais novo. */
+  const itens = () => [...propostas.map((x) => ({ tipo: 'proposta', x })), ...perguntas.map((x) => ({ tipo: 'pergunta', x }))]
+    .sort((a, b) => Number(b.x.estado === 'pendente') - Number(a.x.estado === 'pendente') || b.x.criadaEm.localeCompare(a.x.criadaEm));
+
+  function render(forcar = false) {
+    const todos = itens(), pendentes = todos.filter((i) => i.x.estado === 'pendente').length;
+    $('pend-resumo').textContent = todos.length ? `${pendentes} aguardando você · ${todos.length - pendentes} decidida(s)` : 'Nada por aqui ainda.';
+    $('pend-vazio').hidden = todos.length > 0;
+    // Redesenhar enquanto a pessoa digita (senha, comentário ou resposta) apagaria o que ela digitou.
+    if (forcar || !emUso()) $('pend-lista').replaceChildren(...todos.map((i) => (i.tipo === 'proposta' ? card(i.x) : cardDePergunta(i.x))));
     const menu = $('pend-novas');
     menu.textContent = pendentes ? `${pendentes} aguardando você` : '';
   }
 
-  async function ler() {
+  /** `forcar`: depois de uma ação da pessoa o cartão muda de estado, mesmo com o foco ainda num campo dele. */
+  async function ler(forcar = false) {
     if (lendo) return;
     lendo = true;
-    try { catalogo = await api('/api/servers'); propostas = (await api('/api/propostas/listar', { method: 'POST', body: {} })).propostas; render(); }
-    catch { /* a lista é só leitura: a tela segue sem ela */ }
+    try {
+      catalogo = await api('/api/servers');
+      const [pr, pe] = await Promise.all([api('/api/propostas/listar', { method: 'POST', body: {} }), api('/api/perguntas/listar', { method: 'POST', body: {} })]);
+      propostas = pr.propostas; perguntas = pe.perguntas; render(forcar);
+    } catch { /* a lista é só leitura: a tela segue sem ela */ }
     finally { lendo = false; }
   }
 

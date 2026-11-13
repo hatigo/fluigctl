@@ -15,6 +15,7 @@ Publishing code is `fluig-deploy`. Writing the artifact is `fluig-patterns`. Thi
 
 - Everything you run is on the record. The human sees it live in `fluigctl ui` (the **Atividade** tab) and `fluigctl activity` lists it with who ran it, the effect and the result. Never set `FLUIGCTL_ATOR=humano` to pass as the human.
 - The same queue and the same diagnosis are in `fluigctl ui`, under **Solicitações** (queue on the left, the request on the right, with Mover, Repetir etapa and Cancelar, each one simulating first). Give the human the request number so they can open it while you investigate, and tell them when the next step is theirs to click.
+- **Ask, do not guess.** When a decision is the person's (which server, whether to touch a form, whether to retry), `fluigctl ask "<question>" --opcoes hml,produção --wait` puts it in front of them in the UI and prints the answer. An answer to a question never authorizes a write to production.
 - The human may be on a phone in an emergency. Lead with the cause and the one next step; put the evidence after it.
 
 ## Which server
@@ -88,7 +89,7 @@ fluigctl request cancel <número> --server <servidor> --comment <motivo> --dry-r
 - **Cancel is final** (a request can be cancelled, never deleted) and needs a reason (`--comment`). Do not cancel to make the queue shorter.
 - A pool task is taken before the move. After a move, read the request again (`request show`) and report what actually changed; do not assume.
 - In production you cannot run these directly.
-- **In production, propose** (a write there is refused with exit 5 and the exact command to propose; the same happens on any server if the human's policy is `aprovacao: todas`): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused or failed. Never retry a refused write and never change the policy.
+- **In production, propose** (a write there is refused with exit 5 and the exact command to propose; the same happens on any server if the human's policy is `aprovacao: todas`): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused, failed, or sent back for adjustment (read their comment, change what they asked and propose again). Never retry a refused write and never change the policy.
 - `request move` and `cancel` details, `--wait` and how a test request is started: [references in fluig-deploy](../fluig-deploy/references/requests-for-testing.md).
 
 ## The RAT

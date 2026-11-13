@@ -66,6 +66,7 @@ import { runWebApp } from './web/session.js';
 import { USO_DB, comandoDb } from './commands/db.js';
 import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_ACTIVITY, comandoActivity } from './commands/activity.js';
+import { USO_ASK, comandoAsk, comandoQuestions } from './commands/ask.js';
 import { USO_CONTEXT, comandoContext } from './commands/context.js';
 import { USO_PROPOSE, comandoPolicy, comandoPropose, comandoProposals } from './commands/propose.js';
 import { lerPolitica, servidorEhProducao } from './politica.js';
@@ -192,6 +193,7 @@ ${USO_LINT}
 ${USO_CONTEXT}
 ${USO_ACTIVITY}
 ${USO_PROPOSE}
+${USO_ASK}
 
 ${USO_COMPARE}
 
@@ -1728,6 +1730,8 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'context') return comandoContext(argv.slice(1));
   if (comando === 'propose') return comandoPropose(argv.slice(1));
   if (comando === 'proposals') return comandoProposals(argv.slice(1));
+  if (comando === 'ask') return comandoAsk(argv.slice(1));
+  if (comando === 'questions') return comandoQuestions(argv.slice(1));
   if (comando === 'policy') return comandoPolicy(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));

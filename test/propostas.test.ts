@@ -153,6 +153,21 @@ test('política padrão: o agente propõe em produção e escreve normalmente no
   assert.deepEqual(recusas.map((l) => [l.comando, l.servidor, l.mensagem]), [['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)'], ['push dataset', 'hml', 'exige aprovação da pessoa (política todas)']]);
 });
 
+test('pedido de ajuste: a proposta fecha com o comentário da pessoa, o agente o lê no wait (código 1) e propõe de novo', (t) => {
+  const { rodar, estado } = projetoGit(t);
+  const antes = process.env['XDG_STATE_HOME']; process.env['XDG_STATE_HOME'] = estado;
+  t.after(() => { if (antes === undefined) delete process.env['XDG_STATE_HOME']; else process.env['XDG_STATE_HOME'] = antes; });
+  const p = criarProposta(dados());
+  const nova = decidirProposta(p.id, 'ajuste', 'Use --keep-version e não publique o formulário junto');
+  assert.deepEqual([nova.estado, nova.resultado], ['ajuste', 'Use --keep-version e não publique o formulário junto']);
+  assert.throws(() => decidirProposta(p.id, 'executada', 'x'), /já foi decidida \(ajuste\)/, 'ajuste é uma decisão');
+  const espera = rodar(['proposals', 'wait', p.id]);
+  assert.equal(espera.status, 1, 'quem não foi executada sai com 1');
+  assert.match(espera.stdout, /ajuste.*ajuste pedido: Use --keep-version e não publique o formulário junto/s);
+  const json = JSON.parse(rodar(['proposals', 'show', p.id, '--json']).stdout) as { estado: string; resultado: string };
+  assert.deepEqual([json.estado, json.resultado], ['ajuste', 'Use --keep-version e não publique o formulário junto']);
+});
+
 test('proposals: lista, mostra, espera a decisão e sai com o código certo', async (t) => {
   const { rodar, estado } = projetoGit(t);
   const antes = process.env['XDG_STATE_HOME']; process.env['XDG_STATE_HOME'] = estado;

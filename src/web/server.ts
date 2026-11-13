@@ -1,3 +1,4 @@
+import { perguntasDaTela } from './perguntas.js';
 import { propostasDaTela } from './propostas.js';
 import { lerDiario } from '../diario.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -117,6 +118,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const fluigSqlArea = fluigSql(settings, options.fluigSql);
   const sqlHist = sqlHistory(options.sqlHistory);
   const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
+  const perguntasWeb = perguntasDaTela();
   const propostasWeb = propostasDaTela({ executar: (project, body) => mudancasWeb.executar(project, body) }, { acao: (body) => acoesSolicitacao.acao(body) });
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
   const mudancasWeb = mudancasDoProjeto(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.mudancas });
@@ -256,6 +258,15 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if ((campos['desde'] !== undefined && inteiro(campos['desde']) === undefined) || (campos['limite'] !== undefined && inteiro(campos['limite']) === undefined) || (campos['geracao'] !== undefined && (typeof campos['geracao'] !== 'string' || campos['geracao'].length > 40))) throw new ProjectError(400, 'Campos inválidos.');
         return reply(res, 200, lerDiario({ ...(campos['desde'] === undefined ? {} : { desde: inteiro(campos['desde'])! }), ...(typeof campos['geracao'] === 'string' ? { geracao: campos['geracao'] } : {}), ...(campos['limite'] === undefined ? {} : { limite: inteiro(campos['limite'])! }) }));
       }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/perguntas/')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const corpo = () => jsonBody(req, 4 * 1024);
+        if (url.pathname === '/api/perguntas/listar') return reply(res, 200, perguntasWeb.listar(await corpo()));
+        if (url.pathname === '/api/perguntas/responder') return reply(res, 200, perguntasWeb.responder(await corpo()));
+        if (url.pathname === '/api/perguntas/dispensar') return reply(res, 200, perguntasWeb.dispensar(await corpo()));
+      }
       if (req.method === 'POST' && url.pathname.startsWith('/api/propostas/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
         if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
@@ -264,6 +275,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const corpo = () => jsonBody(req, 16 * 1024);
         if (url.pathname === '/api/propostas/listar') return reply(res, 200, propostasWeb.listar(await corpo()));
         if (url.pathname === '/api/propostas/recusar') return reply(res, 200, propostasWeb.recusar(await corpo()));
+        if (url.pathname === '/api/propostas/ajustar') return reply(res, 200, propostasWeb.ajustar(await corpo()));
         if (url.pathname === '/api/propostas/executar') return reply(res, 200, await context.run(contextHeader, async ({ project }) => propostasWeb.executar(project, await corpo())));
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/diag/')) {

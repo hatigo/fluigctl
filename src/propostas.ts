@@ -16,7 +16,8 @@ import { ErroFluigctl } from './errors.js';
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
  */
 export type TipoDeProposta = 'publicar' | 'solicitacao';
-export type EstadoDaProposta = 'pendente' | 'executada' | 'falhou' | 'recusada';
+/** `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. */
+export type EstadoDaProposta = 'pendente' | 'executada' | 'falhou' | 'recusada' | 'ajuste';
 
 export interface PedidoDePublicacao { itens: string[]; desde?: string }
 export interface PedidoDeSolicitacao { acao: 'mover' | 'cancelar'; numero: number; para?: number; de?: number; comentario?: string }
@@ -67,7 +68,7 @@ function gravar(p: Proposta): void {
   chmodSync(alvo, 0o600);
 }
 
-const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
+const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
 
 export function lerProposta(id: string): Proposta | undefined {
   if (!ID.test(id)) return undefined;
