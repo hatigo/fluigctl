@@ -727,3 +727,6 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .mud-novo-opcoes input, .mud-novo-opcoes select { min-height: 32px; min-width: 220px; }
 .diag-log .log-erro { color: var(--danger); background: var(--danger-bg); }
 .diag-log .log-aviso { color: var(--warn); }
+/* O botão de voltar só existe quando a fila e o detalhe ficam um embaixo do outro. */
+.sup-voltar { display: none; justify-self: start; }
+@media (max-width: 980px) { .sup-voltar { display: inline-flex; } }

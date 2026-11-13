@@ -638,12 +638,17 @@ export function initDiag({ $, api, context }) {
     return li;
   }
   /** Abre o diagnóstico de uma solicitação no painel da direita e marca a linha escolhida. */
+  /** Mesmo ponto de quebra do CSS: abaixo dele a fila e o detalhe ficam um embaixo do outro. */
+  const telaEstreita = matchMedia('(max-width: 980px)');
   function abrirSolicitacao(id) {
     selecionada = id;
     $('diag-sol-numero').value = String(id);
     for (const row of document.querySelectorAll('#suporte-panel .sup-row')) { if (row.dataset.id === String(id)) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current'); }
     void runSolicitacao();
+    // Em tela estreita (celular) o detalhe vem depois da fila inteira: leva a tela até ele.
+    if (telaEstreita.matches) $('sup-detalhe').scrollIntoView({ block: 'start' });
   }
+  $('sup-voltar').addEventListener('click', () => $('sup-fila-topo').scrollIntoView({ block: 'start' }));
   /** Os filtros dos chips (por marca e por processo) valem em cima do texto, do agrupamento e da ordem. */
   let filtroMarca = '', filtroProcesso = '';
   function renderChips() {

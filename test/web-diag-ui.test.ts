@@ -335,6 +335,21 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await escolhe('catalog-server', 'hml');
   });
 
+  await t.test('celular: tocar numa solicitação leva a tela ao detalhe, e "Voltar à fila" volta para a lista', async () => {
+    await b.viewport(390, 844);
+    await abre('fila');
+    await b.waitFor('document.querySelectorAll("#diag-fila-list .sup-row").length > 0');
+    const noAlto = (id: string) => `(()=>{const t=document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().top;return t>=-2&&t<innerHeight*0.6})()`;
+    await b.evaluate('document.querySelectorAll("#diag-fila-list details").forEach(d=>{d.open=true})');
+    await b.evaluate('document.querySelector("#diag-fila-list .sup-row").click()');
+    await b.waitFor(noAlto('sup-detalhe'));
+    assert.equal(await b.evaluate('getComputedStyle(document.getElementById("sup-voltar")).display !== "none"'), true, 'em tela estreita o botão aparece');
+    await b.click('#sup-voltar');
+    await b.waitFor(noAlto('sup-fila-topo'));
+    await b.viewport(1440, 1000);
+    assert.equal(await b.evaluate('getComputedStyle(document.getElementById("sup-voltar")).display'), 'none', 'em tela larga não há botão: fila e detalhe ficam lado a lado');
+  });
+
   await t.test('buscar solicitações: lista pelo filtro, abre o diagnóstico da linha', async () => {
     await abre('busca');
     assert.equal(await b.evaluate('document.getElementById("diag-busca-run").disabled'), false);

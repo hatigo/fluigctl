@@ -335,7 +335,7 @@
         </details>
         <p id="diag-fila-note" class="directory-note" hidden></p>
         <div class="sup-cols">
-          <div class="sup-esq">
+          <div class="sup-esq" id="sup-fila-topo">
             <p id="diag-fila-summary" class="directory-note" role="status" hidden></p>
             <p><button id="diag-fila-xlsx" type="button" class="button-small" hidden>Baixar planilha (xlsx)</button></p>
             <ul id="diag-fila-list" class="diag-list" aria-label="Solicitações que pedem o suporte"></ul>
@@ -376,6 +376,7 @@
             </details>
           </div>
           <div class="sup-dir" id="sup-detalhe">
+            <button id="sup-voltar" type="button" class="button-small sup-voltar">← Voltar à fila</button>
               <div class="sql-bar">
                 <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
                 <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>
