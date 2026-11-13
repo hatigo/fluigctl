@@ -81,6 +81,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 |---|---|
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
+| `propose`, `proposals`, `policy` e a aba Pendentes (o agente propõe, você aprova na tela) | pronto |
 | `activity` e a aba Atividade (o diário de execução: o que agentes, você e a tela fizeram) | pronto |
 | `skill install` / `uninstall` (as skills que ensinam um agente a publicar e a escrever no padrão) | pronto |
 | `diagram open` / `close` (visualizador local, vivo e somente leitura) | pronto |
@@ -1425,6 +1426,34 @@ o código e a mensagem) e a duração.
   **PRODUÇÃO** e só o erro em vermelho. **Pausar** congela a lista para você ler. Com outra aba aberta, o menu avisa quantas coisas o
   agente fez desde a última vez que você olhou.
 - É melhor esforço: se o diário não puder ser gravado, o comando segue e o resultado dele não muda.
+
+## Propostas: o agente propõe, você aprova (`fluigctl propose`, `proposals`, `policy` e a aba Pendentes)
+
+Ver o que a IA faz não basta quando você quer decidir antes. Com a política **`aprovacao: todas`**, um agente **não escreve em nenhum servidor**:
+ele deixa uma **proposta** e você aprova na tela.
+
+```sh
+fluigctl policy --aprovacao todas      # um agente só propõe; "nenhuma" (padrão) volta ao normal
+fluigctl propose push dataset datasets/dsFoo.js --server cetenco-hml
+fluigctl propose request move 14693 --to 143 --server cetenco-hml --comment "refaturar"
+fluigctl propose request cancel 14693 --comment "duplicada" --server cetenco-hml
+fluigctl proposals                     # pendentes primeiro; show <id> detalha; wait <id> espera sua decisão
+```
+
+- **O que se propõe:** publicar (dataset, form, process, diagram, event, mechanism, widget, layout; só o que mudou no git) e mover ou cancelar
+  uma solicitação. Nada vai ao servidor ao propor. Com a política `todas`, um agente que tenta `push`, `request move` e afins recebe o exit 5
+  com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres.
+- **Na tela, aba Pendentes (menu ACOMPANHAR):** cada proposta mostra quem propôs, quando, o servidor (com a marca **PRODUÇÃO**) e três botões:
+  **Simular agora** (o que mudaria neste momento, sem escrever), **Aprovar e executar** (só depois de simular; em produção pede a **senha digitada**) e
+  **Recusar**. O menu avisa quantas esperam você. É preciso estar na conexão da proposta (escolha no Contexto).
+- **O que você aprova é o que você viu:** ao propor, o `fluigctl` guarda uma impressão digital dos arquivos. Se o agente os alterar depois, a
+  aprovação é recusada e ele precisa propor de novo. Aprovar executa pelos mesmos caminhos de Publicar mudanças e das ações do suporte (simulação,
+  histórico, diário), nunca por outro processo; a decisão e o resultado ficam na proposta e na aba Atividade.
+- **Limites, ditos com franqueza:** a política e as propostas ficam em arquivos do seu usuário (`policy.json` ao lado do `servers.json`; as
+  propostas em `$XDG_STATE_HOME/fluigctl/propostas/`). É um trilho para agentes que **cooperam**, não uma barreira: quem roda como você consegue
+  editá-los. A barreira que não depende de cooperação continua sendo a de produção, que exige a senha digitada num terminal de verdade ou na tela.
+  Um agente é reconhecido por não ter terminal ou por estar no Claude Code (veja o diário).
+- Formulário **novo** (que pede a pasta de destino) e outras escolhas interativas continuam em **Publicar mudanças**.
 
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 

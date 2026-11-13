@@ -1,0 +1,119 @@
+import { relative, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { loadConfig, resolveServer } from '../config.js';
+import { ErroFluigctl } from '../errors.js';
+import { detectarAtor } from '../diario.js';
+import { criarProposta, digitalDoItem, lerProposta, listarPropostas, type PedidoDePublicacao, type PedidoDeSolicitacao, type Proposta } from '../propostas.js';
+import { arquivoDaPolitica, gravarPolitica, lerPolitica } from '../politica.js';
+import { itemDe } from '../web/mudancas.js';
+import { changedArtifacts } from './changed.js';
+
+export const USO_PROPOSE = `  fluigctl propose push <dataset|form|process|diagram|event|mechanism|widget|layout> <caminho|processId>... --server <nome> [--desde <ref>]
+  fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--comment C]
+  fluigctl propose request cancel <número> --comment <motivo> --server <nome>
+      em vez de escrever, deixa uma PROPOSTA para a pessoa aprovar na tela (fluigctl ui, aba Pendentes), que mostra o que muda, simula e, em
+      produção, pede a senha digitada. É o caminho de um agente quando a política exige aprovação (fluigctl policy). Guarda uma impressão
+      digital dos arquivos: se eles mudarem depois de propor, a aprovação é recusada e é preciso propor de novo. Nada é enviado ao servidor
+  fluigctl proposals [--todas] [--json] | show <id> | wait <id> [--timeout 600]
+      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada ou falhou)
+  fluigctl policy [--aprovacao nenhuma|todas]
+      a política da pessoa para o que um agente faz sozinho. "nenhuma" (padrão): o agente escreve em servidor que não é de produção, como
+      sempre. "todas": o agente não escreve em nenhum servidor, só propõe. É um trilho para agentes que cooperam, não uma barreira`;
+
+const TIPOS = ['dataset', 'form', 'process', 'diagram', 'event', 'mechanism', 'widget', 'layout'] as const;
+const posix = (p: string): string => p.split(sep).join('/');
+
+function inteiro(v: string | undefined, nome: string): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 2_147_483_647) throw new ErroFluigctl(`${nome} é um número inteiro positivo`, 2);
+  return n;
+}
+
+function mostrar(p: Proposta): string {
+  return [`Proposta ${p.id} · ${p.estado} · ${p.titulo}`, `  criada ${new Date(p.criadaEm).toLocaleString('pt-BR')} por ${p.ator} · servidor ${p.servidor}`, ...(p.resultado ? [`  ${p.estado === 'recusada' ? 'motivo' : 'resultado'}: ${p.resultado}`] : [])].join('\n');
+}
+
+function proporPublicacao(argv: string[], cwd: string): Proposta {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, desde: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  const tipo = positionals[0] as (typeof TIPOS)[number] | undefined;
+  const alvos = positionals.slice(1);
+  if (!tipo || !TIPOS.includes(tipo) || alvos.length === 0 || !values.server) throw new ErroFluigctl(`uso: fluigctl propose push <${TIPOS.join('|')}> <caminho>... --server <nome>`, 2);
+  resolveServer(loadConfig(), values.server);
+  const { raiz, artefatos } = changedArtifacts(cwd, values.desde);
+  const itens: string[] = [], digitais: Record<string, string> = {};
+  for (const alvo of alvos) {
+    const rel = tipo === 'process' ? alvo : posix(relative(raiz, resolve(cwd, alvo))).replace(/\/+$/, '');
+    const achado = artefatos.find((a) => a.tipo === tipo && (a.tipo === 'process' ? a.processId === rel : a.tipo === 'form' || a.tipo === 'widget' || a.tipo === 'layout' ? a.pasta === rel : 'arquivo' in a && a.arquivo === rel));
+    const item = achado ? itemDe(achado, values.server) : undefined;
+    if (!item) throw new ErroFluigctl(`${alvo} não está entre as mudanças do git${values.desde ? ` desde ${values.desde}` : ' (sem commit)'}: só se propõe o que mudou. Confira com fluigctl changed`, 6);
+    if (!itens.includes(item.id)) { itens.push(item.id); digitais[item.id] = digitalDoItem(raiz, cwd, item.id); }
+  }
+  const pedido: PedidoDePublicacao = { itens, ...(values.desde ? { desde: values.desde } : {}) };
+  return criarProposta({ ator: detectarAtor(), projeto: cwd, servidor: values.server, tipo: 'publicar', titulo: `Publicar ${tipo} ${alvos.join(', ')} em ${values.server}`, pedido, digitais });
+}
+
+function proporSolicitacao(argv: string[], cwd: string): Proposta {
+  const acao = argv[0];
+  if (acao !== 'move' && acao !== 'cancel') throw new ErroFluigctl('uso: fluigctl propose request move|cancel <número> ...', 2);
+  const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, comment: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  const numero = inteiro(positionals[0], 'o número da solicitação');
+  if (numero === undefined || positionals.length > 1 || !values.server) throw new ErroFluigctl(`uso: fluigctl propose request ${acao} <número> --server <nome> ...`, 2);
+  resolveServer(loadConfig(), values.server);
+  const comentario = values.comment?.trim();
+  if (comentario && comentario.length > 500) throw new ErroFluigctl('--comment tem até 500 caracteres', 2);
+  if (acao === 'cancel' && !comentario) throw new ErroFluigctl('cancelar exige --comment <motivo>: ele fica no histórico', 2);
+  const para = inteiro(values.to, '--to');
+  if (acao === 'move' && para === undefined) throw new ErroFluigctl('mover exige --to <estado>', 2);
+  const de = inteiro(values.from, '--from');
+  const pedido: PedidoDeSolicitacao = { acao: acao === 'move' ? 'mover' : 'cancelar', numero, ...(para === undefined ? {} : { para }), ...(de === undefined ? {} : { de }), ...(comentario ? { comentario } : {}) };
+  return criarProposta({ ator: detectarAtor(), projeto: cwd, servidor: values.server, tipo: 'solicitacao', titulo: acao === 'move' ? `Mover a solicitação ${numero} para a etapa ${para} em ${values.server}` : `Cancelar a solicitação ${numero} em ${values.server}`, pedido, digitais: {} });
+}
+
+export function comandoPropose(argv: string[], cwd: string = process.cwd()): void {
+  const json = argv.includes('--json');
+  let p: Proposta;
+  if (argv[0] === 'push') p = proporPublicacao(argv.slice(1), cwd);
+  else if (argv[0] === 'request') p = proporSolicitacao(argv.slice(1), cwd);
+  else throw new ErroFluigctl(`uso: fluigctl propose push|request ...\n\n${USO_PROPOSE}`, 2);
+  if (json) { console.log(JSON.stringify(p, null, 2)); return; }
+  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa: fluigctl ui → Pendentes (mostra o que muda, simula e, em produção, pede a senha digitada).\nAcompanhe com: fluigctl proposals show ${p.id}   ou   fluigctl proposals wait ${p.id}\nNada foi enviado ao servidor.`);
+}
+
+export async function comandoProposals(argv: string[], deps: { esperar?: (ms: number) => Promise<void> } = {}): Promise<void> {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { todas: { type: 'boolean', default: false }, json: { type: 'boolean', default: false }, timeout: { type: 'string' } } });
+  const [sub, id] = positionals;
+  if (sub === 'show' || sub === 'wait') {
+    if (!id || positionals.length > 2) throw new ErroFluigctl(`uso: fluigctl proposals ${sub} <id>`, 2);
+    let p = lerProposta(id);
+    if (!p) throw new ErroFluigctl(`não achei a proposta ${id}`, 3);
+    if (sub === 'wait') {
+      const limite = values.timeout === undefined ? 600 : Number(values.timeout);
+      if (!Number.isInteger(limite) || limite < 1 || limite > 86_400) throw new ErroFluigctl('--timeout vai de 1 a 86400 segundos', 2);
+      const espera = deps.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      const fim = Date.now() + limite * 1000;
+      while (p.estado === 'pendente' && Date.now() < fim) { await espera(2000); p = lerProposta(id) ?? p; }
+      if (p.estado === 'pendente') throw new ErroFluigctl(`a proposta ${id} ainda está pendente depois de ${limite}s: a pessoa não decidiu`, 6);
+    }
+    if (values.json) console.log(JSON.stringify(p, null, 2)); else console.log(mostrar(p));
+    if (sub === 'wait' && p.estado !== 'executada') process.exitCode = 1;
+    return;
+  }
+  if (sub !== undefined) throw new ErroFluigctl('uso: fluigctl proposals [--todas] | show <id> | wait <id>', 2);
+  const todas = listarPropostas();
+  const mostradas = values.todas ? todas : [...todas.filter((p) => p.estado === 'pendente'), ...todas.filter((p) => p.estado !== 'pendente').slice(0, 10)];
+  if (values.json) { console.log(JSON.stringify(mostradas, null, 2)); return; }
+  console.log(mostradas.length ? mostradas.map(mostrar).join('\n') : 'Nenhuma proposta.');
+}
+
+export function comandoPolicy(argv: string[]): void {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { aprovacao: { type: 'string' } } });
+  if (positionals.length > 0) throw new ErroFluigctl('uso: fluigctl policy [--aprovacao nenhuma|todas]', 2);
+  if (values.aprovacao !== undefined) {
+    if (values.aprovacao !== 'nenhuma' && values.aprovacao !== 'todas') throw new ErroFluigctl('--aprovacao é nenhuma ou todas', 2);
+    gravarPolitica({ aprovacao: values.aprovacao });
+  }
+  const p = lerPolitica();
+  console.log(`aprovacao: ${p.aprovacao}${p.aprovacao === 'todas' ? ' (um agente não escreve em servidor: propõe com fluigctl propose)' : ' (um agente escreve em servidor que não é de produção; produção é sempre da pessoa)'}\narquivo: ${arquivoDaPolitica()}`);
+}

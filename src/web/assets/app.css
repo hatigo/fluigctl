@@ -745,3 +745,13 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .atv-ok { color: var(--muted); }
 .atv-erro { margin-top: 4px; color: var(--danger); background: var(--danger-bg); border-radius: 4px; padding: 4px 8px; font-size: 12px; overflow-wrap: anywhere; }
 .atv-msg { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* Pendentes: as propostas dos agentes. */
+.pend-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); min-width: 0; }
+.pend-card[data-estado="pendente"] { border-color: var(--warn-line); }
+.pend-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; }
+.pend-titulo { overflow-wrap: anywhere; }
+.pend-saida { margin-top: 8px; white-space: pre-wrap; }
+.pend-senha { display: block; margin: 8px 0 0; font-size: 12px; max-width: 360px; }
+.pend-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.pend-aviso { margin-top: 6px; }

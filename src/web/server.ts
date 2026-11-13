@@ -1,3 +1,4 @@
+import { propostasDaTela } from './propostas.js';
 import { lerDiario } from '../diario.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -42,6 +43,7 @@ const ASSETS = {
   '/sql.js': ['sql.js', 'text/javascript; charset=utf-8'],
   '/diag.js': ['diag.js', 'text/javascript; charset=utf-8'],
   '/atividade.js': ['atividade.js', 'text/javascript; charset=utf-8'],
+  '/pendentes.js': ['pendentes.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
   '/xlsx.js': ['../../rm/xlsx.js', 'text/javascript; charset=utf-8'],
@@ -115,6 +117,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const fluigSqlArea = fluigSql(settings, options.fluigSql);
   const sqlHist = sqlHistory(options.sqlHistory);
   const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
+  const propostasWeb = propostasDaTela({ executar: (project, body) => mudancasWeb.executar(project, body) }, { acao: (body) => acoesSolicitacao.acao(body) });
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
   const mudancasWeb = mudancasDoProjeto(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.mudancas });
   const diag = diagnostico(settings, { ...(options.servers?.configFile ? { prazosFile: join(dirname(options.servers.configFile), 'prazos.json') } : {}), ...options.diagnostico });
@@ -252,6 +255,16 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const inteiro = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? v : undefined);
         if ((campos['desde'] !== undefined && inteiro(campos['desde']) === undefined) || (campos['limite'] !== undefined && inteiro(campos['limite']) === undefined) || (campos['geracao'] !== undefined && (typeof campos['geracao'] !== 'string' || campos['geracao'].length > 40))) throw new ProjectError(400, 'Campos inválidos.');
         return reply(res, 200, lerDiario({ ...(campos['desde'] === undefined ? {} : { desde: inteiro(campos['desde'])! }), ...(typeof campos['geracao'] === 'string' ? { geracao: campos['geracao'] } : {}), ...(campos['limite'] === undefined ? {} : { limite: inteiro(campos['limite'])! }) }));
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/propostas/')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const contextHeader = req.headers['x-fluigctl-context'];
+        const corpo = () => jsonBody(req, 16 * 1024);
+        if (url.pathname === '/api/propostas/listar') return reply(res, 200, propostasWeb.listar(await corpo()));
+        if (url.pathname === '/api/propostas/recusar') return reply(res, 200, propostasWeb.recusar(await corpo()));
+        if (url.pathname === '/api/propostas/executar') return reply(res, 200, await context.run(contextHeader, async ({ project }) => propostasWeb.executar(project, await corpo())));
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/diag/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });

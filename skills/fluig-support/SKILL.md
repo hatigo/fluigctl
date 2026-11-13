@@ -86,6 +86,7 @@ fluigctl request cancel <número> --server <servidor> --comment <motivo> --dry-r
 - **Cancel is final** (a request can be cancelled, never deleted) and needs a reason (`--comment`). Do not cancel to make the queue shorter.
 - A pool task is taken before the move. After a move, read the request again (`request show`) and report what actually changed; do not assume.
 - In production you cannot run these. Give the human the exact command (with `--dry-run` first) or point them to the buttons in the UI.
+- **Propose instead of asking, when the policy requires approval** (`aprovacao: todas`, or you simply want the human to click): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused or failed. Never retry a refused write and never change the policy.
 - `request move` and `cancel` details, `--wait` and how a test request is started: [references in fluig-deploy](../fluig-deploy/references/requests-for-testing.md).
 
 ## The RAT
@@ -107,7 +108,7 @@ End an investigation with four things, short:
 
 ## Never
 
-- Never write to a request without the human's say-so, and never in production.
+- Never write to a request without the human's say-so (a proposal they approved counts, a guess does not), and never in production.
 - Never read, print or ask for a credential, and never work around the typed password.
 - Never run a command to look busy: it goes on the record the human reads.
 - Never put personal data from a form or a log into a message, a RAT or a commit.

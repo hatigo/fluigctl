@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { comandoProposals } from '../src/commands/propose.js';
+import { criarProposta, decidirProposta, digitalDoItem, lerProposta, listarPropostas, pastaDasPropostas } from '../src/propostas.js';
+import { gravarPolitica, lerPolitica } from '../src/politica.js';
+
+function estadoNovo(t: test.TestContext): string {
+  const antes = process.env['XDG_STATE_HOME'];
+  const dir = mkdtempSync(join(tmpdir(), 'propostas-'));
+  process.env['XDG_STATE_HOME'] = dir;
+  t.after(() => { if (antes === undefined) delete process.env['XDG_STATE_HOME']; else process.env['XDG_STATE_HOME'] = antes; rmSync(dir, { recursive: true, force: true }); });
+  return dir;
+}
+const dados = (extra = {}) => ({ ator: 'agente' as const, projeto: '/p', servidor: 'hml', tipo: 'publicar' as const, titulo: 'Publicar dataset x em hml', pedido: { itens: ['dataset:datasets/x.js'] }, digitais: { 'dataset:datasets/x.js': 'abc' }, ...extra });
+
+test('propostas: criar, listar (pendentes primeiro), decidir uma vez só, permissões e dados ruins ignorados', (t) => {
+  estadoNovo(t);
+  assert.deepEqual(listarPropostas(), []);
+  const a = criarProposta(dados({ titulo: 'a' })); const b = criarProposta(dados({ titulo: 'b' })); const c = criarProposta(dados({ titulo: 'c' }));
+  assert.match(a.id, /^[a-f0-9]{8}$/);
+  assert.equal(a.estado, 'pendente');
+  assert.equal(statSync(join(pastaDasPropostas(), `${a.id}.json`)).mode & 0o777, 0o600);
+  assert.equal(statSync(pastaDasPropostas()).mode & 0o777, 0o700);
+  const nova = decidirProposta(b.id, 'executada', 'feito\ncom duas linhas');
+  assert.deepEqual([nova.estado, nova.resultado], ['executada', 'feito com duas linhas']);
+  assert.ok(nova.decididaEm);
+  assert.throws(() => decidirProposta(b.id, 'recusada', 'x'), /já foi decidida \(executada\)/);
+  assert.throws(() => decidirProposta('00000000', 'recusada', 'x'), /não achei a proposta/);
+  const ordem = listarPropostas();
+  assert.deepEqual(ordem.map((p) => p.estado), ['pendente', 'pendente', 'executada'], 'as pendentes vêm antes das decididas');
+  assert.equal(ordem.filter((p) => p.estado === 'pendente').length, 2);
+  assert.equal(lerProposta('../../etc/passwd'), undefined, 'id fora do formato não vira caminho');
+  assert.equal(lerProposta('zzzzzzzz'), undefined);
+  writeFileSync(join(pastaDasPropostas(), 'deadbeef.json'), '{"id":"deadbeef"}');
+  writeFileSync(join(pastaDasPropostas(), 'cafe0000.json'), 'não é json');
+  assert.equal(listarPropostas().length, 3, 'arquivo inválido é ignorado');
+  void c;
+});
+
+function projetoGit(t: test.TestContext) {
+  const home = mkdtempSync(join(tmpdir(), 'prop-proj-')), proj = join(home, 'proj'), cfg = join(home, 'cfg'), estado = join(home, 'estado');
+  mkdirSync(join(proj, 'datasets'), { recursive: true }); mkdirSync(join(proj, 'workflow', 'scripts'), { recursive: true }); mkdirSync(join(cfg, 'fluigctl'), { recursive: true });
+  writeFileSync(join(cfg, 'fluigctl', 'servers.json'), JSON.stringify({ version: 1, servers: { hml: { host: 'hml.invalid', port: 8080, ssl: false, username: 'u', companyId: 1, userCode: 'u', passwordEnv: 'X_SEM_USO_NOS_TESTES' } } }), { mode: 0o600 });
+  chmodSync(join(cfg, 'fluigctl', 'servers.json'), 0o600);
+  const git = (...a: string[]) => execFileSync('git', ['-C', proj, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { stdio: 'pipe' });
+  git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'base');
+  writeFileSync(join(proj, 'datasets', 'dsA.js'), 'function createDataset() {}\n');
+  writeFileSync(join(proj, 'workflow', 'scripts', 'p.servicetask1.js'), 'function servicetask1() {}\n');
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const rodar = (args: string[], ambiente: Record<string, string> = {}) => spawnSync(process.execPath, [new URL('../../bin/fluigctl.js', import.meta.url).pathname, ...args], { cwd: proj, env: { ...process.env, XDG_STATE_HOME: estado, XDG_CONFIG_HOME: cfg, ...ambiente }, input: '', encoding: 'utf8' });
+  const lerPropostasDoDisco = () => { const r = rodar(['proposals', '--todas', '--json']); return JSON.parse(r.stdout) as Array<Record<string, unknown>>; };
+  return { proj, rodar, lerPropostasDoDisco, estado };
+}
+
+test('digital: muda quando o arquivo muda, e some junto com ele', (t) => {
+  const { proj } = projetoGit(t);
+  const antes = digitalDoItem(proj, proj, 'dataset:datasets/dsA.js');
+  assert.match(antes, /^[a-f0-9]{64}$/);
+  assert.equal(digitalDoItem(proj, proj, 'dataset:datasets/dsA.js'), antes, 'estável');
+  writeFileSync(join(proj, 'datasets', 'dsA.js'), 'function createDataset() { return 1; }\n');
+  assert.notEqual(digitalDoItem(proj, proj, 'dataset:datasets/dsA.js'), antes);
+  assert.equal(digitalDoItem(proj, proj, 'dataset:datasets/naoExiste.js'), 'ausente');
+  assert.match(digitalDoItem(proj, proj, 'process:p'), /^[a-f0-9]{64}$/, 'os scripts do processo contam');
+  assert.equal(digitalDoItem(proj, proj, 'process:outro'), 'ausente');
+});
+
+test('política: padrão, gravar, e arquivo estragado exige aprovação em vez de abrir mão dela', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'politica-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const arquivo = join(dir, 'x', 'policy.json');
+  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'nenhuma' });
+  gravarPolitica({ aprovacao: 'todas' }, arquivo);
+  assert.equal(statSync(arquivo).mode & 0o777, 0o600);
+  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'todas' });
+  writeFileSync(arquivo, '{ isto não é json');
+  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'todas' });
+  writeFileSync(arquivo, '{"aprovacao":"qualquer"}');
+  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'nenhuma' }, 'valor desconhecido vale como o padrão');
+  assert.throws(() => gravarPolitica({ aprovacao: 'talvez' as never }, arquivo), /nenhuma|todas/);
+});
+
+test('fluigctl propose: o que muda no git vira proposta, o resto é recusado, e nada vai ao servidor', (t) => {
+  const { rodar, lerPropostasDoDisco, proj } = projetoGit(t);
+  const ok = rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /Proposta [a-f0-9]{8} · pendente · Publicar dataset datasets\/dsA\.js em hml/);
+  assert.match(ok.stdout, /Nada foi enviado ao servidor\./);
+  const [p] = lerPropostasDoDisco();
+  assert.deepEqual([p!['tipo'], p!['servidor'], p!['ator'], p!['estado']], ['publicar', 'hml', 'agente', 'pendente']);
+  assert.deepEqual((p!['pedido'] as { itens: string[] }).itens, ['dataset:datasets/dsA.js']);
+  assert.match(Object.values(p!['digitais'] as Record<string, string>)[0]!, /^[a-f0-9]{64}$/);
+  assert.equal(p!['projeto'], proj);
+  const processo = rodar(['propose', 'push', 'process', 'p', '--server', 'hml', '--json']);
+  assert.equal(processo.status, 0, processo.stderr);
+  assert.deepEqual((JSON.parse(processo.stdout) as { pedido: { itens: string[] } }).pedido.itens, ['process:p']);
+  const fora = rodar(['propose', 'push', 'dataset', 'datasets/naoMudou.js', '--server', 'hml']);
+  assert.equal(fora.status, 6);
+  assert.match(fora.stderr, /não está entre as mudanças do git/);
+  assert.equal(rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'nao-cadastrado']).status !== 0, true, 'servidor desconhecido');
+  assert.equal(rodar(['propose', 'push', 'banana', 'x', '--server', 'hml']).status, 2);
+  assert.equal(rodar(['propose', 'push', 'dataset', '--server', 'hml']).status, 2, 'sem alvo');
+});
+
+test('fluigctl propose request: mover e cancelar com as mesmas regras da tela', (t) => {
+  const { rodar, lerPropostasDoDisco } = projetoGit(t);
+  const mover = rodar(['propose', 'request', 'move', '77', '--to', '7', '--from', '8', '--comment', 'refaturar', '--server', 'hml', '--json']);
+  assert.equal(mover.status, 0, mover.stderr);
+  assert.deepEqual((JSON.parse(mover.stdout) as { pedido: unknown }).pedido, { acao: 'mover', numero: 77, para: 7, de: 8, comentario: 'refaturar' });
+  const cancelar = rodar(['propose', 'request', 'cancel', '77', '--comment', 'duplicada', '--server', 'hml', '--json']);
+  assert.deepEqual((JSON.parse(cancelar.stdout) as { pedido: unknown }).pedido, { acao: 'cancelar', numero: 77, comentario: 'duplicada' });
+  assert.equal(rodar(['propose', 'request', 'cancel', '77', '--server', 'hml']).status, 2, 'cancelar exige o motivo');
+  assert.equal(rodar(['propose', 'request', 'move', '77', '--server', 'hml']).status, 2, 'mover exige o destino');
+  for (const ruim of ['0', 'x', '1.5']) assert.equal(rodar(['propose', 'request', 'move', ruim, '--to', '7', '--server', 'hml']).status, 2, ruim);
+  assert.notEqual(rodar(['propose', 'request', 'move', '-3', '--to', '7', '--server', 'hml']).status, 0, 'número negativo'); // vira opção desconhecida
+  assert.equal(lerPropostasDoDisco().length, 2);
+});
+
+test('política "todas": o agente é barrado numa escrita em servidor e orientado a propor; simulação, leitura e propor passam; humano e produção seguem as regras de sempre', (t) => {
+  const { rodar, lerPropostasDoDisco, estado } = projetoGit(t);
+  assert.equal(rodar(['policy']).stdout.includes('aprovacao: nenhuma'), true);
+  assert.match(rodar(['policy', '--aprovacao', 'todas']).stdout, /aprovacao: todas/);
+  const barrado = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
+  assert.equal(barrado.status, 5);
+  assert.match(barrado.stderr, /exige a aprovação da pessoa/);
+  assert.match(barrado.stderr, /fluigctl propose push dataset datasets\/dsA\.js --server hml/, 'diz o comando para propor');
+  const movido = rodar(['request', 'move', '5', '--to', '7', '--server', 'hml']);
+  assert.equal(movido.status, 5);
+  // Simulação e leitura não são barradas (aqui falham por não haver senha, não pela política).
+  assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml', '--dry-run']).stderr, /aprovação da pessoa/);
+  assert.doesNotMatch(rodar(['request', 'diagnose', '5', '--server', 'hml']).stderr, /aprovação da pessoa/);
+  assert.equal(rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'hml']).status, 0, 'propor sempre passa');
+  assert.equal(lerPropostasDoDisco().length, 1);
+  // Quem se declara humano segue as regras de sempre (aqui, sem a senha cadastrada, falha por isso).
+  assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml'], { FLUIGCTL_ATOR: 'humano' }).stderr, /aprovação da pessoa/);
+  // A recusa fica no diário, visível na aba Atividade.
+  const linhas = readFileSync(join(estado, 'fluigctl', 'atividade', 'diario.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { comando: string; estado: string; codigo?: number; mensagem?: string });
+  const recusas = linhas.filter((l) => l.codigo === 5 && /aprovação/.test(l.mensagem ?? ''));
+  assert.deepEqual(recusas.map((l) => l.comando), ['push dataset', 'request move']);
+});
+
+test('proposals: lista, mostra, espera a decisão e sai com o código certo', async (t) => {
+  const { rodar, estado } = projetoGit(t);
+  const antes = process.env['XDG_STATE_HOME']; process.env['XDG_STATE_HOME'] = estado;
+  t.after(() => { if (antes === undefined) delete process.env['XDG_STATE_HOME']; else process.env['XDG_STATE_HOME'] = antes; });
+  assert.equal(rodar(['proposals']).stdout.trim(), 'Nenhuma proposta.');
+  const p = criarProposta(dados());
+  const outra = criarProposta(dados({ titulo: 'outra' }));
+  assert.match(rodar(['proposals', 'show', p.id]).stdout, new RegExp(`Proposta ${p.id} · pendente`));
+  assert.equal(rodar(['proposals', 'show', 'ffffffff']).status, 3);
+  // wait: pendente até o limite dá 6; decidida como executada dá 0; recusada dá 1.
+  assert.equal(rodar(['proposals', 'wait', p.id, '--timeout', '1']).status, 6);
+  decidirProposta(p.id, 'executada', 'dataset dsA: atualizado');
+  const feita = rodar(['proposals', 'wait', p.id]);
+  assert.equal(feita.status, 0);
+  assert.match(feita.stdout, /executada.*resultado: dataset dsA: atualizado/s);
+  decidirProposta(outra.id, 'recusada', 'não é isso');
+  const recusada = rodar(['proposals', 'wait', outra.id]);
+  assert.equal(recusada.status, 1);
+  assert.match(recusada.stdout, /motivo: não é isso/);
+  // Espera de verdade: a decisão chega enquanto o comando aguarda (função de espera trocada para não demorar).
+  const terceira = criarProposta(dados({ titulo: 'terceira' }));
+  let voltas = 0;
+  const logs: string[] = []; const original = console.log; console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
+  try { await comandoProposals(['wait', terceira.id], { esperar: async () => { if (++voltas === 2) decidirProposta(terceira.id, 'executada', 'ok'); } }); } finally { console.log = original; process.exitCode = 0; }
+  assert.equal(voltas, 2);
+  assert.match(logs.join('\n'), /executada/);
+  for (const ruim of [['wait'], ['show'], ['wait', terceira.id, '--timeout', '0'], ['banana']]) await assert.rejects(comandoProposals(ruim), /uso|--timeout/, ruim.join(' '));
+});

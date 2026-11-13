@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+
+import { lerDiario } from '../src/diario.js';
+import { ErroFluigctl } from '../src/errors.js';
+import { criarProposta, digitalDoItem, lerProposta } from '../src/propostas.js';
+import { startWebApp } from '../src/web/server.js';
+
+const SENHA = 'senha-do-ambiente';
+
+async function fixture(t: test.TestContext, falhaNoDataset = false) {
+  const home = mkdtempSync(join(tmpdir(), 'web-prop-')), root = join(home, 'project'), config = join(home, 'config');
+  const estadoAntes = process.env['XDG_STATE_HOME'];
+  process.env['XDG_STATE_HOME'] = join(home, 'estado');
+  const escreve = (c: string, texto: string) => { mkdirSync(dirname(join(root, c)), { recursive: true }); writeFileSync(join(root, c), texto); };
+  mkdirSync(root, { recursive: true });
+  execFileSync('git', ['-C', root, 'init', '-q', '-b', 'main']);
+  execFileSync('git', ['-C', root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'base']);
+  escreve('datasets/dsA.js', 'function createDataset() {}\n');
+  const chamadas: string[] = [];
+  const dataset = async (o: { dryRun?: boolean; senha?: string }) => {
+    chamadas.push(`dataset ${o.dryRun ? 'dry' : 'real'}`);
+    if (falhaNoDataset && !o.dryRun) throw new ErroFluigctl('dataset: o servidor recusou', 7);
+    return { nome: 'dsA', acao: 'update', bytes: 30, jaIgual: false, conferido: !o.dryRun };
+  };
+  const mover = async (_o: unknown, numero: number, para: number, _c: unknown, _m: unknown, simular: boolean) => {
+    chamadas.push(`mover ${numero}→${para} ${simular ? 'dry' : 'real'}`);
+    return { de: { sequencia: 2, estado: 8, nomeEstado: 'Tratar erro', ativo: true, thread: 0, quando: '', tarefas: [{ responsavel: 'Pool:Group:suporte', status: 0, observacao: '' }] }, assumida: true };
+  };
+  const cancelar = async (_o: unknown, numero: number, _motivo: string, simular: boolean) => { chamadas.push(`cancelar ${numero} ${simular ? 'dry' : 'real'}`); return { id: numero, processId: 'p', versao: 5, status: 1, movimentos: [], campos: {} }; };
+  const ler = async () => ({ id: 77, processId: 'p', versao: 5, status: 0, campos: {}, movimentos: [{ sequencia: 2, estado: 8, nomeEstado: 'Tratar erro', ativo: false, thread: 0, quando: '', tarefas: [] }, { sequencia: 3, estado: 7, nomeEstado: 'Envia ao RM', ativo: true, thread: 0, quando: '', tarefas: [] }] });
+  const app = await startWebApp(root, {
+    servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
+    rm: { servers: { directory: config } }, sqlHistory: { directory: join(home, 'hist') }, history: { directory: join(home, 'operations') },
+    mudancas: { push: { dataset: dataset as never } },
+    acoes: { mover: mover as never, cancelar: cancelar as never, ler: ler as never },
+  });
+  const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
+  const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
+  const get = (caminho: string) => fetch(url.origin + caminho, { headers });
+  t.after(async () => { await app.close(); if (estadoAntes === undefined) delete process.env['XDG_STATE_HOME']; else process.env['XDG_STATE_HOME'] = estadoAntes; rmSync(home, { recursive: true, force: true }); });
+  async function cadastrar(nome: string, prod = false) {
+    const lista = await (await get('/api/servers')).json();
+    const r = await post('/api/servers/save', { revision: lista.revision, mode: 'create', name: nome, host: `${nome}.exemplo`, port: 8080, ssl: false, username: 'u', password: SENHA, prod });
+    assert.equal(r.status, 200, await r.clone().text());
+    return (await (await get('/api/servers')).json()) as { revision: string };
+  }
+  const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
+  const proporDataset = (servidor = 'hml') => criarProposta({ ator: 'agente', projeto: root, servidor, tipo: 'publicar', titulo: `Publicar dataset datasets/dsA.js em ${servidor}`, pedido: { itens: ['dataset:datasets/dsA.js'] }, digitais: { 'dataset:datasets/dsA.js': digitalDoItem(root, root, 'dataset:datasets/dsA.js') } });
+  const proporMover = (servidor = 'hml') => criarProposta({ ator: 'agente', projeto: root, servidor, tipo: 'solicitacao', titulo: `Mover a solicitação 77 em ${servidor}`, pedido: { acao: 'mover', numero: 77, para: 7, de: 8, comentario: 'refaturar' }, digitais: {} });
+  return { post, cadastrar, contexto, chamadas, root, escreve, proporDataset, proporMover };
+}
+
+test('propostas na tela: listar, simular não escreve, aprovar executa pelo caminho de sempre e fecha a proposta', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const p = h.proporDataset();
+  const ls = await (await h.post('/api/propostas/listar', {})).json();
+  assert.deepEqual(ls.propostas.map((x: { id: string }) => x.id), [p.id]);
+  const corpo = { id: p.id, server: 'hml', revision: lista.revision };
+  const sim = await (await h.post('/api/propostas/executar', { ...corpo, simular: true }, ctx)).json();
+  assert.deepEqual([sim.simulado, sim.resultados.map((r: { estado: string }) => r.estado), sim.proposta.estado], [true, ['ok'], 'pendente']);
+  assert.deepEqual(h.chamadas, ['dataset dry'], 'simular não escreve');
+  assert.equal(lerProposta(p.id)!.estado, 'pendente');
+  h.chamadas.length = 0;
+  const feita = await (await h.post('/api/propostas/executar', { ...corpo, simular: false }, ctx)).json();
+  assert.equal(feita.proposta.estado, 'executada');
+  assert.match(feita.proposta.resultado, /^dsA: atualizado · 30 bytes/);
+  assert.deepEqual(h.chamadas, ['dataset real']);
+  assert.equal(lerProposta(p.id)!.estado, 'executada');
+  // Decidida, não se executa de novo.
+  const outra = await h.post('/api/propostas/executar', { ...corpo, simular: false }, ctx);
+  assert.equal(outra.status, 409);
+  assert.match((await outra.json()).error, /já foi decidida \(executada\)/);
+  assert.deepEqual(h.chamadas, ['dataset real'], 'nada foi enviado de novo');
+  // O diário mostra a decisão da pessoa ao lado do que o agente propôs.
+  const diario = lerDiario({ limite: 1000 }).entradas.filter((e) => e.ator === 'tela');
+  assert.ok(diario.some((e) => e.comando === 'Proposta · aprovar' && e.estado === 'ok' && e.args === p.id));
+});
+
+test('propostas na tela: conexão errada, outro projeto e arquivo que mudou depois da proposta são recusados sem escrever', async (t) => {
+  const h = await fixture(t);
+  await h.cadastrar('hml'); const lista = await h.cadastrar('outra'); const ctx = await h.contexto();
+  const p = h.proporDataset();
+  const errada = await h.post('/api/propostas/executar', { id: p.id, server: 'outra', revision: lista.revision, simular: true }, ctx);
+  assert.equal(errada.status, 409);
+  assert.match((await errada.json()).error, /para hml: escolha essa conexão/);
+  const alheia = criarProposta({ ator: 'agente', projeto: '/outro/projeto', servidor: 'hml', tipo: 'publicar', titulo: 'x', pedido: { itens: ['dataset:datasets/dsA.js'] }, digitais: {} });
+  const outroProjeto = await h.post('/api/propostas/executar', { id: alheia.id, server: 'hml', revision: lista.revision, simular: true }, ctx);
+  assert.equal(outroProjeto.status, 409);
+  assert.match((await outroProjeto.json()).error, /é do projeto \/outro\/projeto/);
+  // O agente mexe no arquivo depois de propor: a pessoa não aprova o que não viu.
+  h.escreve('datasets/dsA.js', 'function createDataset() { return "mudou depois"; }\n');
+  for (const simular of [true, false]) {
+    const mudou = await h.post('/api/propostas/executar', { id: p.id, server: 'hml', revision: lista.revision, simular }, ctx);
+    assert.equal(mudou.status, 409, `simular=${simular}`);
+    assert.match((await mudou.json()).error, /dsA\.js mudou depois que o agente propôs/);
+  }
+  assert.deepEqual(h.chamadas, []);
+  assert.equal(lerProposta(p.id)!.estado, 'pendente', 'continua pendente: dá para recusar');
+});
+
+test('propostas na tela: produção pede a senha digitada para aprovar, e a senha errada não decide nada', async (t) => {
+  const h = await fixture(t);
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const p = h.proporDataset('producao');
+  const corpo = { id: p.id, server: 'producao', revision: lista.revision };
+  assert.equal((await h.post('/api/propostas/executar', { ...corpo, simular: true }, ctx)).status, 200, 'simular é livre');
+  assert.equal((await h.post('/api/propostas/executar', { ...corpo, simular: false }, ctx)).status, 400, 'sem senha');
+  const errada = await h.post('/api/propostas/executar', { ...corpo, simular: false, senha: 'errada' }, ctx);
+  assert.equal(errada.status, 403);
+  assert.ok(!JSON.stringify(await errada.json()).includes('errada'));
+  assert.equal(lerProposta(p.id)!.estado, 'pendente');
+  assert.deepEqual(h.chamadas, ['dataset dry']);
+  const certa = await (await h.post('/api/propostas/executar', { ...corpo, simular: false, senha: SENHA }, ctx)).json();
+  assert.equal(certa.proposta.estado, 'executada');
+  assert.ok(!JSON.stringify(lerProposta(p.id)).includes(SENHA));
+});
+
+test('propostas na tela: falha ao publicar fecha como "falhou" com o motivo; recusar guarda o motivo e não se decide de novo', async (t) => {
+  const h = await fixture(t, true);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const p = h.proporDataset();
+  const r = await (await h.post('/api/propostas/executar', { id: p.id, server: 'hml', revision: lista.revision, simular: false }, ctx)).json();
+  assert.equal(r.proposta.estado, 'falhou');
+  assert.match(r.proposta.resultado, /dsA: dataset: o servidor recusou/);
+  const q = h.proporDataset();
+  const rec = await (await h.post('/api/propostas/recusar', { id: q.id, motivo: 'não é para publicar agora' })).json();
+  assert.deepEqual([rec.proposta.estado, rec.proposta.resultado], ['recusada', 'não é para publicar agora']);
+  assert.equal((await h.post('/api/propostas/recusar', { id: q.id })).status, 409);
+  assert.equal((await h.post('/api/propostas/executar', { id: q.id, server: 'hml', revision: lista.revision, simular: true }, ctx)).status, 409, 'recusada não se executa');
+});
+
+test('propostas na tela: mover e cancelar uma solicitação simulam, executam pelos caminhos da tela e guardam a conferência', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const m = h.proporMover();
+  const sim = await (await h.post('/api/propostas/executar', { id: m.id, server: 'hml', revision: lista.revision, simular: true }, ctx)).json();
+  assert.deepEqual([sim.simulado, sim.de.nome, sim.assumida, sim.para], [true, 'Tratar erro', true, 7]);
+  assert.deepEqual(h.chamadas, ['mover 77→7 dry']);
+  h.chamadas.length = 0;
+  const feita = await (await h.post('/api/propostas/executar', { id: m.id, server: 'hml', revision: lista.revision, simular: false }, ctx)).json();
+  assert.equal(feita.proposta.estado, 'executada');
+  assert.match(feita.proposta.resultado, /^Movida\. Conferida: a etapa de origem saiu de cena; agora está em 7 "Envia ao RM"/);
+  assert.deepEqual(h.chamadas, ['mover 77→7 real']);
+  const c = criarProposta({ ator: 'agente', projeto: h.root, servidor: 'hml', tipo: 'solicitacao', titulo: 'Cancelar a solicitação 77 em hml', pedido: { acao: 'cancelar', numero: 77, comentario: 'duplicada' }, digitais: {} });
+  const cancelada = await (await h.post('/api/propostas/executar', { id: c.id, server: 'hml', revision: lista.revision, simular: false }, ctx)).json();
+  assert.equal(cancelada.proposta.estado, 'executada');
+  assert.match(cancelada.proposta.resultado, /^Cancelada/);
+});
+
+test('propostas na tela: as rotas exigem sessão e origem, e recusam campo fora do contrato', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const p = h.proporDataset();
+  for (const rota of ['listar', 'recusar', 'executar']) {
+    assert.equal((await h.post(`/api/propostas/${rota}`, {}, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
+  }
+  for (const ruim of [{ id: 'x' }, { id: '../../x' }, { id: p.id, extra: 1 }, { id: p.id, motivo: 'x'.repeat(301) }, { id: 'ffffffff' }]) {
+    const r = await h.post('/api/propostas/recusar', ruim);
+    assert.ok([400, 404].includes(r.status), JSON.stringify(ruim));
+  }
+  for (const ruim of [{ id: p.id, server: 'hml', revision: lista.revision }, { id: p.id, server: 'hml', revision: lista.revision, simular: 'sim' }, { id: p.id, server: 'hml', revision: lista.revision, simular: true, extra: 1 }]) assert.equal((await h.post('/api/propostas/executar', ruim, ctx)).status, 400, JSON.stringify(ruim));
+  assert.equal((await h.post('/api/propostas/listar', { extra: 1 })).status, 400);
+  assert.equal(lerProposta(p.id)!.estado, 'pendente');
+});

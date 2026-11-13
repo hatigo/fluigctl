@@ -48,4 +48,6 @@ test('a skill de suporte cobre os comandos de suporte e a regra de que escrever 
   const suporte = readFileSync(join(SKILLS_DIR, 'fluig-support', 'SKILL.md'), 'utf8');
   for (const comando of ['request stuck', 'request health', 'request find', 'request diagnose', 'request show', 'logs summary', 'request move', 'request cancel', '--rat', 'fluigctl activity']) assert.ok(suporte.includes(comando), `a skill de suporte menciona "${comando}"`);
   assert.match(suporte, /never in production/i);
+  // As duas skills ensinam o caminho de propor quando a política exige aprovação.
+  for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl propose/, `${nome} ensina a propor`);
 });

@@ -1,0 +1,101 @@
+import { resolve } from 'node:path';
+
+import { raizDoRepositorio } from '../commands/changed.js';
+import { registrar as registrarNoDiario } from '../diario.js';
+import { decidirProposta, digitalDoItem, lerProposta, listarPropostas, type PedidoDePublicacao, type PedidoDeSolicitacao, type Proposta } from '../propostas.js';
+import { ProjectError, type openProject } from './project.js';
+
+/**
+ * As propostas na tela (aba Pendentes): a pessoa vê o que o agente propôs, simula o que mudaria agora e aprova ou recusa. Aprovar executa
+ * pelos mesmos caminhos de Publicar mudanças e das ações do suporte (simulação, senha digitada em produção, histórico, diário), nunca por
+ * outro processo; o que vale é o que está guardado na proposta, não o que o navegador mandar.
+ */
+type Projeto = ReturnType<typeof openProject>;
+interface Executor {
+  executar(project: Projeto, body: unknown): Promise<{ simulado: boolean; producao: boolean; resultados: Array<{ id: string; rotulo: string; estado: string; resumo: string }> }>;
+}
+interface Acoes { acao(body: unknown): Promise<Record<string, unknown>> }
+
+const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
+const so = (body: unknown, permitidas: string[]): Record<string, unknown> => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Campos inválidos.');
+  if (Object.keys(body).some((k) => !permitidas.includes(k))) return fail(400, 'Campos inválidos.');
+  return body as Record<string, unknown>;
+};
+const ID = /^[a-f0-9]{8}$/;
+
+export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
+  let ocupada = false;
+  const pendente = (id: unknown): Proposta => {
+    if (typeof id !== 'string' || !ID.test(id)) return fail(400, 'Proposta inválida.');
+    const p = lerProposta(id);
+    if (!p) return fail(404, 'Essa proposta não existe mais.');
+    if (p.estado !== 'pendente') return fail(409, `Essa proposta já foi decidida (${p.estado}).`);
+    return p;
+  };
+  const diario = (p: Proposta, acao: string, estado: 'ok' | 'erro', mensagem: string): void => registrarNoDiario({ ator: 'tela', comando: `Proposta · ${acao}`, efeito: 'leitura', simulacao: false, servidor: p.servidor, projeto: p.projeto, args: p.id, estado, mensagem });
+
+  return {
+    /** Todas as propostas, as pendentes primeiro. Só lê. */
+    listar(body: unknown) { so(body, []); return { propostas: listarPropostas() }; },
+
+    recusar(body: unknown) {
+      const b = so(body, ['id', 'motivo']);
+      const p = pendente(b['id']);
+      if (b['motivo'] !== undefined && (typeof b['motivo'] !== 'string' || b['motivo'].length > 300)) return fail(400, 'O motivo tem até 300 caracteres.');
+      const motivo = typeof b['motivo'] === 'string' && b['motivo'].trim() ? b['motivo'].trim() : 'Recusada pela pessoa.';
+      const nova = decidirProposta(p.id, 'recusada', motivo);
+      diario(p, 'recusar', 'ok', `${p.titulo}: ${motivo}`);
+      return { proposta: nova };
+    },
+
+    /**
+     * Simula (não escreve) ou executa a proposta. Só vale na conexão e no projeto em que foi proposta, e só se os arquivos continuam como
+     * estavam quando foi proposta. Executar em produção pede a senha digitada, como em qualquer outra escrita da tela.
+     */
+    async executar(project: Projeto, body: unknown) {
+      const b = so(body, ['id', 'server', 'revision', 'simular', 'senha']);
+      const p = pendente(b['id']);
+      if (typeof b['simular'] !== 'boolean') return fail(400, 'Diga se é só simulação.');
+      const simular = b['simular'];
+      if (b['server'] !== p.servidor) return fail(409, `Essa proposta é para ${p.servidor}: escolha essa conexão no Contexto.`);
+      if (ocupada) return fail(409, 'Há uma proposta sendo executada. Aguarde.');
+      ocupada = true;
+      try {
+        const base = { server: p.servidor, revision: b['revision'], simular, ...(typeof b['senha'] === 'string' ? { senha: b['senha'] } : {}) };
+        let r: Record<string, unknown>;
+        let falhou: string | undefined;
+        if (p.tipo === 'publicar') {
+          const pedido = p.pedido as PedidoDePublicacao;
+          if (resolve(p.projeto) !== resolve(project.root)) return fail(409, `Essa proposta é do projeto ${p.projeto}: abra esse workspace.`);
+          const raiz = raizDoRepositorio(project.root);
+          for (const item of pedido.itens) {
+            if (digitalDoItem(raiz, project.root, item) !== p.digitais[item]) return fail(409, `${item.replace(/^[a-z]+:/, '')} mudou depois que o agente propôs. Peça uma nova proposta para aprovar o que está agora.`);
+          }
+          const res = await mudancas.executar(project, { ...base, itens: pedido.itens, ...(pedido.desde ? { desde: pedido.desde } : {}) });
+          r = res as unknown as Record<string, unknown>;
+          const ruins = res.resultados.filter((x) => x.estado === 'erro' || x.estado === 'pasta');
+          falhou = ruins.length ? ruins.map((x) => `${x.rotulo}: ${x.resumo}`).join(' | ') : undefined;
+          if (!simular && !falhou) r = { ...r, resumo: res.resultados.map((x) => `${x.rotulo}: ${x.resumo}`).join(' | ') };
+        } else {
+          const pedido = p.pedido as PedidoDeSolicitacao;
+          r = await acoes.acao({ ...base, numero: pedido.numero, acao: pedido.acao === 'mover' ? 'mover' : 'cancelar', ...(pedido.para === undefined ? {} : { para: pedido.para }), ...(pedido.de === undefined ? {} : { de: pedido.de }), ...(pedido.comentario ? { comentario: pedido.comentario } : {}) });
+          const c = r['conferencia'] as { texto?: string } | undefined;
+          if (!simular) r = { ...r, resumo: `${pedido.acao === 'mover' ? 'Movida' : 'Cancelada'}${c?.texto ? `. ${c.texto}` : ''}` };
+        }
+        if (simular) return { ...r, proposta: p };
+        const resultado = falhou ?? String(r['resumo'] ?? 'Executada.');
+        const nova = decidirProposta(p.id, falhou ? 'falhou' : 'executada', resultado);
+        diario(p, 'aprovar', falhou ? 'erro' : 'ok', `${p.titulo}: ${resultado}`);
+        return { ...r, proposta: nova };
+      } catch (erro) {
+        // Recusas antes de escrever (senha, conferências) deixam a proposta pendente; falha do servidor numa execução real pode ter escrito:
+        // a proposta fecha como falhou, para não ser aprovada de novo às cegas.
+        if (erro instanceof ProjectError && erro.status >= 500 && b['simular'] === false) {
+          try { decidirProposta(p.id, 'falhou', `${erro.message} Confira o servidor antes de propor de novo.`); } catch { /* já decidida */ }
+        }
+        throw erro;
+      } finally { ocupada = false; }
+    },
+  };
+}

@@ -65,6 +65,8 @@ import { runWebApp } from './web/session.js';
 import { USO_DB, comandoDb } from './commands/db.js';
 import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_ACTIVITY, comandoActivity } from './commands/activity.js';
+import { USO_PROPOSE, comandoPolicy, comandoPropose, comandoProposals } from './commands/propose.js';
+import { lerPolitica } from './politica.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
@@ -186,6 +188,7 @@ ${USO_SQL}
 
 ${USO_LINT}
 ${USO_ACTIVITY}
+${USO_PROPOSE}
 
 ${USO_COMPARE}
 
@@ -1695,6 +1698,9 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'changed') return comandoChanged(argv.slice(1));
   if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'activity') return comandoActivity(argv.slice(1));
+  if (comando === 'propose') return comandoPropose(argv.slice(1));
+  if (comando === 'proposals') return comandoProposals(argv.slice(1));
+  if (comando === 'policy') return comandoPolicy(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));
   if (comando === 'usages') return comandoUsages(argv.slice(1));
@@ -1715,7 +1721,14 @@ async function comDiario(argv: string[]): Promise<void> {
   if (!primeira || primeira === '--help' || primeira === '-h' || primeira === 'help' || primeira === 'activity') return main(argv);
   const inicio = Date.now();
   const d = descreverComando(argv);
-  const base = { ator: detectarAtor(), comando: d.comando, efeito: d.efeito, simulacao: d.simulacao, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args };
+  const ator = detectarAtor();
+  // Com a política "todas", um agente não escreve em servidor: propõe, e a pessoa aprova na tela.
+  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao && lerPolitica().aprovacao === 'todas') {
+    const erro = new ErroFluigctl(`esta escrita em servidor exige a aprovação da pessoa (política "aprovacao: todas"). Proponha com: fluigctl propose ${argv.join(' ')}  — e peça para ela aprovar em fluigctl ui → Pendentes`, 5);
+    registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: 'exige aprovação (política todas)', ms: 0 });
+    throw erro;
+  }
+  const base = { ator, comando: d.comando, efeito: d.efeito, simulacao: d.simulacao, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args };
   if (d.efeito === 'sessao') registrar({ ...base, estado: 'iniciado' });
   try {
     await main(argv);

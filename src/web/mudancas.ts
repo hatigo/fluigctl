@@ -65,7 +65,7 @@ const MAX_ERROS = 5, TRAVA_MS = 60_000;
 /** A ordem de publicação: o que os outros usam vem antes (dataset antes do processo e do diagrama que o chamam). */
 const ORDEM: Record<string, number> = { dataset: 1, form: 2, mechanism: 3, event: 4, process: 5, diagram: 6, widget: 7, layout: 8 };
 
-function itemDe(a: Artefato, servidor: string): ItemDeMudanca | undefined {
+export function itemDe(a: Artefato, servidor: string): ItemDeMudanca | undefined {
   const comando = comandoSugerido(a, servidor);
   const base = { comando, suportado: true, ordem: 99 };
   switch (a.tipo) {
