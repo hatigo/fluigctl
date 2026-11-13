@@ -130,7 +130,17 @@ export async function montarFila(dados: DadosDaFila, agora: number, opc: { parad
     itens.push({ id, processId: a.processId, versao: a.versao, ...(versaoEmUso === undefined ? {} : { versaoEmUso }), desatualizada, marcas: MARCAS.filter((m) => marcas.has(m)), idadeMs: Number.isFinite(desdeMin) ? agora - desdeMin : 0, estados: [], responsaveis: [...new Set(responsaveis)], ...(ultimaFalha?.tentativa !== undefined && falhouAqui ? { tentativaDaFalha: ultimaFalha.tentativa } : {}), ...(ultimaFalha && falhouAqui && causaDaFalha(ultimaFalha.texto) ? { causa: causaDaFalha(ultimaFalha.texto), causaChave: chaveDaCausa(causaDaFalha(ultimaFalha.texto)) } : {}) });
   }
   itens.sort((x, y) => y.idadeMs - x.idadeMs || x.id - y.id);
-  for (const i of itens.slice(0, opc.nomesAte ?? itens.length)) i.estados = await Promise.all((estadosNum.get(i.id) ?? []).map((e) => nomeDe(i.processId, i.versao, e)));
+  const mostrados = itens.slice(0, opc.nomesAte ?? itens.length);
+  // Uma consulta por processo e versão (não por item), no máximo 4 ao mesmo tempo.
+  const pares = [...new Set(mostrados.map((i) => `${i.processId}:${i.versao}`))];
+  let proximo = 0;
+  await Promise.all(Array.from({ length: Math.min(4, pares.length) }, async () => {
+    while (proximo < pares.length) {
+      const par = pares[proximo++]!, corte = par.lastIndexOf(':');
+      if (!nomes.has(par)) nomes.set(par, await dados.nomesDeEstado(par.slice(0, corte), Number(par.slice(corte + 1))).catch(() => new Map<number, string>()));
+    }
+  }));
+  for (const i of mostrados) i.estados = await Promise.all((estadosNum.get(i.id) ?? []).map((e) => nomeDe(i.processId, i.versao, e)));
   return { abertas: abertas.size, itens, porMarca, desatualizadas };
 }
 
@@ -143,12 +153,13 @@ export async function carregarDados(server: Server, senha: string, processId?: s
   let versoes: Record<string, unknown>[] | undefined;
   const consulta = async (nome: string, restricoes: Restricao[], campos?: string[]): Promise<Array<Record<string, unknown>>> =>
     (await consultarDataset(url, cookie, { nome, restricoes, ...(campos ? { campos } : {}) }))?.linhas ?? [];
-  const [abertas, movimentosAtivos, tarefasAbertas, falhas] = [
-    await consulta('workflowProcess', [igual('status', '0'), ...(processId ? [igual('processId', processId)] : [])]),
-    await consulta('processHistory', [igual('active', 'true')]),
-    await consulta('processTask', [igual('status', '0')]),
-    await consulta('processTask', [{ campo: 'taskObservation', inicial: 'Atividade de serviço executada com falha%', final: 'Atividade de serviço executada com falha%', tipo: 1, like: true }]),
-  ];
+  // As quatro leituras não dependem uma da outra: juntas levam o tempo da mais lenta, não a soma.
+  const [abertas, movimentosAtivos, tarefasAbertas, falhas] = await Promise.all([
+    consulta('workflowProcess', [igual('status', '0'), ...(processId ? [igual('processId', processId)] : [])]),
+    consulta('processHistory', [igual('active', 'true')]),
+    consulta('processTask', [igual('status', '0')]),
+    consulta('processTask', [{ campo: 'taskObservation', inicial: 'Atividade de serviço executada com falha%', final: 'Atividade de serviço executada com falha%', tipo: 1, like: true }]),
+  ]);
   return {
     abertas, movimentosAtivos, tarefasAbertas, falhas,
     nomesDeEstado: async (p, v) => new Map((await consulta('processState', [igual('processStatePK.processId', p), igual('processStatePK.version', String(v))])).map((e) => [num(e['processStatePK.sequence']), String(e['stateName'] ?? '')])),

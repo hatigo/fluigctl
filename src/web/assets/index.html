@@ -311,7 +311,7 @@
       </div>
     </section>
     <section id="suporte-panel" class="diag-panel" role="tabpanel" aria-labelledby="suporte-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">SUPORTE</span><h1>Solicitações</h1><p>A fila do que pede ajuda, à esquerda; ao escolher uma solicitação, o diagnóstico abre à direita. Só lê, inclusive em produção.</p></div></div>
+      <div class="page-heading"><div><span class="eyebrow">SUPORTE</span><h1>Solicitações</h1><p>A fila do que pede ajuda, à esquerda; ao escolher uma solicitação, o diagnóstico abre à direita. Ler é livre, inclusive em produção. Mover, repetir etapa e cancelar mostram o que muda antes de executar e, em produção, pedem a senha.</p></div></div>
       <div class="kind-switch" role="tablist" aria-label="Solicitações" hidden>
         <button id="diag-kind-fila" type="button" role="tab" aria-selected="true" aria-controls="diag-fila">Fila</button>
       </div>
@@ -376,6 +376,11 @@
             </details>
           </div>
           <div class="sup-dir" id="sup-detalhe">
+              <div class="sql-bar">
+                <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
+                <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>
+                <button id="diag-sol-run" type="button" class="button-primary" disabled>Diagnosticar</button>
+              </div>
             <p id="sup-vazio" class="directory-note">Escolha uma solicitação na fila ou digite o número.</p>
             <p id="sup-frase" class="sup-frase" hidden></p>
             <div id="sup-acoes" class="sup-acoes" hidden>
@@ -396,11 +401,6 @@
               <p><button id="sup-acao-confirmar" type="button" class="button-small button-primary" disabled>Confirmar</button> <button id="sup-acao-fechar" type="button" class="button-small">Fechar</button></p>
               <p id="sup-acao-resultado" class="feedback" role="status" aria-live="polite" hidden></p>
             </section>
-              <div class="sql-bar">
-                <label>Solicitação<input id="diag-sol-numero" type="number" min="1" step="1" aria-label="Número da solicitação"></label>
-                <label class="diag-check"><input type="checkbox" id="diag-sol-log"> Incluir o log do servidor</label>
-                <button id="diag-sol-run" type="button" class="button-primary" disabled>Diagnosticar</button>
-              </div>
               <p id="diag-sol-note" class="directory-note" hidden></p>
               <pre id="diag-sol-out" class="diag-log" tabindex="0" aria-label="Diagnóstico da solicitação"></pre>
               <details id="diag-sol-rat" class="sql-box" hidden>

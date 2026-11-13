@@ -198,6 +198,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("diag-log-follow").getAttribute("aria-pressed")'), 'true');
     await b.waitFor('/segunda/.test(document.getElementById("diag-log-out").textContent)');
     assert.equal(await texto('#diag-log-out'), '2026-11-11 10:00:00,000 ERROR [a] (t) primeira\n2026-11-11 10:00:05,000 WARN  [b] (t) segunda');
+    assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#diag-log-out span")].map(s=>[s.className,s.textContent.slice(24,29)]))')), [['log-erro', 'ERROR'], ['log-aviso', 'WARN ']], 'erro em vermelho e aviso em âmbar, só eles');
     assert.ok(posicoes.includes(10), 'a segunda leitura pediu só o que veio depois da posição 10');
     await b.click('#diag-log-follow');
     assert.equal(await b.evaluate('document.getElementById("diag-log-follow").getAttribute("aria-pressed")'), 'false');
@@ -425,6 +426,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("sup-acao-confirmar").disabled && document.getElementById("sup-acao-plano").hidden'), true, 'mudar o formulário invalida a simulação');
     await b.click('#sup-acao-simular');
     await b.waitFor('!document.getElementById("sup-acao-confirmar").disabled');
+    assert.equal(await texto('#sup-acao-confirmar'), 'Confirmar em hml', 'o botão diz onde vai escrever');
     await b.click('#sup-acao-confirmar');
     await b.waitFor('/Ação executada\\. Conferida: a etapa de origem saiu de cena; agora está em 7 "Envia ao RM"/.test(document.getElementById("diag-status").textContent)');
     assert.deepEqual(escritas, ['assumir 40 0', `mover 40 ${JSON.stringify({ movementSequence: 2, targetState: 7, formFields: {}, comment: 'refaturar' })}`]);

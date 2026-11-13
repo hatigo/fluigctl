@@ -725,3 +725,5 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .mud-novo-opcoes { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0; }
 .mud-novo-opcoes label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
 .mud-novo-opcoes input, .mud-novo-opcoes select { min-height: 32px; min-width: 220px; }
+.diag-log .log-erro { color: var(--danger); background: var(--danger-bg); }
+.diag-log .log-aviso { color: var(--warn); }

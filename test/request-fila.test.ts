@@ -25,6 +25,25 @@ function dados(parcial: Partial<DadosDaFila> = {}): DadosDaFila & { consultasDeN
 }
 const OPC = { paradaHumanaMs: 3 * D };
 
+test('fila: o nome das etapas é uma consulta por processo e versão, quatro por vez, e o resultado é o mesmo', async () => {
+  const abertas = Array.from({ length: 10 }, (_, i) => aberta(i + 1, `proc${i}`, 1));
+  let emVoo = 0, pico = 0;
+  const d = dados({
+    abertas,
+    movimentosAtivos: abertas.map((a, i) => mov(i + 1, 1, 12, 5 * D + i)),
+    tarefasAbertas: abertas.map((a, i) => tarefa(i + 1, 1, 'Pool:Group:suporte', 5 * D + i)),
+    nomesDeEstado: async () => { emVoo++; pico = Math.max(pico, emVoo); await new Promise((r) => setTimeout(r, 5)); emVoo--; return new Map([[12, 'Aprovar']]); },
+  });
+  const f = await montarFila(d, AGORA, { ...OPC, todas: true, nomesAte: 100 });
+  assert.equal(f.itens.length, 10);
+  assert.ok(f.itens.every((i) => i.estados.join() === 'Aprovar'), 'todos têm o nome da etapa');
+  assert.ok(pico > 1 && pico <= 4, `consultas ao mesmo tempo: ${pico} (esperado de 2 a 4)`);
+  // Dois itens do mesmo processo e versão pedem o nome uma vez só.
+  const d2 = dados({ abertas: [aberta(1, 'p', 9), aberta(2, 'p', 9)], movimentosAtivos: [mov(1, 1, 12, 5 * D), mov(2, 1, 12, 6 * D)], tarefasAbertas: [tarefa(1, 1, 'ana', 5 * D), tarefa(2, 1, 'ana', 6 * D)] });
+  await montarFila(d2, AGORA, { ...OPC, todas: true, nomesAte: 100 });
+  assert.deepEqual(d2.consultasDeNome, ['p:9']);
+});
+
 test('paraMs: m, h, d; o resto é recusado', () => {
   assert.deepEqual(['30m', '12h', '3d'].map(paraMs), [30 * MIN, 12 * H, 3 * D]);
   for (const ruim of ['3', 'd', '0d', '3 d', '3s', '-1d', '']) assert.throws(() => paraMs(ruim), (e) => e instanceof ErroFluigctl && e.codigo === 2, ruim);

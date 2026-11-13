@@ -212,7 +212,18 @@ export function initDiag({ $, api, context }) {
     if ($('diag-log-nivel').value) p.nivel = $('diag-log-nivel').value;
     return p;
   }
-  function renderLog() { $('diag-log-out').textContent = entries.join('\n'); $('diag-log-out').scrollTop = $('diag-log-out').scrollHeight; }
+  /** Só o que falhou chama atenção: ERROR/FATAL em vermelho e WARN em âmbar; o resto fica como está. O texto segue sendo `entradas.join("\n")`. */
+  const NIVEL_DO_LOG = /^\S+\s+\S+\s+(ERROR|FATAL|WARN)\b/;
+  function renderLog() {
+    const saida = $('diag-log-out'), parte = document.createDocumentFragment();
+    entries.forEach((entrada, i) => {
+      if (i > 0) parte.append('\n');
+      const nivel = NIVEL_DO_LOG.exec(entrada)?.[1];
+      if (!nivel) { parte.append(entrada); return; }
+      const span = document.createElement('span'); span.className = nivel === 'WARN' ? 'log-aviso' : 'log-erro'; span.textContent = entrada; parte.append(span);
+    });
+    saida.replaceChildren(parte); saida.scrollTop = saida.scrollHeight;
+  }
   function logProblem(r) {
     const note = $('diag-log-note');
     if (r.naoInstalado) { note.hidden = false; note.textContent = `${r.message} (a tela não instala: rode no terminal ${r.command}).`; status('O dataset de log não está instalado neste servidor.', 'error'); return true; }
@@ -257,7 +268,7 @@ export function initDiag({ $, api, context }) {
   /* ------------------------------ Ações que escrevem na solicitação (simular, ver o que muda, confirmar) ------------------------------ */
   let diagnosticoAtual = null, acaoAtual = null, planoFeito = false;
   const resultadoAcao = (texto, tom = 'info') => { const e = $('sup-acao-resultado'); e.hidden = !texto; e.textContent = texto; e.dataset.tone = tom; };
-  function fecharAcao() { acaoAtual = null; planoFeito = false; $('sup-acao').hidden = true; $('sup-acao-senha').value = ''; $('sup-acao-plano').hidden = true; $('sup-acao-confirmar').disabled = true; resultadoAcao(''); }
+  function fecharAcao() { $('sup-acao-confirmar').textContent = 'Confirmar'; acaoAtual = null; planoFeito = false; $('sup-acao').hidden = true; $('sup-acao-senha').value = ''; $('sup-acao-plano').hidden = true; $('sup-acao-confirmar').disabled = true; resultadoAcao(''); }
   /** O que cada botão pode fazer com o que o diagnóstico viu (o servidor ainda confere tudo de novo na hora). */
   function renderBotoesDeAcao(dg) {
     diagnosticoAtual = dg; fecharAcao();
@@ -317,6 +328,8 @@ export function initDiag({ $, api, context }) {
       $('sup-acao-plano').textContent = linhas.join('\n'); $('sup-acao-plano').hidden = false;
       $('sup-acao-senha-rotulo').hidden = !r.producao;
       planoFeito = true; $('sup-acao-confirmar').disabled = false; resultadoAcao('');
+      // O botão diz onde vai escrever: em hml e em produção a ação é a mesma, o destino não.
+      $('sup-acao-confirmar').textContent = `Confirmar em ${contextServer()}${contextIsProd() ? ' (PRODUÇÃO)' : ''}`;
     } catch (error) { invalidarPlano(); resultadoAcao(error.message, 'error'); }
     finally { $('sup-acao-simular').disabled = false; }
   }
@@ -665,7 +678,10 @@ export function initDiag({ $, api, context }) {
     if (!agrupar) { for (const i of itens) list.append(filaRow(i)); return; }
     const grupos = new Map();
     for (const i of itens) for (const [chave, nome] of agrupar(i)) { const g = grupos.get(chave) || { nome, membros: [] }; g.membros.push(i); grupos.set(chave, g); }
-    for (const { nome, membros } of [...grupos.values()].sort((x, y) => y.membros.length - x.membros.length || x.nome.localeCompare(y.nome))) {
+    // O que pede ajuda vem antes: por causa, o "sem causa registrada" é o último; por marca, a ordem das marcas (erro primeiro).
+    const modo = $('diag-fila-agrupar').value;
+    const prioridade = (g) => (modo === 'causa' ? (g.nome === RESTO ? 1 : 0) : modo === 'marca' ? (ORDEM_DAS_MARCAS.indexOf(g.chave) < 0 ? 99 : ORDEM_DAS_MARCAS.indexOf(g.chave)) : 0);
+    for (const { nome, membros } of [...grupos.entries()].map(([chave, g]) => ({ ...g, chave })).sort((x, y) => prioridade(x) - prioridade(y) || y.membros.length - x.membros.length || x.nome.localeCompare(y.nome))) {
       const d = el('details', 'diag-group'), sum = el('summary', '', `${membros.length} · ${nome}`), inner = el('ul', 'diag-list');
       d.open = abertosFila.has(nome) || grupos.size <= 3; d.addEventListener('toggle', () => { if (d.open) abertosFila.add(nome); else abertosFila.delete(nome); });
       for (const i of membros) inner.append(filaRow(i, $('diag-fila-agrupar').value === 'causa'));
@@ -695,7 +711,8 @@ export function initDiag({ $, api, context }) {
       if (!r.lentas.length) lentas.append(el('li', 'directory-note', 'Nenhuma chamada lenta no período lido.'));
       for (const x of r.lentas) {
         const li = el('li', 'diag-item'), sev = el('span', 'diag-sev', `${x.chamadas}×`), body = el('div');
-        sev.dataset.nivel = x.maiorSeg >= 10 ? 'erro' : x.maiorSeg >= 3 ? 'aviso' : 'info';
+        // Lenta não é falha: só o erro de dataset é vermelho; a chamada de 10 s ou mais é âmbar, as outras ficam neutras.
+        sev.dataset.nivel = x.maiorSeg >= 10 ? 'aviso' : 'info';
         body.append(el('div', 'diag-where', x.operacao), el('div', '', `soma ${segs(x.totalSeg)} · maior ${segs(x.maiorSeg)} · média ${segs(x.mediaSeg)}`));
         li.append(sev, body); lentas.append(li);
       }
