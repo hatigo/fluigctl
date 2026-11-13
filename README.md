@@ -1041,6 +1041,8 @@ A tela separa o que é do Fluig do que é do RM:
 Arquivos de texto abrem em abas independentes; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Trocar de aba preserva o rascunho. Um diagrama aberto aparece como mais uma aba (◇); sair dele por outra aba ou pelo × confere antes se há campos não salvos no painel do diagrama. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
 
 A gaveta **Operações** também carrega, sob demanda, um histórico local somente leitura dos últimos resultados terminais; ele não reabre recibos nem repete escritas.
+Entram nele as ações do suporte (mover, repetir etapa e cancelar uma solicitação) e cada item de **Publicar mudanças** enviado de verdade. **Conferido** só aparece
+quando o próprio comando releu o servidor (cancelar, mover, dataset); sem releitura o registro diz **Aceito pelo servidor**, e erro de comunicação é **Resultado incerto**.
 
 Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget|layout/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente ou cria um ausente com pasta-mãe/dataset/persistência revisáveis; processo existente recebe nova versão importada e liberada ou um processo ausente é criado com opção de liberar ou manter em edição; widget/layout envia o WAR e a instalação fica assíncrona. Produção continua exclusiva do terminal.
 
@@ -1434,7 +1436,9 @@ Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
   invalida a simulação. **Formulário** existente é atualizado, com a versão decidida pela comparação de campos (versão nova se houver campo novo,
   senão mantém a ativa); formulário que **não existe** no servidor é criado numa pasta que **você escolhe**, sempre:
   a simulação pede a pasta e mostra a árvore de pastas do servidor para navegar (só lê, vale em produção sem senha); com a pasta escolhida ela mostra
-  onde seria criado (pasta, dataset e persistência; pasta e persistência não se corrigem depois por atualização). **Widget e layout** sobem como `.war` (a instalação é assíncrona).
+  onde seria criado (pasta, dataset e tipo; nada disso se corrige depois por atualização). Na mesma caixa você pode dar o **nome do dataset**
+  (vazio = `ds<nome>`) e escolher o **tipo** (formulário, o padrão do Studio, ou lista, que ainda não foi testado num servidor real e a simulação avisa).
+  **Widget e layout** sobem como `.war` (a instalação é assíncrona).
   O que a simulação não resolve (formulário publicado ilegível, para escolher a versão) segue pelo terminal, com o comando na lista.
   Se o diagrama aponta para um formulário que só existe em outro servidor (o id do formulário muda de ambiente), o item falha com a
   mensagem do `push diagram`, e nada é enviado.

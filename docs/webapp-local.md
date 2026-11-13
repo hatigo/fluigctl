@@ -41,7 +41,7 @@ Não há execução de código, terminal, previews de HTML/imagens arbitrárias 
 
 A gaveta **Operações** reúne a apresentação dos recibos já retidos pelos domínios. Ela não mantém estado próprio, não cria bloqueio entre domínios e não transforma um recibo em autorização para repetir uma escrita.
 
-- **Histórico durável:** resultados terminais (`verified`, `failed`, `uncertain`) são gravados em `$XDG_STATE_HOME/fluigctl/operations/history.jsonl` (`0600`, diretório `0700`), com limite de 100 registros e sem payload/código/credenciais. **Carregar histórico local** lê apenas esse arquivo; o histórico não reabre recibos nem oferece ações de escrita.
+- **Histórico durável:** resultados terminais (`verified`, `accepted`, `failed`, `uncertain`) são gravados em `$XDG_STATE_HOME/fluigctl/operations/history.jsonl` (`0600`, diretório `0700`), com limite de 100 registros e sem payload/código/credenciais. **Carregar histórico local** lê apenas esse arquivo; o histórico não reabre recibos nem oferece ações de escrita.
 
 - **Retenção:** somente o último recibo retido em memória por domínio. Reiniciar o processo, limpar o sessionStorage ou perder o recibo exige conferir o destino no domínio antes de preparar outra operação. Não há histórico durável, fila, cancelamento pós-despacho ou promessa de lista completa.
 - **Preparação não é envio:** preparar/consultar é somente leitura. Quando o domínio retém um recibo de preparação ainda sem confirmação de despacho, ele aparece como pendente, nunca como “em andamento” ou “enviado”. Uma preparação ativa que ainda não gerou recibo não é listada na gaveta; a ausência de linha não prova que não há plano/pendência no domínio. Depois do despacho, a tela diferencia em andamento, conferido, falhou antes do envio e resultado incerto.

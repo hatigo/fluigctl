@@ -46,6 +46,9 @@ export interface ItemDeMudanca { id: string; tipo: string; rotulo: string; detal
 /** `pasta`: formulário novo, falta escolher a pasta de destino no servidor. */
 export interface ResultadoDoItem { id: string; rotulo: string; estado: 'ok' | 'erro' | 'nao-executado' | 'pasta'; resumo: string }
 
+/** O que se escolhe ao criar um formulário novo, além da pasta. */
+interface OpcoesDoNovo { dataset?: string; persistencia?: 'form' | 'list' }
+
 /** Formulário novo: a pasta de destino nunca é adivinhada, a pessoa escolhe. */
 class PedePasta extends Error {}
 
@@ -128,19 +131,32 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
 
     /** Simula (não escreve) ou publica os itens escolhidos, na ordem. A publicação em produção exige a senha digitada. */
     async executar(project: Projeto, body: unknown) {
-      const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha', 'pastas']);
+      const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha', 'pastas', 'novos']);
       if (typeof b['simular'] !== 'boolean') return fail(400, 'Diga se é só simulação.');
       const simular = b['simular'];
       if (!Array.isArray(b['itens']) || b['itens'].length < 1 || b['itens'].length > 100 || b['itens'].some((i) => typeof i !== 'string' || i.length > 500)) return fail(400, 'Escolha de 1 a 100 itens.');
       const escolhidos = new Set(b['itens'] as string[]);
       // Pasta de destino de cada formulário novo: id do item -> documentId da pasta no servidor.
       const pastasEscolhidas = new Map<string, number>();
+      // Opções do formulário novo (nome do dataset e tipo); sem elas valem o padrão do `push form` (ds<nome>, formulário).
+      const opcoesDoNovo = new Map<string, OpcoesDoNovo>();
       if (b['pastas'] !== undefined) {
         const p = b['pastas'];
         if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).length > 100) return fail(400, 'Pastas inválidas.');
         for (const [item, id] of Object.entries(p)) {
           if (item.length > 500 || typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id > 2_147_483_647) return fail(400, 'Pastas inválidas.');
           pastasEscolhidas.set(item, id);
+        }
+      }
+      if (b['novos'] !== undefined) {
+        const n = b['novos'];
+        if (!n || typeof n !== 'object' || Array.isArray(n) || Object.keys(n).length > 100) return fail(400, 'Opções do formulário novo inválidas.');
+        for (const [item, o] of Object.entries(n)) {
+          if (item.length > 500 || !o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some((k) => !['dataset', 'persistencia'].includes(k))) return fail(400, 'Opções do formulário novo inválidas.');
+          const { dataset, persistencia } = o as { dataset?: unknown; persistencia?: unknown };
+          if (dataset !== undefined && (typeof dataset !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(dataset))) return fail(400, 'Nome de dataset inválido: use letras, números e _, sem espaço.');
+          if (persistencia !== undefined && persistencia !== 'form' && persistencia !== 'list') return fail(400, 'Tipo inválido: formulário ou lista.');
+          opcoesDoNovo.set(item, { ...(dataset === undefined ? {} : { dataset }), ...(persistencia === undefined ? {} : { persistencia }) });
         }
       }
       if (b['senha'] !== undefined && (typeof b['senha'] !== 'string' || b['senha'].length > 4096)) return fail(400, 'Senha inválida.');
@@ -170,7 +186,7 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
         let parou = false;
         const alvoDoHistorico = `${String(b['server'])}${servidor.prod ? ' (produção)' : ''}`;
         for (const { a, item } of itens.filter((x) => escolhidos.has(x.item.id))) {
-          const contexto: Contexto = { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root, pasta: pastasEscolhidas.get(item.id), pastas: options.pastas ?? {}, conferido: false };
+          const contexto: Contexto = { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root, pasta: pastasEscolhidas.get(item.id), novo: opcoesDoNovo.get(item.id) ?? {}, pastas: options.pastas ?? {}, conferido: false };
           if (parou) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'nao-executado', resumo: 'Não executado: um item anterior falhou.' }); continue; }
           try {
             const resumo = await publicarUm(a, contexto, options.push ?? {});
@@ -196,7 +212,7 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
   };
 }
 
-interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string; pasta: number | undefined; pastas: PastasDeps; conferido: boolean }
+interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string; pasta: number | undefined; novo: OpcoesDoNovo; pastas: PastasDeps; conferido: boolean }
 
 /** Um artefato: chama o mesmo código do `push` do terminal, com `dryRun` na simulação, e resume o que aconteceria (ou aconteceu). */
 async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<string> {
@@ -259,10 +275,11 @@ async function criarFormulario(pasta: string, push: typeof pushForm, base: { ser
   if (c.pasta === undefined) throw new PedePasta();
   const destino = await (c.pastas.ler ?? lerPastaFluig)(c.servidor, c.senha, c.pasta);
   if (!destino) throw new ErroFluigctl(`a pasta ${c.pasta} não existe neste servidor ou não é uma pasta: escolha outra`, 6);
-  const opcoes = { ...base, pasta, create: true, parentId: destino.id };
+  const opcoes = { ...base, pasta, create: true, parentId: destino.id, ...(c.novo.dataset ? { datasetName: c.novo.dataset } : {}), ...(c.novo.persistencia ? { persistenceType: c.novo.persistencia } : {}) };
   const previa = await push({ ...opcoes, dryRun: true });
   const onde = `pasta "${destino.nome}" (${destino.id})${previa.criacao ? `, dataset ${previa.criacao.dataset}, persistência ${previa.criacao.persistencia}` : ''}`;
-  if (c.simular) return `seria CRIADO (formulário novo; pasta e persistência não se corrigem depois por atualização): ${onde} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · ${previa.avisos.join('; ')}` : ''}`;
+  const aviso = previa.criacao?.persistencia === 'list' ? ' · atenção: o tipo lista ainda não foi testado num servidor real, confira o resultado' : '';
+  if (c.simular) return `seria CRIADO (formulário novo; pasta, dataset e tipo não se corrigem depois por atualização): ${onde} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · ${previa.avisos.join('; ')}` : ''}${aviso}`;
   await push({ ...opcoes, dryRun: false });
   return `criado: ${onde}`;
 }

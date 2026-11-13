@@ -722,3 +722,6 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .mud-pasta-caminho { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; font-size: 12px; }
 .mud-pasta-lista { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .mud-pasta-vazia { color: var(--muted); font-size: 12px; }
+.mud-novo-opcoes { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0; }
+.mud-novo-opcoes label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+.mud-novo-opcoes input, .mud-novo-opcoes select { min-height: 32px; min-width: 220px; }

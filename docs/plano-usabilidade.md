@@ -98,6 +98,6 @@ pessoa escolhe, navegando nas pastas do servidor) e **5** (revisão, abaixo).
 
 ## Ainda em aberto
 
-- Registrar também as publicações de Publicar mudanças no histórico de Operações.
 - Alertas agendados (precisa decidir o canal de saída).
 - Distribuição do fluigctl para outras pessoas (pacote, README de instalação, versão).
+- O tipo lista de formulário novo (`persistenceType` lista) existe na tela mas nunca foi testado num servidor real.

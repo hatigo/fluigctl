@@ -37,10 +37,10 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     mudancas: {
       push: {
         dataset: (async (o: { arquivo: string; dryRun?: boolean }) => { publicacoes.push(`dataset ${o.dryRun ? 'dry' : 'real'} ${o.arquivo.replace(/^.*\//, '')}`); return { nome: 'dsA', acao: 'update', bytes: 21 }; }) as never,
-        form: (async (o: { dryRun?: boolean; create?: boolean; parentId?: number }) => {
+        form: (async (o: { dryRun?: boolean; create?: boolean; parentId?: number; datasetName?: string; persistenceType?: string }) => {
           publicacoes.push(`form ${o.dryRun ? 'dry' : 'real'}${o.create ? `+create@${o.parentId}` : ''}`);
           if (!o.create) throw new ErroFluigctl('o formulário "formNovo" não existe neste servidor. Para criá-lo: --create', 6);
-          return { nome: 'formNovo', acao: 'create', anexos: 1, eventos: 0, avisos: [], criacao: { pasta: o.parentId, dataset: 'dsformNovo', persistencia: 'form' } };
+          return { nome: 'formNovo', acao: 'create', anexos: 1, eventos: 0, avisos: [], criacao: { pasta: o.parentId, dataset: o.datasetName ?? 'dsformNovo', persistencia: o.persistenceType ?? 'form' } };
         }) as never,
         process: (async (o: { processId: string; dryRun?: boolean }) => { publicacoes.push(`process ${o.dryRun ? 'dry' : 'real'} ${o.processId}`); return { alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: true, liberado: true, processId: o.processId }; }) as never,
       },
@@ -604,9 +604,11 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.match(await texto('#mud-resultados .mud-pasta-caminho'), /Raiz › Outra/);
     await clica('Sub');
     await b.waitFor('document.querySelector("#mud-resultados .mud-pasta .button-primary").textContent === \'Usar a pasta "Sub"\'');
+    // Além da pasta: o nome do dataset e o tipo do formulário novo.
+    await b.evaluate('(()=>{const d=document.querySelector("#mud-resultados .mud-novo-dataset");d.value="dsMeuCadastro";const t=document.querySelector("#mud-resultados .mud-novo-tipo");t.value="list"})()');
     await clica('Usar a pasta "Sub"');
-    await b.waitFor('/seria CRIADO.*pasta "Sub" \\(9\\)/.test(document.getElementById("mud-resultados").textContent) && !document.getElementById("mud-publicar").disabled');
-    assert.equal(await b.evaluate('[...document.querySelectorAll("#mud-resultados button")].some(x=>x.textContent==="Trocar a pasta")'), true);
+    await b.waitFor('/seria CRIADO.*pasta "Sub" \\(9\\), dataset dsMeuCadastro, persistência list.*tipo lista ainda não foi testado/.test(document.getElementById("mud-resultados").textContent) && !document.getElementById("mud-publicar").disabled');
+    assert.equal(await b.evaluate('[...document.querySelectorAll("#mud-resultados button")].some(x=>x.textContent==="Trocar a pasta ou as opções")'), true);
     publicacoes.length = 0;
     await b.click('#mud-publicar');
     await b.waitFor('/Publicado\\./.test(document.getElementById("mud-resultado").textContent)');

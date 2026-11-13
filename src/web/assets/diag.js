@@ -425,10 +425,13 @@ export function initDiag({ $, api, context }) {
   let mudancas = null, planoDeMudancas = null;
   /** Pasta de destino de cada formulário novo: id do item -> { id, nome } no servidor. Vale para a conexão atual; some ao trocar de cliente. */
   let pastasEscolhidas = {};
+  /** Nome do dataset e tipo de cada formulário novo (vazio = o padrão do push form). */
+  let opcoesDoNovo = {};
+  const novosDoCorpo = () => (Object.keys(opcoesDoNovo).length ? { novos: opcoesDoNovo } : {});
   const pastasDoCorpo = () => (Object.keys(pastasEscolhidas).length ? { pastas: Object.fromEntries(Object.entries(pastasEscolhidas).map(([item, p]) => [item, p.id])) } : {});
   const resultadoMud = (texto, tom = 'info') => { const e = $('mud-resultado'); e.hidden = !texto; e.textContent = texto; e.dataset.tone = tom; };
   const escolhidosDeMudancas = () => [...document.querySelectorAll('#mud-lista input[type=checkbox]:checked')].map((c) => c.value);
-  function limparMudancas() { mudancas = null; planoDeMudancas = null; pastasEscolhidas = {}; clear($('mud-lista')); clear($('mud-resultados')); $('mud-resultados').hidden = true; $('mud-acoes').hidden = true; $('mud-nota').hidden = true; $('mud-senha-rotulo').hidden = true; $('mud-senha').value = ''; $('mud-publicar').disabled = true; resultadoMud(''); }
+  function limparMudancas() { mudancas = null; planoDeMudancas = null; pastasEscolhidas = {}; opcoesDoNovo = {}; clear($('mud-lista')); clear($('mud-resultados')); $('mud-resultados').hidden = true; $('mud-acoes').hidden = true; $('mud-nota').hidden = true; $('mud-senha-rotulo').hidden = true; $('mud-senha').value = ''; $('mud-publicar').disabled = true; resultadoMud(''); }
   function invalidarPlanoDeMudancas() {
     planoDeMudancas = null; $('mud-publicar').disabled = true; $('mud-senha-rotulo').hidden = true; resultadoMud('');
     clear($('mud-resultados')); $('mud-resultados').hidden = true;
@@ -467,6 +470,16 @@ export function initDiag({ $, api, context }) {
     const caixa = el('div', 'mud-pasta'), caminho = el('div', 'mud-pasta-caminho'), lista = el('ul', 'mud-pasta-lista'), usar = el('button', 'button-small button-primary', 'Entre numa pasta para usá-la');
     usar.type = 'button'; usar.disabled = true;
     caixa.append(el('p', 'directory-note', 'Escolha a pasta do servidor onde o formulário será criado: navegue pelas pastas e use a que for a certa. Depois de criado, a pasta não se corrige por atualização.'), caminho, lista, usar);
+    // Além da pasta: o nome do dataset do formulário (vazio = ds<nome>) e o tipo. Pasta, dataset e tipo não se corrigem depois por atualização.
+    const dataset = el('input'), tipo = el('select');
+    dataset.type = 'text'; dataset.maxLength = 100; dataset.autocomplete = 'off'; dataset.spellcheck = false; dataset.placeholder = 'vazio = ds<nome do formulário>'; dataset.setAttribute('aria-label', 'Nome do dataset do formulário'); dataset.className = 'mud-novo-dataset';
+    tipo.setAttribute('aria-label', 'Tipo do formulário'); tipo.className = 'mud-novo-tipo';
+    tipo.append(new Option('Formulário (padrão do Studio)', 'form'), new Option('Lista (ainda não testado num servidor real)', 'list'));
+    dataset.value = opcoesDoNovo[itemId]?.dataset || ''; tipo.value = opcoesDoNovo[itemId]?.persistencia || 'form';
+    const rotulo = (texto, campo) => { const l = el('label', '', texto); l.append(campo); return l; };
+    const opcoes = el('div', 'mud-novo-opcoes');
+    opcoes.append(rotulo('Nome do dataset ', dataset), rotulo('Tipo ', tipo));
+    caixa.insertBefore(opcoes, usar);
     li.append(caixa);
     let atual = null;
     const botao = (texto, aoClicar) => { const b = el('button', 'button-small', texto); b.type = 'button'; b.addEventListener('click', aoClicar); return b; };
@@ -483,7 +496,15 @@ export function initDiag({ $, api, context }) {
         usar.disabled = !atual; usar.textContent = atual ? `Usar a pasta "${atual.nome}"` : 'Entre numa pasta para usá-la';
       } catch (error) { lista.replaceChildren(el('li', 'mud-pasta-vazia', error.message)); }
     }
-    usar.addEventListener('click', () => { if (!atual) return; pastasEscolhidas[itemId] = { id: atual.id, nome: atual.nome }; void simularMudancas(); });
+    usar.addEventListener('click', () => {
+      if (!atual) return;
+      pastasEscolhidas[itemId] = { id: atual.id, nome: atual.nome };
+      const novo = {};
+      if (dataset.value.trim()) novo.dataset = dataset.value.trim();
+      if (tipo.value !== 'form') novo.persistencia = tipo.value;
+      if (Object.keys(novo).length) opcoesDoNovo[itemId] = novo; else delete opcoesDoNovo[itemId];
+      void simularMudancas();
+    });
     void ir(0);
   }
   function mostrarResultadosDeMudancas(r) {
@@ -495,7 +516,7 @@ export function initDiag({ $, api, context }) {
       // Formulário novo: a pasta de destino é sempre escolhida, navegando nas pastas do servidor.
       if (x.estado === 'pasta') seletorDePasta(li, x.id);
       else if (x.estado === 'ok' && pastasEscolhidas[x.id] && r.simulado) {
-        const trocar = el('button', 'button-small', 'Trocar a pasta'); trocar.type = 'button';
+        const trocar = el('button', 'button-small', 'Trocar a pasta ou as opções'); trocar.type = 'button';
         trocar.addEventListener('click', () => { trocar.remove(); seletorDePasta(li, x.id); });
         li.append(trocar);
       }
@@ -505,7 +526,7 @@ export function initDiag({ $, api, context }) {
     const itens = escolhidosDeMudancas(); if (!itens.length) return;
     $('mud-simular').disabled = true; resultadoMud('Simulando…', 'info');
     try {
-      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: true, itens, ...pastasDoCorpo(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}) });
+      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: true, itens, ...pastasDoCorpo(), ...novosDoCorpo(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}) });
       mostrarResultadosDeMudancas(r); resultadoMud('Nada foi publicado. Confira o que seria feito e, se estiver certo, publique.', 'info');
       const tudoOk = r.resultados.every((x) => x.estado === 'ok');
       planoDeMudancas = tudoOk ? itens : null;
@@ -521,7 +542,7 @@ export function initDiag({ $, api, context }) {
     const senha = $('mud-senha').value; $('mud-senha').value = '';
     $('mud-publicar').disabled = true; $('mud-simular').disabled = true; resultadoMud('Publicando…', 'info');
     try {
-      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: false, itens: planoDeMudancas, ...pastasDoCorpo(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}), ...(senha ? { senha } : {}) });
+      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: false, itens: planoDeMudancas, ...pastasDoCorpo(), ...novosDoCorpo(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}), ...(senha ? { senha } : {}) });
       mostrarResultadosDeMudancas(r);
       const falhou = r.resultados.some((x) => x.estado === 'erro');
       planoDeMudancas = null;
