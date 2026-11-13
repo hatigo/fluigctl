@@ -1,3 +1,4 @@
+import type { OperationHistoryEntry } from './operation-history.js';
 import { cancelarSolicitacao, moverSolicitacao, type OpcoesSolicitacao, type PortaSolicitacao, type ResultadoMove, type Solicitacao } from '../commands/request.js';
 import type { Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
@@ -21,6 +22,8 @@ export interface AcoesOptions {
   etapas?: (server: Server, senha: string, processId: string, versao: number) => Promise<Etapa[]>;
   porta?: PortaSolicitacao;
   agora?: () => number;
+  /** Uma linha no histórico durável de operações (Operações → Carregar histórico local). */
+  registrar?: (entrada: Partial<OperationHistoryEntry>) => void;
 }
 
 const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
@@ -98,11 +101,27 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
           const s: Solicitacao = await (options.cancelar ?? cancelarSolicitacao)(o, numero, comentario!, simular);
           resposta = { acao: 'cancelar', processId: s.processId, versao: s.versao };
         }
-        if (!simular) erros.n = 0;
+        if (!simular) {
+          erros.n = 0;
+          const nomeDoServidor = String(b['server']), alvo = `${nomeDoServidor}${acesso.server.prod ? ' (produção)' : ''}`;
+          const motivo = comentario ? ` Motivo: ${comentario}` : '';
+          if (resposta['acao'] === 'cancelar') options.registrar?.({ domain: 'Suporte · solicitação', action: 'cancelar', state: 'verified', id: String(numero), target: alvo, message: `Cancelada e conferida (o Fluig mostra a solicitação cancelada).${motivo}` });
+          else {
+            const de = resposta['de'] as { estado: number; nome: string };
+            const repetiu = de.estado === para;
+            options.registrar?.({ domain: 'Suporte · solicitação', action: repetiu ? 'repetir' : 'mover', state: 'accepted', id: String(numero), target: alvo, message: `${repetiu ? 'Etapa repetida' : 'Movida'}: de ${de.estado}${de.nome ? ` "${de.nome}"` : ''} para ${para}. O Fluig aceitou o pedido; a etapa nova não foi relida.${motivo}` });
+          }
+        }
         acesso.validate();
         return { simulado: simular, executado: !simular, numero, producao: !!acesso.server.prod, ...resposta };
       } catch (erro) {
         if (erro instanceof ProjectError) throw erro;
+        // Só vira histórico o que passou do porteiro: senha errada (5) não é ação. Falha antes de enviar (2, 3, 6) = não enviado;
+        // o resto (rede, resposta estranha) pode ter alterado a solicitação = incerto.
+        if (!simular && !(erro instanceof ErroFluigctl && erro.codigo === 5)) {
+          const antes = erro instanceof ErroFluigctl && [2, 3, 6].includes(erro.codigo);
+          options.registrar?.({ domain: 'Suporte · solicitação', action: b['acao'] === 'cancelar' ? 'cancelar' : 'mover', state: antes ? 'failed' : 'uncertain', id: String(numero), target: `${String(b['server'])}${acesso.server.prod ? ' (produção)' : ''}`, message: antes ? `Não enviada: ${(erro as ErroFluigctl).message}` : 'Falha ao falar com o Fluig: a solicitação pode ter sido alterada. Confira antes de tentar de novo.' });
+        }
         if (erro instanceof ErroFluigctl) {
           if (erro.codigo === 5) {
             erros.n++;

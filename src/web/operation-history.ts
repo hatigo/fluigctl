@@ -20,7 +20,8 @@ export interface OperationHistoryOptions {
 }
 
 const clean = (value: unknown, limit: number) => typeof value === 'string' ? value.replace(/[\x00-\x08\x0b\x0e-\x1f\x7f]/g, ' ').slice(0, limit) : undefined;
-const TERMINAL = new Set(['verified', 'failed', 'uncertain']);
+// `accepted`: o servidor aceitou o pedido, mas o efeito não foi relido (ex.: mover uma solicitação).
+const TERMINAL = new Set(['verified', 'accepted', 'failed', 'uncertain']);
 
 /** Best-effort, private, append-only log of terminal operation receipts. It never stores code or secrets. */
 export function operationHistory(options: OperationHistoryOptions = {}) {

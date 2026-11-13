@@ -12,7 +12,7 @@ import { formExports, type FormOptions } from './form-export.js';
 import { formPreviews, type FormPreviewOptions } from './form-preview.js';
 import { diagramExports, type DiagramOptions } from './diagram-export.js';
 import { wcmExports, type WcmOptions } from './wcm-export.js';
-import { operationHistory, type OperationHistoryOptions } from './operation-history.js';
+import { operationHistory, type OperationHistoryEntry, type OperationHistoryOptions } from './operation-history.js';
 import { pastaBackups } from '../commands/push-dataset.js';
 
 /** One active project and optional server per process. Recent folders are session-only. */
@@ -216,6 +216,8 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
       if (!server || !body || typeof body !== 'object' || (body as Record<string, unknown>).server !== server || (body as Record<string, unknown>).revision !== serverRevision) fail(409, 'Selecione o servidor ativo novamente. O destino da operação não foi alterado.');
     },
     historyList() { return { entries: history.list() }; },
+    /** Uma linha no histórico durável (melhor esforço: nunca muda o resultado da operação). */
+    registrarHistorico(entry: Partial<OperationHistoryEntry>) { history.record(entry); },
     async close() { closed = true; await previews.close(); artifacts.close(); forms.close(); diagrams.close(); wcm.close(); exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

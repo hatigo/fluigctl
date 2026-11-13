@@ -41,6 +41,7 @@ async function fixture(t: test.TestContext, agora: () => number = Date.now) {
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
+    history: { directory: join(home, 'operations') },
     acoes: { porta: porta(chamadas, estado), agora, etapas: async (_s, _p, processo, versao) => (processo === 'p' && versao === 5 ? [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }] : []) },
   });
   const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
@@ -54,7 +55,8 @@ async function fixture(t: test.TestContext, agora: () => number = Date.now) {
     return (await (await get('/api/servers')).json()) as { revision: string };
   }
   const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
-  return { post, cadastrar, contexto, chamadas, estado };
+  const historico = async () => ((await (await get('/api/operations/history')).json()).entries as Array<Record<string, string>>).map((e) => ({ domain: e.domain, action: e.action, state: e.state, id: e.id, target: e.target, message: e.message }));
+  return { historico, post, cadastrar, contexto, chamadas, estado };
 }
 
 test('etapas: as etapas da versão do processo, validadas, e só leitura', async (t) => {
@@ -136,4 +138,36 @@ test('validação e sessão: campos fora do contrato, ação inválida, simular 
   const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
   const base = { server: 'hml', revision: lista.revision, numero: 77, acao: 'mover', para: 7, simular: true };
   for (const ruim of [{ acao: 'apagar' }, { simular: undefined }, { simular: 'sim' }, { numero: 0 }, { numero: '77' }, { para: undefined }, { comentario: 'x'.repeat(501) }, { senha: 7 }, { extra: 1 }]) assert.equal((await h.post('/api/diag/acao', { ...base, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
+});
+
+test('histórico: cada ação executada vira uma linha em Operações; simulação, senha errada e a recusa antes de enviar não escondem nada', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const base = { server: 'hml', revision: lista.revision, numero: 77, simular: false };
+  await h.post('/api/diag/acao', { ...base, acao: 'mover', para: 7, comentario: 'refaturar', simular: true }, ctx);
+  assert.deepEqual(await h.historico(), [], 'simular não deixa rastro');
+  await h.post('/api/diag/acao', { ...base, acao: 'mover', para: 7, comentario: 'refaturar' }, ctx);
+  await h.post('/api/diag/acao', { ...base, acao: 'mover', para: 8 }, ctx);
+  await h.post('/api/diag/acao', { ...base, acao: 'cancelar', comentario: 'duplicada' }, ctx);
+  await h.post('/api/diag/acao', { ...base, numero: 88, acao: 'mover', para: 7 }, ctx); // a solicitação já foi cancelada acima: recusada antes de enviar
+  const [recusada, cancelar, repetir, mover] = await h.historico(); // a mais nova vem primeiro
+  assert.deepEqual([mover!.action, mover!.state, mover!.id, mover!.target, mover!.domain], ['mover', 'accepted', '77', 'hml', 'Suporte · solicitação']);
+  assert.match(mover!.message!, /Movida: de 8 "Tratar erro" para 7\. O Fluig aceitou o pedido; a etapa nova não foi relida\. Motivo: refaturar/);
+  assert.deepEqual([repetir!.action, repetir!.state], ['repetir', 'accepted'], 'mover para a etapa em que já está é repetir');
+  assert.deepEqual([cancelar!.action, cancelar!.state], ['cancelar', 'verified']);
+  assert.match(cancelar!.message!, /conferida.*Motivo: duplicada/);
+  assert.deepEqual([recusada!.state, recusada!.id], ['failed', '88']);
+  assert.match(recusada!.message!, /^Não enviada: a solicitação 88 não está aberta/);
+});
+
+test('histórico: em produção a senha errada não vira linha, e a certa registra o servidor como produção', async (t) => {
+  const h = await fixture(t);
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const corpo = { server: 'producao', revision: lista.revision, numero: 77, acao: 'mover', para: 7, simular: false };
+  assert.equal((await h.post('/api/diag/acao', { ...corpo, senha: 'errada' }, ctx)).status, 403);
+  assert.deepEqual(await h.historico(), []);
+  assert.equal((await h.post('/api/diag/acao', { ...corpo, senha: 'senha-do-ambiente' }, ctx)).status, 200);
+  const [linha] = await h.historico();
+  assert.equal(linha!.target, 'producao (produção)');
+  assert.ok(!JSON.stringify(linha).includes('senha-do-ambiente'));
 });

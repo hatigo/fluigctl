@@ -64,7 +64,7 @@ export function initOperations({ snapshot, openReceipt, history } = {}) {
 
   function historyState(state, domain) {
     if (state === 'verified' && /WCM/.test(domain || '')) return ['Aceito pelo servidor', 'info'];
-    return state === 'verified' ? ['Conferido', 'info'] : state === 'failed' ? ['Não enviado', 'info'] : state === 'uncertain' ? ['Resultado incerto', 'warning'] : [state || 'Estado indisponível', 'info'];
+    return state === 'verified' ? ['Conferido', 'info'] : state === 'accepted' ? ['Aceito pelo servidor', 'info'] : state === 'failed' ? ['Não enviado', 'info'] : state === 'uncertain' ? ['Resultado incerto', 'warning'] : [state || 'Estado indisponível', 'info'];
   }
   function renderHistory(entries) {
     historyList.replaceChildren();

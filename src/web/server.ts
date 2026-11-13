@@ -112,7 +112,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const dictionary = dicionarioDaTela();
   const fluigSqlArea = fluigSql(settings, options.fluigSql);
   const sqlHist = sqlHistory(options.sqlHistory);
-  const acoesSolicitacao = acoesDeSolicitacao(settings, options.acoes);
+  const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
   const mudancasWeb = mudancasDoProjeto(settings, options.mudancas);
   const diag = diagnostico(settings, { ...(options.servers?.configFile ? { prazosFile: join(dirname(options.servers.configFile), 'prazos.json') } : {}), ...options.diagnostico });
