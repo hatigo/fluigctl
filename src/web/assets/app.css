@@ -708,3 +708,4 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .mud-res[data-estado="erro"] { border-left-color: var(--danger); }
 .mud-res[data-estado="erro"] .mud-res-texto { color: var(--danger); }
 .mud-res-texto { overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
+.context-summary #summary-fluig-badge { display: none; } /* o selo de ambiente (#context-environment) já diz o mesmo */
