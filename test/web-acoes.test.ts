@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import type { PortaSolicitacao, Solicitacao } from '../src/commands/request.js';
 import type { Restricao } from '../src/fluig/dataset-rest.js';
+import { lerDiario } from '../src/diario.js';
 import { startWebApp } from '../src/web/server.js';
 
 const SENHA = 'senha-do-ambiente';
@@ -168,6 +169,14 @@ test('histórico: cada ação executada vira uma linha em Operações; simulaç�
   assert.match(cancelar!.message!, /conferida.*Motivo: duplicada/);
   assert.deepEqual([recusada!.state, recusada!.id], ['failed', '88']);
   assert.match(recusada!.message!, /^Não enviada: a solicitação 88 não está aberta/);
+  // O mesmo resultado aparece no diário de execução, ao lado do que o terminal fez, como ação da tela.
+  const noDiario = lerDiario({ limite: 1000 }).entradas.filter((e) => e.ator === 'tela' && e.comando.startsWith('Suporte · solicitação')).slice(-4);
+  assert.deepEqual(noDiario.map((e) => [e.comando, e.efeito, e.servidor, e.estado, e.args]), [
+    ['Suporte · solicitação · mover', 'servidor', 'hml', 'ok', '77'],
+    ['Suporte · solicitação · repetir', 'servidor', 'hml', 'ok', '77'],
+    ['Suporte · solicitação · cancelar', 'servidor', 'hml', 'ok', '77'],
+    ['Suporte · solicitação · mover', 'servidor', 'hml', 'erro', '88'],
+  ]);
 });
 
 test('histórico: em produção a senha errada não vira linha, e a certa registra o servidor como produção', async (t) => {

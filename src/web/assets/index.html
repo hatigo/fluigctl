@@ -56,6 +56,10 @@
       <button id="servidor-dataset-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-dataset-panel" tabindex="-1">Rodar dataset</button>
       <button id="mudancas-tab" type="button" role="tab" aria-selected="false" aria-controls="mudancas-panel" tabindex="-1">Publicar mudanças</button>
     </div>
+    <span class="nav-group-label" aria-hidden="true">ACOMPANHAR</span>
+    <div role="tablist" aria-label="Acompanhar" aria-orientation="vertical">
+      <button id="atividade-tab" type="button" role="tab" aria-selected="false" aria-controls="atividade-panel" tabindex="-1">Atividade<span id="atv-novas" class="tab-state"></span></button>
+    </div>
     <span class="nav-group-label" aria-hidden="true">CONEXÕES</span>
     <div role="tablist" aria-label="Conexões" aria-orientation="vertical">
       <button id="servers-tab" type="button" role="tab" aria-selected="false" aria-controls="servers-panel" tabindex="-1">Conexões<span id="server-tab-state" class="tab-state"></span></button>
@@ -529,6 +533,18 @@
           <p id="mud-resultado" class="feedback" role="status" aria-live="polite" hidden></p>
         </div>
       </div>
+    </section>
+    <section id="atividade-panel" role="tabpanel" aria-labelledby="atividade-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Atividade</h1><p>O que o fluigctl fez neste computador: por agentes, por você no terminal e por esta tela. Atualiza sozinho enquanto esta aba está aberta. Só mostra o que foi feito; não guarda código nem senhas.</p></div></div>
+      <div class="sql-bar atv-filtros">
+        <label>Quem<select id="atv-quem" aria-label="Quem fez"><option value="">Todos</option><option value="agente">Agente</option><option value="humano">Você, no terminal</option><option value="tela">Esta tela</option></select></label>
+        <label class="diag-check"><input id="atv-escritas" type="checkbox"> Só o que escreve</label>
+        <label class="diag-check"><input id="atv-erros" type="checkbox"> Só erros</label>
+        <button id="atv-pausa" type="button" class="button-small" aria-pressed="false">Pausar</button>
+      </div>
+      <p id="atv-resumo" class="directory-note" role="status"></p>
+      <ul id="atv-lista" class="atv-lista" aria-label="Atividade do fluigctl"></ul>
+      <p id="atv-vazio" class="empty-state" hidden>Nada para mostrar com esses filtros. Quando um agente ou você usar o fluigctl no terminal, aparece aqui.</p>
     </section>
     <section id="servers-panel" role="tabpanel" aria-labelledby="servers-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">CONFIGURAÇÃO GLOBAL</span><h1>Conexões</h1><p>Gerencie as conexões Fluig e RM deste ambiente. Testar não publica nem altera artefatos.</p></div><div class="page-heading-actions"><button id="servers-return" class="button-small" type="button">Voltar ao trabalho</button><span class="badge">Credenciais no backend</span></div></div>

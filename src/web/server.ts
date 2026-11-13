@@ -1,3 +1,4 @@
+import { lerDiario } from '../diario.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,6 +41,7 @@ const ASSETS = {
   '/diff.js': ['../diff.js', 'text/javascript; charset=utf-8'],
   '/sql.js': ['sql.js', 'text/javascript; charset=utf-8'],
   '/diag.js': ['diag.js', 'text/javascript; charset=utf-8'],
+  '/atividade.js': ['atividade.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
   '/xlsx.js': ['../../rm/xlsx.js', 'text/javascript; charset=utf-8'],
@@ -239,6 +241,17 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
           return reply(res, 200, await context.run(contextHeader, async () => registrarSql('fluig', body, () => fluigSqlArea.run(body))));
         }
         return reply(res, 200, await context.run(contextHeader, async () => fluigSqlArea.install(await jsonBody(req))));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/atividade') {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const b = await jsonBody(req, 4 * 1024);
+        const campos = b && typeof b === 'object' && !Array.isArray(b) ? b as Record<string, unknown> : undefined;
+        if (!campos || Object.keys(campos).some((k) => !['desde', 'geracao', 'limite'].includes(k))) throw new ProjectError(400, 'Campos inválidos.');
+        const inteiro = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? v : undefined);
+        if ((campos['desde'] !== undefined && inteiro(campos['desde']) === undefined) || (campos['limite'] !== undefined && inteiro(campos['limite']) === undefined) || (campos['geracao'] !== undefined && (typeof campos['geracao'] !== 'string' || campos['geracao'].length > 40))) throw new ProjectError(400, 'Campos inválidos.');
+        return reply(res, 200, lerDiario({ ...(campos['desde'] === undefined ? {} : { desde: inteiro(campos['desde'])! }), ...(typeof campos['geracao'] === 'string' ? { geracao: campos['geracao'] } : {}), ...(campos['limite'] === undefined ? {} : { limite: inteiro(campos['limite'])! }) }));
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/diag/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });

@@ -730,3 +730,18 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 /* O botão de voltar só existe quando a fila e o detalhe ficam um embaixo do outro. */
 .sup-voltar { display: none; justify-self: start; }
 @media (max-width: 980px) { .sup-voltar { display: inline-flex; } }
+
+/* Atividade: o diário do fluigctl. Só o erro é vermelho; a escrita no servidor é só uma marca. */
+.atv-filtros { align-items: flex-end; }
+.atv-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.atv-linha { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); min-width: 0; }
+.atv-linha[data-estado="erro"] { border-color: var(--danger-line); }
+.atv-topo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.atv-hora { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.atv-ator { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--accent-text); }
+.atv-linha[data-ator="agente"] .atv-ator { color: var(--accent-text); }
+.atv-args { font: 12px var(--mono, monospace); color: var(--muted); overflow-wrap: anywhere; }
+.atv-marcas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; align-items: center; font-size: 11px; }
+.atv-ok { color: var(--muted); }
+.atv-erro { margin-top: 4px; color: var(--danger); background: var(--danger-bg); border-radius: 4px; padding: 4px 8px; font-size: 12px; overflow-wrap: anywhere; }
+.atv-msg { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }

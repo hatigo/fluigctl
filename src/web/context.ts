@@ -12,6 +12,7 @@ import { formExports, type FormOptions } from './form-export.js';
 import { formPreviews, type FormPreviewOptions } from './form-preview.js';
 import { diagramExports, type DiagramOptions } from './diagram-export.js';
 import { wcmExports, type WcmOptions } from './wcm-export.js';
+import { registrar as registrarNoDiario } from '../diario.js';
 import { operationHistory, type OperationHistoryEntry, type OperationHistoryOptions } from './operation-history.js';
 import { pastaBackups } from '../commands/push-dataset.js';
 
@@ -34,13 +35,23 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
   let switching = false, closed = false, operations = 0, changed = false;
   let recent = [{ name: active.project.name, path: active.project.root }];
   const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
+  /** Cada resultado vai para o histórico durável das operações e também para o diário de execução, onde aparece ao lado do que o terminal fez. */
+  function gravarNoHistorico(entry: Partial<OperationHistoryEntry>) {
+    history.record(entry);
+    if (!entry.domain || !entry.action || !entry.state) return;
+    registrarNoDiario({
+      ator: 'tela', comando: `${entry.domain} · ${entry.action}`, efeito: /Importação/.test(entry.domain) ? 'arquivos' : 'servidor', simulacao: false,
+      ...(entry.target ? { servidor: entry.target } : {}), projeto: entry.project ?? active.project.root, args: [entry.id, entry.path].filter(Boolean).join(' '),
+      estado: entry.state === 'failed' || entry.state === 'uncertain' ? 'erro' : 'ok', ...(entry.message ? { mensagem: entry.message } : {}),
+    });
+  }
   function recordHistory(domain: string, result: unknown) {
     if (!result || typeof result !== 'object' || Array.isArray(result)) return;
     const value = result as Record<string, unknown>;
     if (!['verified', 'failed', 'uncertain'].includes(String(value.state))) return;
     const server = value.server && typeof value.server === 'object' ? value.server as Record<string, unknown> : {};
     const id = typeof value.id === 'string' ? value.id : typeof value.codigo === 'string' ? value.codigo : typeof value.documentId === 'number' ? String(value.documentId) : typeof value.processId === 'string' ? value.processId : undefined;
-    history.record({ domain, action: typeof value.action === 'string' ? value.action : 'publish', state: String(value.state), message: typeof value.message === 'string' ? value.message : '', ...(id ? { id } : {}), ...(typeof value.path === 'string' ? { path: value.path } : {}), ...(typeof value.project === 'string' ? { project: value.project } : {}), ...(typeof server.name === 'string' ? { target: `${server.name}${typeof server.url === 'string' ? ` · ${server.url}` : ''}` } : {}) });
+    gravarNoHistorico({ domain, action: typeof value.action === 'string' ? value.action : 'publish', state: String(value.state), message: typeof value.message === 'string' ? value.message : '', ...(id ? { id } : {}), ...(typeof value.path === 'string' ? { path: value.path } : {}), ...(typeof value.project === 'string' ? { project: value.project } : {}), ...(typeof server.name === 'string' ? { target: `${server.name}${typeof server.url === 'string' ? ` · ${server.url}` : ''}` } : {}) });
   }
   function available() { if (closed) fail(503, 'A sessão está encerrando.'); if (switching) fail(409, 'Aguarde a troca de contexto.'); }
   // A context change also closes the form preview: its datasets were bound to the previous connection and project.
@@ -217,7 +228,7 @@ export function workspaceContext(root: string, settings: ReturnType<typeof serve
     },
     historyList() { return { entries: history.list() }; },
     /** Uma linha no histórico durável (melhor esforço: nunca muda o resultado da operação). */
-    registrarHistorico(entry: Partial<OperationHistoryEntry>) { history.record(entry); },
+    registrarHistorico(entry: Partial<OperationHistoryEntry>) { gravarNoHistorico(entry); },
     async close() { closed = true; await previews.close(); artifacts.close(); forms.close(); diagrams.close(); wcm.close(); exports.close(); imports.close(); rm?.close(); active.catalog.close(); await active.editors.dispose(); },
   };
 }

@@ -81,6 +81,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 |---|---|
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
+| `activity` e a aba Atividade (o diário de execução: o que agentes, você e a tela fizeram) | pronto |
 | `skill install` / `uninstall` (as skills que ensinam um agente a publicar e a escrever no padrão) | pronto |
 | `diagram open` / `close` (visualizador local, vivo e somente leitura) | pronto |
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |
@@ -1396,6 +1397,26 @@ o `--dry-run` depois (produção pede a senha digitada).
 - **Fora do plano, e dito:** item sem arquivo local (com a dica de `pull` para baixar), item com o mesmo nome em mais de um
   lugar do repositório (ambíguo, não se escolhe), item que não deu para ler, e o que existe só no destino (não se mexe).
 - **Não compara** formulários, diagramas (o desenho), widgets nem layouts: confira esses à parte.
+
+## Diário de execução (`fluigctl activity` e a aba Atividade)
+
+Para trabalhar **em par** com uma IA, a pessoa precisa ver o que ela está fazendo. Todo comando do `fluigctl` deixa uma linha num **diário por
+usuário**, em `$XDG_STATE_HOME/fluigctl/atividade/diario.jsonl` (`~/.local/state/...`, arquivo `0600`, pasta `0700`, até uns 1000 registros
+recentes). Cada linha diz **quem** fez (`agente`, `humano` no terminal ou `tela`), **o quê** (o comando), o **efeito** (`leitura`,
+`servidor`, `arquivos` no projeto, `config`, `sessao`), se foi **simulação** (`--dry-run`), em que **servidor**, o **resultado** (ok ou erro, com
+o código e a mensagem) e a duração.
+
+- **Quem é quem:** sem terminal na entrada, ou dentro do Claude Code (`CLAUDECODE`), é `agente`; no seu terminal, `humano`.
+  `FLUIGCTL_ATOR=agente|humano` força o valor (um script que roda por você, por exemplo).
+- **O que nunca entra:** código, conteúdo, textos livres e credenciais. Do comando ficam as palavras, os operandos curtos (número, caminho,
+  nome) e os valores de opções que são nomes (`--server`, `--process`, `--limit`). `--query`, `--campo`, `--comentario`, `--password`… viram
+  `--query=…`. As ações feitas pela tela (mover, repetir, cancelar, publicar mudanças, exportar…) entram como `tela`.
+- **No terminal:** `fluigctl activity` mostra do mais novo ao mais antigo; `--ator agente`, `--escritas` (só o que escreveu de verdade),
+  `--erros`, `--limite N`, `--json`. A ajuda e o próprio `activity` não se registram.
+- **Na tela:** a aba **Atividade** (menu ACOMPANHAR) mostra o mesmo ao vivo, a cada 3 s enquanto está aberta, com filtros, uma marca
+  **PRODUÇÃO** e só o erro em vermelho. **Pausar** congela a lista para você ler. Com outra aba aberta, o menu avisa quantas coisas o
+  agente fez desde a última vez que você olhou.
+- É melhor esforço: se o diário não puder ser gravado, o comando segue e o resultado dele não muda.
 
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 
