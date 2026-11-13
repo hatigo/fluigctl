@@ -143,8 +143,7 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
     },
 
     /**
-     * Executa a sentença que já está no RM e devolve as linhas. Só lê. Em RM de produção a tela não
-     * executa: devolve o comando do terminal, que pede a senha (mesma regra do envio).
+     * Executa a sentença que já está no RM e devolve as linhas. Só lê; ler em produção é livre.
      */
     run(body: unknown) {
       const b = shape(body, ['server', 'revision', 'codigo', 'coligada', 'aplicacao'], ['params']);
@@ -157,10 +156,6 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
       return guarded(async (signal) => {
         const access = settings.access(b.server, b.revision);
         const alvo = target(String(b.server), access.rm);
-        if (access.rm.prod) {
-          const command = `fluigctl sentence run ${quote(codigo)} --rm ${quote(String(b.server))} --coligada ${col} --application ${quote(app)}${params.map((p) => ` --param ${quote(`${p.nome}=${p.valor}`)}`).join('')}`;
-          return { blocked: true as const, message: 'Produção: execute pelo terminal, que pede a senha. A tela não executa neste destino.', server: alvo, command };
-        }
         const client = factory(access.rm, access.password, signal);
         const lida = await request(() => client.ler(col, app, codigo), signal);
         if (!lida) return fail(404, 'A sentença não existe neste RM.');
@@ -186,7 +181,7 @@ export function rmSentences(settings: Settings, options: RmSentenceOptions = {})
       return guarded(async (signal) => {
         const access = settings.access(b.server, b.revision);
         const alvo = target(String(b.server), access.rm);
-        if (access.rm.prod) return { blocked: true as const, message: 'Produção: a consulta livre grava uma sentença de trabalho no RM e não roda aqui. Grave a consulta como sentença (push sentence) e execute com sentence run.', server: alvo };
+        if (access.rm.prod) return { blocked: true as const, message: 'Produção: a consulta livre grava uma sentença de trabalho no RM (escrita) e não roda aqui. Grave a consulta como sentença (push sentence) e execute com sentence run, que só lê e é livre.', server: alvo };
         const client = factory(access.rm, access.password, signal);
         valid(() => validarSqlLivre(codigoDeTrabalho(access.rm), sql));
         const r = await request(() => executarSqlLivreRm({ rm: access.rm, cliente: client, sql }), signal);

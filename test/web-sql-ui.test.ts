@@ -96,9 +96,9 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
 
   await t.test('executa no RM: grava a sentença de trabalho, mostra a tabela e baixa CSV e JSON', async () => {
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="rm";s.dispatchEvent(new Event("change"))})()');
-    await b.waitFor('document.querySelector("#sql-server").options.length > 1');
+    await b.waitFor('document.querySelector("#rmf-server").options.length > 1');
     assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true, 'sem servidor escolhido');
-    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="alpha";s.dispatchEvent(new Event("change"))})()');
+    await b.evaluate('(()=>{const s=document.getElementById("rmf-server");s.value="alpha";s.dispatchEvent(new Event("change"))})()');
     await b.waitFor('!document.getElementById("sql-run").disabled');
     await b.evaluate('window.__baixados=[];window.__nomes=[];URL.createObjectURL=(blob)=>{window.__baixados.push(blob);return "blob:teste"};HTMLAnchorElement.prototype.click=function(){window.__nomes.push(this.download)}');
     await digitar('select 1 as n|');
@@ -185,21 +185,20 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
   });
 
   await t.test('RM de produção: o botão fica desligado e a tela explica', async () => {
-    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="production";s.dispatchEvent(new Event("change"))})()');
+    await b.evaluate('(()=>{const s=document.getElementById("rmf-server");s.value="production";s.dispatchEvent(new Event("change"))})()');
     assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true);
     assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /produção/);
   });
 
-  await t.test('Fluig: dataset faltando pede confirmação, instala e executa; cancelar não publica nada; produção só pelo terminal', async () => {
+  await t.test('Fluig: dataset faltando pede confirmação, instala e executa; cancelar não publica nada; produção lê sem senha', async () => {
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="fluig";s.dispatchEvent(new Event("change"))})()');
-    // No Fluig o servidor é a Conexão Fluig do cabeçalho: a tela não tem seletor próprio.
-    assert.equal(await b.evaluate('document.getElementById("sql-server-rotulo").hidden'), true);
+    // No Fluig o servidor é a Conexão Fluig do Contexto: a tela não tem seletor próprio.
     await b.waitFor('[...document.querySelector("#catalog-server").options].some(o=>o.value==="hml")');
     assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true, 'sem conexão no cabeçalho');
-    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Escolha uma Conexão Fluig no cabeçalho/);
+    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Escolha uma Conexão Fluig no Contexto/);
     await conexao('hml');
     await b.waitFor('!document.getElementById("sql-run").disabled');
-    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Servidor: hml \(a Conexão Fluig do cabeçalho\)/);
+    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Servidor: hml \(a Conexão Fluig do Contexto\)/);
     assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /não tem chave nem restrição de usuário/);
     await digitar('select COD, NOME from DEF_PROCES|');
     // Cancelar: o diálogo aparece com o aviso e nada é instalado.
@@ -217,17 +216,22 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     assert.deepEqual(fluigChamadas, ['query select COD, NOME from DEF_PROCES', 'query select COD, NOME from DEF_PROCES', 'install', 'query select COD, NOME from DEF_PROCES']);
     assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sql-table tbody tr")].map(r=>[...r.children].map(c=>c.textContent).join("|")))')), ['1|a']);
     assert.match(await b.evaluate<string>('document.getElementById("sql-status").textContent'), /dsFluigctlSql/);
-    // Produção: botão desligado e o comando do terminal na nota.
+    // Produção: ler é livre. O botão fica ligado, a nota avisa que só lê, e executar não pede senha nem confirmação.
     await conexao('producao-fluig');
-    assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true);
-    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /fluigctl sql run --server producao-fluig/);
+    await b.waitFor('!document.getElementById("sql-run").disabled');
+    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /PRODUÇÃO: só lê \(SELECT\), sem senha/);
+    fluigChamadas.length = 0;
+    await b.click('#sql-run');
+    await b.waitFor('/dsFluigctlSql/.test(document.getElementById("sql-status").textContent)');
+    assert.deepEqual(fluigChamadas, ['query select COD, NOME from DEF_PROCES']);
+    assert.equal(await b.evaluate('!!document.querySelector("#confirmation-dialog")?.open'), false);
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="rm";s.dispatchEvent(new Event("change"))})()');
   });
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado largo e lista de sugestões abertas', async () => {
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="rm";s.dispatchEvent(new Event("change"))})()');
-    await b.waitFor('[...document.querySelector("#sql-server").options].some(o=>o.value==="alpha")');
-    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="alpha";s.dispatchEvent(new Event("change"))})()');
+    await b.waitFor('[...document.querySelector("#rmf-server").options].some(o=>o.value==="alpha")');
+    await b.evaluate('(()=>{const s=document.getElementById("rmf-server");s.value="alpha";s.dispatchEvent(new Event("change"))})()');
     await b.waitFor('!document.getElementById("sql-run").disabled');
     await digitar(`select ${'x'.repeat(400)}|`);
     await b.click('#sql-run');

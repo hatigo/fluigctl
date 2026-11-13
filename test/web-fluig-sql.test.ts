@@ -60,13 +60,15 @@ test('SQL no Fluig pela web: dataset faltando é um estado (não erro) e a insta
   assert.deepEqual(h.chamadas, ['install']);
 });
 
-test('SQL no Fluig pela web: produção só pelo terminal, sem tocar no servidor', async (t) => {
+test('SQL no Fluig pela web: em produção ler é livre; instalar o dataset (escrita) só pelo terminal', async (t) => {
   const h = await fixture(t);
   const lista = await h.cadastrar('prod1', true);
   const ctx = await h.contexto();
   const run = await (await h.post('/api/fluig/sql/run', { server: 'prod1', revision: lista.revision, sql: 'SELECT 1' }, ctx)).json();
-  assert.equal(run.blocked, true);
-  assert.equal(run.command, 'fluigctl sql run --server prod1');
+  assert.equal(run.blocked, false);
+  assert.equal(run.total, 2);
+  assert.deepEqual(h.chamadas, [{ sql: 'SELECT 1', limite: 5000, nome: 'prod1' }]);
+  h.chamadas.length = 0;
   const inst = await (await h.post('/api/fluig/sql/install', { server: 'prod1', revision: lista.revision }, ctx)).json();
   assert.equal(inst.blocked, true);
   assert.equal(inst.command, 'fluigctl sql install --server prod1');

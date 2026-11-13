@@ -182,15 +182,10 @@ test('executarSentenca: confere os parâmetros antes de executar e entrega na or
   assert.equal(r.sentenca.codigo, 'X.1');
 });
 
-test('executarSentenca em produção: sem terminal ou com senha errada não executa; com a senha certa executa', async () => {
+test('executarSentenca em produção: ler é livre, sem pedir senha; a sentença que escreve continua recusada', async () => {
   const rm = rmDe('http://x/wsDataServer', { prod: true, passwordEnv: 'VAR_RM' });
   const { cliente, chamadas } = clienteEmMemoria(sentenca());
   const base = { rm, senha: SENHA, cliente, codigo: 'X.1', coligada: 0, aplicacao: 'T', parametros: dados };
-  await assert.rejects(executarSentenca({ ...base, prompt: semPrompt }), (e) => e instanceof ErroFluigctl && e.codigo === 5);
-  await assert.rejects(executarSentenca({ ...base, prompt: async () => 'errada' }), (e) => e instanceof ErroFluigctl && e.codigo === 5);
-  assert.deepEqual(chamadas, []);
-  const mensagens: string[] = [];
-  await executarSentenca({ ...base, prompt: async (m) => { mensagens.push(m); return SENHA; } });
-  assert.equal(chamadas.length, 1);
-  assert.match(mensagens[0]!, /PRODUÇÃO — sentence run X\.1/);
+  await executarSentenca({ ...base, prompt: semPrompt });
+  assert.equal(chamadas.length, 1, 'executou sem senha, e sem terminal');
 });

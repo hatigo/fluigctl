@@ -493,15 +493,14 @@ test('executar: corpo inválido é 400 e a sessão e a origem são exigidas', as
   assert.equal(h.rm.execucoes.length, 0);
 });
 
-test('executar em produção: a tela não executa e entrega o comando do terminal com os parâmetros entre aspas', async (t) => {
+test('executar em produção: ler é livre, a tela executa a sentença existente sem pedir senha', async (t) => {
   const h = await fixture(t);
   const lista = await cadastrar(h, { prod: true });
   const ctx = await h.contexto();
-  const r = await (await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'PAR_A', valor: "O'Brien" }] }), ctx)).json();
-  assert.equal(r.blocked, true);
-  assert.match(r.command, /^fluigctl sentence run '00\.00064\.STG' --rm 'cetenco-hml' --coligada 0 --application 'T' --param /);
-  assert.ok(r.command.includes(`'PAR_A=O'\\''Brien'`), r.command);
-  assert.equal(h.rm.chamadas.length, 0);
+  const resp = await h.post('/api/rm/sentences/run', corpoRun(lista.revision, { params: [{ nome: 'PAR_A', valor: "O'Brien" }] }), ctx);
+  // O RM do teste não tem a sentença: 404 prova que a tela foi ler no RM de produção, em vez de bloquear e mandar para o terminal.
+  assert.equal(resp.status, 404, JSON.stringify(await resp.json()));
+  assert.ok(h.rm.chamadas.length > 0, 'leu no RM de produção, sem senha');
 });
 
 test('SQL livre pela web: grava a sentença de trabalho, executa e devolve as linhas; produção, escrita e parâmetro são recusados', async (t) => {

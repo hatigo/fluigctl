@@ -352,8 +352,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await b.evaluate('document.getElementById("prod-banner").hidden'), false, 'a faixa de produção aparece em qualquer área');
     assert.match(await texto('#prod-banner'), /^PRODUÇÃO · producao · ler é livre; escrever pede a senha$/);
     const mostra = (id: string) => b.evaluate<boolean>(`getComputedStyle(document.getElementById(${JSON.stringify(id)})).display !== "none"`);
-    assert.equal(await mostra('context-project-label'), false, 'no suporte não há workspace: só o cliente');
-    assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".rotulo-cliente")).display !== "none" && getComputedStyle(document.querySelector(".rotulo-dev")).display === "none"'), true, 'o rótulo da conexão vira Cliente');
+    assert.equal(await mostra('summary-project-card'), false, 'no suporte não há workspace: só o cliente');
     assert.equal(await b.evaluate('[...document.querySelectorAll("#catalog-server optgroup")][0].label'), 'Usados por último');
     assert.equal(await b.evaluate('document.querySelector("#catalog-server optgroup option").value'), 'producao', 'o cliente escolhido por último vem primeiro');
     assert.equal(await b.evaluate('document.getElementById("diag-prod") === null'), true, 'não há mais campo de senha para ler');

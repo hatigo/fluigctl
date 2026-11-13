@@ -31,7 +31,7 @@ const instalarPorPadrao: NonNullable<FluigSqlOptions['install']> = async (server
 
 /**
  * SQL no banco do Fluig pela tela: executa pelo dataset `dsFluigctlSql` (que a tela instala, com confirmação,
- * quando falta). Servidor de produção é só pelo terminal, que pede a senha digitada.
+ * quando falta). Ler em produção é livre (só SELECT, validado no servidor); instalar o dataset em produção é escrita: só pelo terminal, que pede a senha digitada.
  */
 export function fluigSql(settings: ReturnType<typeof serverSettings>, options: FluigSqlOptions = {}) {
   const query = options.query ?? consultarSqlFluig, install = options.install ?? instalarPorPadrao;
@@ -66,7 +66,6 @@ export function fluigSql(settings: ReturnType<typeof serverSettings>, options: F
       return guarded(async () => {
         const access = settings.access(b.server, b.revision);
         const name = String(b.server);
-        if (access.server.prod) return blocked(name, 'run');
         try {
           const r = await query({ server: access.server, nome: name, senha: access.password, sql, limite: FLUIG_RUN_LIMIT });
           access.validate();

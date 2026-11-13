@@ -80,13 +80,13 @@ test('histórico: grava o que o servidor executou, do mais novo ao mais antigo, 
   assert.deepEqual((await (await h.post('/api/sql/history', {}, ctx)).json()).entries, []);
 });
 
-test('histórico: produção bloqueada não entra; SQL gigante é guardado cortado e marcado', async (t) => {
+test('histórico: a consulta em produção (só leitura) entra como as outras; SQL gigante é guardado cortado e marcado', async (t) => {
   const h = await fixture(t);
   await h.cadastrar('producao', true);
   const l2 = await h.cadastrar('hml'), ctx = await h.contexto();
   const r = await (await h.post('/api/fluig/sql/run', { server: 'producao', revision: l2.revision, sql: 'SELECT 1' }, ctx)).json();
-  assert.equal(r.blocked, true);
-  assert.deepEqual((await (await h.post('/api/sql/history', {}, ctx)).json()).entries, [], 'produção bloqueada não executou: não entra');
+  assert.equal(r.blocked, false);
+  assert.equal((await (await h.post('/api/sql/history', {}, ctx)).json()).entries.length, 1, 'rodou em produção: entra no histórico');
   const grande = `SELECT '${'x'.repeat(30_000)}'`;
   assert.equal((await h.post('/api/fluig/sql/run', { server: 'hml', revision: l2.revision, sql: grande }, ctx)).status, 200);
   const e = (await (await h.post('/api/sql/history', {}, ctx)).json()).entries[0];

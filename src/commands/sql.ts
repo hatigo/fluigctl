@@ -5,7 +5,6 @@ import { ErroFluigctl } from '../errors.js';
 import { loadConfig, resolvePassword, resolveServer, serverUrl } from '../config.js';
 import { datasetClient } from '../fluig/dataset-service.js';
 import { caminhoDoDataset, consultarSqlFluig, DATASET_SQL, DESCRICAO_DATASET_SQL, versaoDoScript } from '../fluig/consulta-sql.js';
-import { confirmProduction } from '../guard.js';
 import { promptPassword } from '../prompt.js';
 import { pushDataset } from './push-dataset.js';
 import { loadRmConfig, resolveRm, resolveRmPassword } from '../rm/config.js';
@@ -17,11 +16,13 @@ import { paraXlsx } from '../rm/xlsx.js';
 export const USO_SQL = `  fluigctl sql run (--rm <nome> | --server <nome>) (--query "SELECT ..." | --file consulta.sql) [--limit N] [--json|--csv [--sep ;]|--xlsx arquivo.xlsx]
       executa um SELECT livre e mostra as linhas.
       --rm: o RM só executa sentenças gravadas, então o fluigctl grava o SQL numa sentença de trabalho
-      (ZZ.FLCTL.<6 letras>, uma por pessoa e máquina) e a executa. Não roda em RM de produção
+      (ZZ.FLCTL.<6 letras>, uma por pessoa e máquina) e a executa. Não roda em RM de produção (é escrita);
+      para ler produção, grave a consulta como sentença e use "sentence run", que é livre
       --server: no banco do Fluig, por um dataset (dsFluigctlSql) que o "sql install" instala. Esse dataset
       não tem chave nem restrição de usuário: quem consulta datasets do servidor consegue rodar SELECT nele
   fluigctl sql install --server <nome> [--dry-run]
-      instala (ou atualiza) o dataset dsFluigctlSql no servidor Fluig. Em produção pede a senha digitada`;
+      instala (ou atualiza) o dataset dsFluigctlSql no servidor Fluig. Em produção pede a senha digitada
+      (o "sql run --server" em produção só lê e não pede senha)`;
 
 /** Grava a planilha no arquivo (sobrescreve, como um redirecionamento `>`) e avisa se algo foi cortado. */
 export function gravarXlsx(arquivo: string, tabela: Tabela): void {
@@ -80,7 +81,6 @@ export async function comandoSql(argv: string[]): Promise<void> {
   } else {
     const server = resolveServer(loadConfig(), values.server!);
     const senha = resolvePassword(server);
-    await confirmProduction(server, senha, `sql run --server ${values.server}`, promptPassword);
     const r = await consultarSqlFluig({ server, nome: values.server, senha, sql: sql!, limite });
     tabela = { colunas: r.colunas, linhas: r.linhas };
     total = r.linhas.length; cortado = r.truncado; tempoMs = r.tempoMs; resumo = serverUrl(server);

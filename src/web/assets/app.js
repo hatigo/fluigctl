@@ -1092,6 +1092,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     workspace = next;
     catalogServers = { servers: next.servers, revision: next.serversRevision };
     rmArea?.contextChanged(previous, next);
+    if (!previous) rmArea?.carregarServidores();
     sqlArea?.contextChanged();
     if (previous && (previous.server !== next.server || previous.project.id !== next.project.id)) diagArea?.contextChanged();
     if (previous && previous.revision !== next.revision) closeFormPreview();
@@ -1735,6 +1736,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     if (area !== 'servers') returnArea = area;
     currentArea = area;
     $('workspace-context').dataset.area = area;
+    $('context-summary').dataset.area = area;
     for (const name of areas) {
       const active = name === area;
       $(`${name}-tab`).setAttribute('aria-selected', String(active));
@@ -1785,7 +1787,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     return {
       project: { name: workspace?.project.name || $('project-name').textContent, path: workspace?.project.path || '' },
       fluig: { name: workspace?.server || '', url: target?.url || '', prod: !!target?.prod },
-      rm: currentArea === 'rm' ? (rmArea?.summary() || { active: true }) : { active: false },
+      rm: rmArea?.summary() || { active: true },
     };
   }
   sourceArea = initSourceEditor({

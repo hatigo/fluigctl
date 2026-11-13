@@ -622,6 +622,8 @@ export function initRm({ $, api, askConfirmation, workspace, session, onActivity
 
   return {
     showFeatures() { void loadFeatureServers(); void loadLocals(); },
+    /** A Conexão RM mora no Contexto: a lista carrega com o workspace, não só ao abrir Integrações. */
+    carregarServidores() { void loadFeatureServers(); },
     restore,
     summary() {
       const server = featureServers?.servers.find((item) => item.name === featureServer()) || null;

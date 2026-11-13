@@ -19,7 +19,8 @@ export function initWorkbench({ summary, openConnections } = {}) {
   const themeToggle = $('theme-toggle');
   const wide = matchMedia('(min-width: 1280px)');
   let theme = 'light';
-  let contextOpen = wide.matches;
+  // A seleção de workspace e conexões mora no Contexto: abre sozinho de 1001 px para cima.
+  let contextOpen = matchMedia('(min-width: 1001px)').matches;
   let sidebarOpen = wide.matches;
   let task = 'file';
 

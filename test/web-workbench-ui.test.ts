@@ -135,7 +135,7 @@ test('persistent workbench shell, explicit connection labels, memory-only theme 
     assert.equal(await b.evaluate('document.querySelector("#summary-project-name").textContent'), 'project');
     assert.match(await b.evaluate<string>('document.querySelector("#summary-project-path").textContent'), /project$/);
     assert.equal(await b.evaluate('document.querySelector("#summary-fluig-name").textContent'), 'Sem conexão · trabalho local');
-    assert.equal(await b.evaluate('document.querySelector("#summary-rm").hidden'), true);
+    assert.equal(await b.evaluate('document.querySelector("#summary-rm").hidden'), false, 'a Conexão RM mora no Contexto, em qualquer área');
     await b.evaluate('(()=>{const f=document.querySelector("#catalog-server");f.value="fixture";f.dispatchEvent(new Event("change",{bubbles:true}))})()');
     await b.waitFor('!document.querySelector("#catalog-server").disabled && document.querySelector("#summary-fluig-name").textContent === "fixture"');
     assert.match(await b.evaluate<string>('document.querySelector("#summary-fluig-address").textContent'), /example\.invalid/);
@@ -159,7 +159,7 @@ test('persistent workbench shell, explicit connection labels, memory-only theme 
     assert.match(await b.evaluate<string>('document.querySelector("#summary-rm-note").textContent'), /independente da Conexão Fluig/);
     await b.click('#project-tab');
     assert.equal(await b.evaluate('document.querySelector("#content").textContent').then((value) => String(value).includes('theme')), true);
-    assert.equal(await b.evaluate('document.querySelector("#summary-rm").hidden'), true);
+    assert.equal(await b.evaluate('document.querySelector("#summary-rm").hidden'), false);
   });
 
   await t.test('switching activities and panels preserves the open file and an unsaved connection draft', async () => {

@@ -34,11 +34,6 @@
   </section>
   <section id="workspace-context" class="context-bar" aria-label="Contexto de trabalho" aria-busy="true" data-area="project">
     <div id="prod-banner" class="prod-banner" role="status" hidden></div>
-    <label id="context-project-label">Workspace<select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
-    <button id="context-open" type="button" class="button-small" disabled>Trocar workspace…</button>
-    <label id="context-server-label"><span class="rotulo-dev">Conexão Fluig</span><span class="rotulo-cliente">Cliente</span><select id="catalog-server" disabled aria-label="Conexão Fluig"><option value="">Sem conexão · trabalho local</option></select></label>
-    <span id="context-environment" class="badge">Local</span>
-    <p id="context-status" role="status" aria-live="polite">Carregando contexto local…</p>
   </section>
   <div id="workbench-shell" class="workbench-shell">
   <nav class="workspace-nav" aria-label="Atividades do workspace">
@@ -180,7 +175,6 @@
     <section id="rm-panel" role="tabpanel" aria-labelledby="rm-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">RM · CONSULTAS SQL</span><h1>Consultas RM</h1><p>Consulte o catálogo de sentenças do RM, compare com os arquivos de <code>sentencas/</code> do projeto e publique fora de produção. Nada é executado.</p></div><span id="rmf-prod" class="badge">Sem RM selecionado</span></div>
       <form id="rmf-source" class="rmf-source" aria-label="Consultar o catálogo do RM">
-        <label>RM<select id="rmf-server" disabled aria-label="Servidor RM"><option value="">Nenhum RM cadastrado</option></select></label>
         <label>Prefixo do código<input id="rmf-prefix" maxlength="40" value="00." placeholder="ex.: 00.0006" autocomplete="off" spellcheck="false"></label>
         <label>Coligada<input id="rmf-coligada" inputmode="numeric" maxlength="5" placeholder="todas" autocomplete="off"></label>
         <label>Aplicação<input id="rmf-aplicacao" maxlength="1" placeholder="todas" autocomplete="off"></label>
@@ -246,7 +240,6 @@
       <div class="page-heading"><div><span class="eyebrow">CONSULTA SQL</span><h1>Consulta SQL</h1><p>Escreva a consulta com o dicionário de tabelas e colunas do RM ou do Fluig como autocomplete. O dicionário é local: nada é enviado a servidor enquanto você digita.</p></div></div>
       <div class="sql-bar">
         <label>Base<select id="sql-engine" aria-label="Base da consulta"><option value="rm">RM (GDIC)</option><option value="fluig">Fluig</option></select></label>
-        <label id="sql-server-rotulo">Servidor RM<select id="sql-server" aria-label="Servidor onde executar" disabled><option value="">Nenhum RM cadastrado</option></select></label>
         <button id="sql-run" type="button" class="button-primary" disabled title="Executar (Ctrl+Enter)">Executar</button>
       </div>
       <div class="sql-editor-wrap">
@@ -616,27 +609,33 @@
       <details class="server-help"><summary>Como as credenciais e a produção são protegidas?</summary><p>A senha fica na variável de ambiente ou no arquivo env do fluigctl, nunca no projeto. A tela não consulta credenciais do VS Code. Testar não salva; salvar valida novamente. Uma conexão marcada como produção não pode perder a proteção pela web. Exportação web limitada a datasets CUSTOM existentes e a consultas RM, sempre fora de produção. Importação ainda não disponível.</p></details>
     </section>
   </main>
-  <aside id="context-summary" class="context-summary" aria-labelledby="summary-heading" hidden>
+  <aside id="context-summary" class="context-summary" aria-labelledby="summary-heading" data-area="project" hidden>
     <span class="eyebrow">CONTEXTO</span>
     <h2 id="summary-heading">Workspace e conexões</h2>
-    <section class="summary-card" aria-labelledby="summary-project-label">
+    <section id="summary-project-card" class="summary-card" aria-labelledby="summary-project-label">
       <span id="summary-project-label" class="summary-label">WORKSPACE</span>
-      <strong id="summary-project-name">Projeto local</strong>
+      <label id="context-project-label" class="ctx-select"><span class="sr-only">Workspace</span><select id="context-project" disabled aria-label="Projeto do workspace"></select></label>
+      <button id="context-open" type="button" class="button-small" disabled>Trocar workspace…</button>
+      <strong id="summary-project-name" class="ctx-nome">Projeto local</strong>
       <span id="summary-project-path" class="file-path"></span>
     </section>
     <section class="summary-card" aria-labelledby="summary-fluig-label">
       <span id="summary-fluig-label" class="summary-label">CONEXÃO FLUIG</span>
-      <strong id="summary-fluig-name">Sem conexão · trabalho local</strong>
+      <label id="context-server-label" class="ctx-select"><span class="sr-only">Conexão Fluig</span><select id="catalog-server" disabled aria-label="Conexão Fluig"><option value="">Sem conexão · trabalho local</option></select></label>
+      <strong id="summary-fluig-name" class="ctx-nome">Sem conexão · trabalho local</strong>
       <span id="summary-fluig-address" class="file-path"></span>
       <span id="summary-fluig-badge" class="badge" hidden></span>
+      <span id="context-environment" class="badge">Local</span>
     </section>
-    <section id="summary-rm" class="summary-card" aria-labelledby="summary-rm-label" hidden>
+    <section id="summary-rm" class="summary-card" aria-labelledby="summary-rm-label">
       <span id="summary-rm-label" class="summary-label">CONEXÃO RM</span>
-      <strong id="summary-rm-name">Sem RM selecionado</strong>
+      <label id="rmf-server-label" class="ctx-select"><span class="sr-only">Conexão RM</span><select id="rmf-server" disabled aria-label="Servidor RM"><option value="">Nenhum RM cadastrado</option></select></label>
+      <strong id="summary-rm-name" class="ctx-nome">Sem RM selecionado</strong>
       <span id="summary-rm-address" class="file-path"></span>
       <span id="summary-rm-badge" class="badge" hidden></span>
-      <p id="summary-rm-note" class="section-description">A conexão RM é independente da Conexão Fluig. Navegar entre Integrações e Arquivos não troca o destino Fluig nem autoriza escrita.</p>
+      <p id="summary-rm-note" class="section-description">Vale para Integrações e para a Consulta SQL na base RM. É independente da Conexão Fluig.</p>
     </section>
+    <p id="context-status" role="status" aria-live="polite">Carregando contexto local…</p>
     <button id="summary-open-connections" class="button-small" type="button">Abrir Conexões</button>
     <details class="summary-help"><summary>Como o contexto é usado</summary><p>Somente leitura aqui. A seleção de conexão e as ações de consultar, preparar e publicar continuam na tarefa central, uma por etapa. Esta área não faz login nem consulta servidores.</p></details>
   </aside>

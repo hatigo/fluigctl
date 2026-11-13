@@ -194,7 +194,6 @@ export async function executarSentenca(opcoes: OpcoesExecutarSentenca): Promise<
   if (!lida) throw new ErroFluigctl(`a sentença ${codigo} não existe no RM (coligada ${coligada}, aplicação ${aplicacao}).`, 6);
   validarSomenteConsulta(lida.sentenca.codigo, lida.sentenca.sql);
   const parametros = casarParametros(lida.sentenca, opcoes.parametros);
-  await confirmProduction(comoServidorParaPorteiro(rm), senha, `sentence run ${codigo}`, opcoes.prompt);
   const resultado = await cliente.executar(coligada, aplicacao, codigo, parametros);
   return { ...resultado, sentenca: lida.sentenca };
 }

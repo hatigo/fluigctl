@@ -113,9 +113,9 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
   let running = false, result = null;
   const clear = (el) => el.replaceChildren();
   /** No Fluig o servidor é a Conexão Fluig do cabeçalho; só o RM tem seletor próprio (o cadastro de RM é outro). */
-  const serverName = () => (engine() === 'fluig' ? headerServer() || '' : $('sql-server').value);
+  const serverName = () => (engine() === 'fluig' ? headerServer() || '' : $('rmf-server').value);
   const selected = () => catalogs[engine()]?.servers.find((s) => s.name === serverName());
-  const runnable = () => !!selected() && !selected().prod;
+  const runnable = () => !!selected() && !(engine() === 'rm' && selected().prod);
 
   async function loadServers() {
     const which = engine();
@@ -123,28 +123,17 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
       catalogs[which] = await api(endpoints[which]);
     } catch (error) { status(error.message, 'error'); return; }
     if (engine() !== which) return;
-    const select = $('sql-server'), previous = select.value, catalog = catalogs[which];
-    clear(select);
-    if (!catalog.servers.length) select.append(new Option(which === 'rm' ? 'Nenhum RM cadastrado' : 'Nenhum servidor Fluig cadastrado', ''));
-    else {
-      select.append(new Option(which === 'rm' ? 'Escolha o RM…' : 'Escolha o servidor…', ''));
-      for (const server of catalog.servers) select.append(new Option(server.name + (server.prod ? ' (produção)' : ''), server.name));
-      if (catalog.servers.some((s) => s.name === previous)) select.value = previous;
-    }
     syncControls();
   }
   function syncControls() {
     const catalog = catalogs[engine()], server = selected();
-    $('sql-server-rotulo').hidden = engine() === 'fluig';
-    $('sql-server').disabled = running || !catalog?.servers.length;
     $('sql-run').disabled = running || !runnable();
-    const text = engine() === 'fluig' && !headerServer() ? 'Escolha uma Conexão Fluig no cabeçalho para executar.'
+    const text = engine() === 'fluig' && !headerServer() ? 'Escolha uma Conexão Fluig no Contexto (painel à direita) para executar.'
+      : engine() === 'rm' && !server ? 'Escolha uma Conexão RM no Contexto (painel à direita) para executar.'
       : !server ? ''
-      : server.prod ? (engine() === 'rm'
-        ? 'RM de produção: a consulta livre grava uma sentença de trabalho no RM e não roda aqui. Grave a consulta como sentença e use fluigctl sentence run.'
-        : `Servidor de produção: a tela não executa SQL neste destino. Use o terminal: fluigctl sql run --server ${server.name} --query "SELECT ..."`)
+      : server.prod && engine() === 'rm' ? 'RM de produção: a consulta livre grava uma sentença de trabalho no RM (escrita) e não roda aqui. Para ler produção, grave a consulta como sentença e execute em Integrações: ler é livre.'
       : engine() === 'rm' ? 'Ao executar, o fluigctl grava o SQL numa sentença de trabalho dele neste RM (ZZ.FLCTL.*, uma por pessoa e máquina) e a executa. Só SELECT.'
-      : `Servidor: ${server.name} (a Conexão Fluig do cabeçalho). Ao executar, o fluigctl usa o dataset dsFluigctlSql deste Fluig (se faltar, a tela pede para instalar). Esse dataset não tem chave nem restrição de usuário. Só SELECT.`;
+      : `Servidor: ${server.name}${server.prod ? ' · PRODUÇÃO: só lê (SELECT), sem senha' : ''} (a Conexão Fluig do Contexto). Ao executar, o fluigctl usa o dataset dsFluigctlSql deste Fluig (se faltar, a tela pede para instalar). Esse dataset não tem chave nem restrição de usuário. Só SELECT.`;
     $('sql-note').hidden = !text; $('sql-note').textContent = text;
   }
   function renderResult() {
@@ -181,6 +170,7 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
     const r = await api(path, { method: 'POST', body: { server, revision: catalog.revision, sql: editor.value }, timeout: 130000 });
     if (r.blocked) { status(r.message, 'error'); return; }
     if (r.needsInstall) {
+      if (selected()?.prod) { status(`${r.message} Em produção a instalação é escrita: use o terminal (fluigctl sql install --server ${server}), que pede a senha.`, 'error'); return; }
       if (!allowInstall) { status(r.message, 'error'); return; }
       const url = selected()?.url || server;
       const allow = await askConfirmation({
@@ -212,7 +202,7 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
     finally { running = false; syncControls(); loadedText = editor.value; if ($('sql-history-box').open) void loadHistory(); }
   }
   $('sql-run').addEventListener('click', () => void run());
-  $('sql-server').addEventListener('change', syncControls);
+  $('rmf-server').addEventListener('change', syncControls);
   $('sql-csv').addEventListener('click', () => { if (result) download(fileName('csv'), paraCsv({ colunas: result.columns, linhas: result.rows }, { separador: ';', bom: true }), 'text/csv;charset=utf-8'); });
   $('sql-xlsx').addEventListener('click', () => { if (result) download(fileName('xlsx'), paraXlsx({ colunas: result.columns, linhas: result.rows }).bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); });
   $('sql-json').addEventListener('click', () => { if (result) download(fileName('json'), paraJson({ colunas: result.columns, linhas: result.rows }), 'application/json;charset=utf-8'); });
@@ -232,7 +222,6 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
     }
     close();
     if (base && base !== engine()) { engineSelect.value = base; void loadDictionary(base); await loadServers(); }
-    if (server && base !== 'fluig' && engine() !== 'fluig' && [...$('sql-server').options].some((o) => o.value === server)) $('sql-server').value = server;
     editor.value = sql; loadedText = sql;
     syncControls();
     editor.focus();
