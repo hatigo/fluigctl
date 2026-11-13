@@ -7,6 +7,7 @@ import { pushDiagram, type ResultadoPushDiagram } from '../commands/push-diagram
 import { pushForm, type ResultadoPushForm } from '../commands/push-form.js';
 import { pushEvent, type ResultadoPushEvento } from '../commands/push-event.js';
 import { pushMechanism, type ResultadoPushMecanismo } from '../commands/push-mechanism.js';
+import { pushWcm, type ResultadoPushWcm } from '../commands/push-wcm.js';
 import { pushProcess, type ResultadoPushProcess } from '../commands/push-process.js';
 import type { Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
@@ -17,8 +18,8 @@ import type { serverSettings } from './servers.js';
 /**
  * Mudanças do projeto na tela: lista o que o git diz que mudou (um artefato do Fluig por linha), simula o envio e publica, na ordem
  * certa (dataset antes do processo e do diagrama). Simular nunca escreve. Em produção, publicar pede a senha digitada, conferida com a
- * do ambiente. Formulário só atualiza o que já existe no servidor (a versão é decidida pela comparação de campos); formulário novo, widget
- * e layout seguem pelo terminal: o comando aparece na lista.
+ * do ambiente. Formulário atualiza o que já existe (a versão vem da comparação de campos) ou cria um novo, quando a simulação resolve pasta,
+ * dataset e persistência sem dúvida; widget e layout sobem como .war. O que a simulação não resolve segue pelo terminal.
  */
 type Projeto = ReturnType<typeof openProject>;
 export interface PushDeps {
@@ -28,6 +29,7 @@ export interface PushDeps {
   event?: typeof pushEvent;
   mechanism?: typeof pushMechanism;
   form?: typeof pushForm;
+  wcm?: typeof pushWcm;
 }
 export interface MudancasOptions { push?: PushDeps; agora?: () => number }
 
@@ -45,7 +47,7 @@ const REF = /^[\w./~^@-]{1,100}$/;
 const MAX_ERROS = 5, TRAVA_MS = 60_000;
 
 /** A ordem de publicação: o que os outros usam vem antes (dataset antes do processo e do diagrama que o chamam). */
-const ORDEM: Record<string, number> = { dataset: 1, form: 2, mechanism: 3, event: 4, process: 5, diagram: 6 };
+const ORDEM: Record<string, number> = { dataset: 1, form: 2, mechanism: 3, event: 4, process: 5, diagram: 6, widget: 7, layout: 8 };
 
 function itemDe(a: Artefato, servidor: string): ItemDeMudanca | undefined {
   const comando = comandoSugerido(a, servidor);
@@ -57,8 +59,8 @@ function itemDe(a: Artefato, servidor: string): ItemDeMudanca | undefined {
     case 'process': return { id: `process:${a.processId}`, tipo: 'Scripts do processo', rotulo: a.processId, detalhe: a.eventos.join(', '), ...base, ordem: ORDEM['process']! };
     case 'diagram': return { id: `diagram:${a.arquivo}`, tipo: 'Diagrama', rotulo: a.arquivo.replace(/^.*\//, '').replace(/\.process$/, ''), detalhe: [a.arquivo, a.eventos.length ? `scripts: ${a.eventos.join(', ')}` : ''].filter(Boolean).join(' · '), ...base, ordem: ORDEM['diagram']! };
     case 'form': return { id: `form:${a.pasta}`, tipo: 'Formulário', rotulo: a.pasta, detalhe: a.camposNovos.length ? `campos novos: ${a.camposNovos.join(', ')}` : 'sem campo novo', ...base, ordem: ORDEM['form']! };
-    case 'widget': return { id: `widget:${a.pasta}`, tipo: 'Widget', rotulo: a.pasta, detalhe: '', ...base, suportado: false };
-    case 'layout': return { id: `layout:${a.pasta}`, tipo: 'Layout', rotulo: a.pasta, detalhe: '', ...base, suportado: false };
+    case 'widget': return { id: `widget:${a.pasta}`, tipo: 'Widget', rotulo: a.pasta, detalhe: '', ...base, ordem: ORDEM['widget']! };
+    case 'layout': return { id: `layout:${a.pasta}`, tipo: 'Layout', rotulo: a.pasta, detalhe: '', ...base, ordem: ORDEM['layout']! };
     case 'nao-suportado': return { id: `nao:${a.arquivo}`, tipo: 'Sem publicação', rotulo: a.arquivo, detalhe: a.motivo, comando: '', suportado: false, ordem: 99 };
     default: return undefined; // `gerado`: do Studio, não é fonte de publicação
   }
@@ -173,9 +175,14 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
   if (a.tipo === 'form') {
     const pasta = join(c.raiz, a.pasta);
     const push = deps.form ?? pushForm;
-    // A simulação decide a versão: campo novo (coluna nova) exige versão nova; sem campo novo, mantém a versão ativa.
-    const previa: ResultadoPushForm = await push({ ...base, dryRun: true, pasta });
-    if (previa.acao === 'create') throw new ErroFluigctl('formulário ainda não existe neste servidor: criar só pelo terminal (fluigctl push form … --create)', 2);
+    // A simulação decide: campo novo (coluna nova) exige versão nova; sem campo novo, mantém a versão ativa.
+    let previa: ResultadoPushForm | undefined;
+    try { previa = await push({ ...base, dryRun: true, pasta }); }
+    catch (erro) {
+      // Só "não existe neste servidor" leva à criação; qualquer outra recusa segue como erro.
+      if (!(erro instanceof ErroFluigctl && erro.codigo === 6 && /não existe neste servidor/.test(erro.message))) throw erro;
+    }
+    if (!previa) return criarFormulario(pasta, push, base, c.simular);
     if (previa.camposNovos === undefined) throw new ErroFluigctl('não deu para ler o formulário publicado e saber se há campo novo; escolha a versão pelo terminal (--keep-version ou --new-version)', 2);
     const nova = previa.camposNovos.length > 0;
     const versao = nova ? `versão nova (campo novo: ${previa.camposNovos.join(', ')})` : 'mantendo a versão ativa (sem campo novo)';
@@ -183,5 +190,25 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
     await push({ ...base, dryRun: false, pasta, versionOption: nova ? '2' : '0' });
     return `atualizado, ${versao} · documentId ${previa.documentId}`;
   }
+  if (a.tipo === 'widget' || a.tipo === 'layout') {
+    const r: ResultadoPushWcm = await (deps.wcm ?? pushWcm)({ ...base, pasta: join(c.raiz, a.pasta), tipo: a.tipo });
+    return c.simular
+      ? `seria enviado como pacote .war: ${r.codigo} · ${r.entradas} arquivo(s), ${r.bytes} bytes${r.aviso ? ` · aviso: ${r.aviso}` : ''}`
+      : `enviado: ${r.codigo} · ${r.bytes} bytes. O Fluig aceitou o pacote; a instalação roda em segundo plano, confira no servidor`;
+  }
   throw new ErroFluigctl('este tipo de item só se publica pelo terminal', 2);
+}
+
+/**
+ * Formulário que ainda não existe no servidor. Criar não se corrige por atualização (pasta e persistência), então só vai pela tela quando a
+ * simulação resolve tudo sem dúvida (uma pasta só, persistência de formulário, a do Studio). A simulação mostra onde seria criado.
+ */
+async function criarFormulario(pasta: string, push: typeof pushForm, base: { server: Server; senha: string; prompt: PromptSenha }, simular: boolean): Promise<string> {
+  const previa = await push({ ...base, dryRun: true, pasta, create: true });
+  const c = previa.criacao;
+  if (!c) throw new ErroFluigctl('não deu para saber onde o formulário seria criado: crie pelo terminal (fluigctl push form … --create)', 2);
+  const onde = `pasta ${c.pasta}, dataset ${c.dataset}, persistência ${c.persistencia}`;
+  if (simular) return `seria CRIADO (formulário novo; pasta e persistência não se corrigem depois por atualização): ${onde} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · ${previa.avisos.join('; ')}` : ''}`;
+  await push({ ...base, dryRun: false, pasta, create: true });
+  return `criado: ${onde}`;
 }

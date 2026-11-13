@@ -98,8 +98,6 @@ terminal) e **5** (revisão, abaixo).
 
 ## Ainda em aberto
 
-- Publicar widget e layout, e criar formulário novo, pela tela (hoje só terminal).
-- Histórico das ações de suporte (mover, repetir, cancelar) em Operações.
-- Buscar solicitação pelo valor de um campo do formulário.
+- Registrar também as publicações de Publicar mudanças no histórico de Operações.
 - Alertas agendados (precisa decidir o canal de saída).
 - Distribuição do fluigctl para outras pessoas (pacote, README de instalação, versão).

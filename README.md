@@ -1427,11 +1427,14 @@ Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
   projeto e pede a senha. Em servidor que não é de produção, roda direto.
 
 - **Publicar mudanças** (em Servidor) é o `fluigctl changed` com `push` na tela. Lista o que o git diz que mudou (sem commit, ou
-  desde um commit ou branch), **um artefato por linha**, já na ordem certa: dataset, mecanismo, evento global, scripts do processo e
-  diagrama. Você marca o que enviar, **Simula** (mesmo código do `push --dry-run`: nada é escrito, e cada item diz o que seria feito)
+  desde um commit ou branch), **um artefato por linha**, já na ordem certa: dataset, formulário, mecanismo, evento global, scripts do
+  processo, diagrama, widget e layout. Você marca o que enviar, **Simula** (mesmo código do `push --dry-run`: nada é escrito, e cada item diz o que seria feito)
   e só então **Publica**, para a conexão do cabeçalho. A publicação para no primeiro erro e diz o que ficou sem executar. Em
   **produção**, publicar pede a **senha digitada** (conferida com a do ambiente; cinco erros travam por um minuto). Mudar a escolha
-  invalida a simulação. **Formulário, widget e layout seguem pelo terminal** nesta versão: a lista mostra o comando para cada um.
+  invalida a simulação. **Formulário** existente é atualizado, com a versão decidida pela comparação de campos (versão nova se houver campo novo,
+  senão mantém a ativa); formulário que **não existe** no servidor é criado quando a simulação resolve pasta, dataset e persistência sem
+  dúvida (a simulação mostra onde; pasta e persistência não se corrigem depois). **Widget e layout** sobem como `.war` (a instalação é assíncrona).
+  O que a simulação não resolve (várias pastas de formulário, formulário publicado ilegível) segue pelo terminal, com o comando na lista.
   Se o diagrama aponta para um formulário que só existe em outro servidor (o id do formulário muda de ambiente), o item falha com a
   mensagem do `push diagram`, e nada é enviado.
 

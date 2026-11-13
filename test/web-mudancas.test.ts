@@ -16,24 +16,28 @@ async function fixture(t: test.TestContext, falhaEm?: string, formulario: Partia
   const escreve = (c: string, texto: string) => { mkdirSync(dirname(join(root, c)), { recursive: true }); writeFileSync(join(root, c), texto); };
   mkdirSync(root, { recursive: true });
   git(root, 'init', '-q', '-b', 'main');
-  escreve('datasets/dsA.js', 'function createDataset() {}\n'); escreve('forms/formX/formX.html', '<input name="a">\n'); escreve('workflow/scripts/p.servicetask1.js', 'function servicetask1() {}\n');
+  escreve('datasets/dsA.js', 'function createDataset() {}\n'); escreve('forms/formX/formX.html', '<input name="a">\n'); escreve('workflow/scripts/p.servicetask1.js', 'function servicetask1() {}\n'); escreve('wcm/widget/meuWidget/src/main/resources/application.info', 'application.code=meuWidget\n'); escreve('wcm/layout/meuLayout/src/main/resources/application.info', 'application.code=meuLayout\n');
   git(root, 'add', '-A'); git(root, 'commit', '-q', '-m', 'base');
-  escreve('datasets/dsA.js', 'function createDataset() { return 1; }\n'); escreve('forms/formX/formX.html', '<input name="a"><input name="b">\n'); escreve('workflow/scripts/p.servicetask1.js', 'function servicetask1() { return 1; }\n');
+  escreve('datasets/dsA.js', 'function createDataset() { return 1; }\n'); escreve('forms/formX/formX.html', '<input name="a"><input name="b">\n'); escreve('workflow/scripts/p.servicetask1.js', 'function servicetask1() { return 1; }\n'); escreve('wcm/widget/meuWidget/src/main/resources/application.info', 'application.code=meuWidget\napplication.title=novo\n'); escreve('wcm/layout/meuLayout/src/main/resources/application.info', 'application.code=meuLayout\napplication.title=novo\n');
   const chamadas: string[] = [];
   const registra = (tipo: string) => async (o: { dryRun?: boolean; senha?: string | undefined; arquivo?: string; processId?: string }) => {
     chamadas.push(`${tipo} ${o.dryRun ? 'dry' : 'real'} ${o.senha === SENHA ? 'senhaDoAmbiente' : o.senha ?? '-'}`);
     if (falhaEm === tipo && !o.dryRun) throw new ErroFluigctl(`${tipo}: o servidor recusou`, 7);
     return { nome: 'dsA', acao: 'update' as const, bytes: 30, jaIgual: false, alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: !o.dryRun, liberado: true, criado: false };
   };
-  const form = async (o: { dryRun?: boolean; versionOption?: string }) => {
-    chamadas.push(`form ${o.dryRun ? 'dry' : `real:${o.versionOption}`}`);
+  const form = async (o: { dryRun?: boolean; versionOption?: string; create?: boolean }) => {
+    chamadas.push(`form ${o.dryRun ? 'dry' : 'real'}${o.create ? '+create' : ''}${!o.dryRun && !o.create ? `:${o.versionOption}` : ''}`);
+    // Formulário que não existe no servidor: sem --create o push recusa; com --create devolve onde seria criado.
+    if (formulario.acao === 'create' && !o.create) throw new ErroFluigctl('o formulário "formX" não existe neste servidor. Para criá-lo: --create', 6);
+    if (formulario.acao === 'create') return { nome: 'formX', acao: 'create', anexos: 1, eventos: 0, avisos: ['sem flag, vale: pasta 2 (a dos formulários do servidor), dataset dsformX'], criacao: { pasta: 2, dataset: 'dsformX', persistencia: 'form' } };
     return { nome: 'formX', acao: 'update', documentId: 7, anexos: 1, eventos: 0, avisos: [], camposNovos: ['b'], ...formulario };
   };
+  const wcm = async (o: { dryRun?: boolean; tipo?: string; pasta?: string }) => { chamadas.push(`wcm ${o.tipo} ${o.dryRun ? 'dry' : 'real'}`); return { pasta: 'meuWidget', codigo: 'meuWidget', tipo: o.tipo, entradas: 3, bytes: 1234, url: 'x' }; };
   const app = await startWebApp(root, {
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
-    mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never, form: form as never } },
+    mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never, form: form as never, wcm: wcm as never } },
   });
   const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
   const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
@@ -54,8 +58,8 @@ test('listar: um artefato por linha, na ordem de publicação, e o que só se pu
   const ctx = await h.contexto();
   const r = await (await h.post('/api/diag/mudancas', { server: 'hml' }, ctx)).json();
   const resumo = r.itens.map((i: { id: string; tipo: string; suportado: boolean }) => [i.id, i.tipo, i.suportado]);
-  assert.deepEqual(resumo.map((x: unknown[]) => x[0]), ['dataset:datasets/dsA.js', 'form:forms/formX', 'process:p']);
-  assert.deepEqual(resumo.map((x: unknown[]) => x[2]), [true, true, true], 'o formulário também se publica pela tela');
+  assert.deepEqual(resumo.map((x: unknown[]) => x[0]), ['dataset:datasets/dsA.js', 'form:forms/formX', 'process:p', 'widget:wcm/widget/meuWidget', 'layout:wcm/layout/meuLayout']);
+  assert.deepEqual(resumo.map((x: unknown[]) => x[2]), [true, true, true, true, true], 'formulário, widget e layout também se publicam pela tela');
   assert.match(r.itens[1].comando, /^fluigctl push form forms\/formX\/ --server hml --new-version --dry-run$/);
   assert.match(r.itens[1].detalhe, /campos novos: b/);
   for (const ruim of ['--exec=x', 'a b', '$(x)', 'x'.repeat(101)]) assert.equal((await h.post('/api/diag/mudancas', { desde: ruim }, ctx)).status, 400, ruim);
@@ -130,8 +134,8 @@ test('formulário: a simulação diz a versão; com campo novo publica versão n
   assert.deepEqual(h.chamadas, ['form dry', 'form real:2']);
 });
 
-test('formulário sem campo novo mantém a versão; formulário novo ou sem comparação não é publicado pela tela', async (t) => {
-  for (const [formulario, esperado, versao] of [[{ camposNovos: [] }, /mantendo a versão ativa/, '0'], [{ acao: 'create' }, /só pelo terminal/, ''], [{ camposNovos: undefined }, /escolha a versão pelo terminal/, '']] as const) {
+test('formulário sem campo novo mantém a versão; sem comparação não é publicado pela tela', async (t) => {
+  for (const [formulario, esperado, versao] of [[{ camposNovos: [] }, /mantendo a versão ativa/, '0'], [{ camposNovos: undefined }, /escolha a versão pelo terminal/, '']] as const) {
     const h = await fixture(t, undefined, formulario as never);
     const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
     const corpo = { server: 'hml', revision: lista.revision, itens: ['form:forms/formX'] };
@@ -146,4 +150,33 @@ test('formulário sem campo novo mantém a versão; formulário novo ou sem comp
       assert.ok(!h.chamadas.some((c) => c.startsWith('form real')), 'nada foi enviado');
     }
   }
+});
+
+test('formulário que não existe no servidor: a simulação diz onde seria criado e publicar cria com --create', async (t) => {
+  const h = await fixture(t, undefined, { acao: 'create' });
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const corpo = { server: 'hml', revision: lista.revision, itens: ['form:forms/formX'] };
+  const sim = await (await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx)).json();
+  assert.equal(sim.resultados[0].estado, 'ok');
+  assert.match(sim.resultados[0].resumo, /^seria CRIADO \(formulário novo; pasta e persistência não se corrigem depois por atualização\): pasta 2, dataset dsformX, persistência form · 1 anexo\(s\), 0 evento\(s\) · sem flag, vale: pasta 2/);
+  assert.deepEqual(h.chamadas, ['form dry', 'form dry+create'], 'a primeira simulação descobre que não existe; a segunda diz onde criar');
+  h.chamadas.length = 0;
+  const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
+  assert.equal(pub.resultados[0].estado, 'ok');
+  assert.match(pub.resultados[0].resumo, /^criado: pasta 2, dataset dsformX, persistência form$/);
+  assert.deepEqual(h.chamadas, ['form dry', 'form dry+create', 'form real+create']);
+});
+
+test('widget e layout: a simulação diz o pacote e publicar envia, avisando que a instalação é assíncrona', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const corpo = { server: 'hml', revision: lista.revision, itens: ['layout:wcm/layout/meuLayout', 'widget:wcm/widget/meuWidget'] };
+  const sim = await (await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx)).json();
+  assert.deepEqual(sim.resultados.map((r: { estado: string }) => r.estado), ['ok', 'ok']);
+  assert.match(sim.resultados[0].resumo, /^seria enviado como pacote \.war: meuWidget · 3 arquivo\(s\), 1234 bytes/);
+  assert.deepEqual(h.chamadas, ['wcm widget dry', 'wcm layout dry'], 'o widget vem antes do layout');
+  h.chamadas.length = 0;
+  const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
+  assert.match(pub.resultados[0].resumo, /^enviado: meuWidget · 1234 bytes\. O Fluig aceitou o pacote; a instalação roda em segundo plano/);
+  assert.deepEqual(h.chamadas, ['wcm widget real', 'wcm layout real']);
 });
