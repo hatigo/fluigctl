@@ -80,19 +80,26 @@ confirmar**; em produção o mesmo painel pede a **senha digitada**. Copiar o RA
 
 ## Ordem de construção
 
-Feito: **1** (estrutura, com Servidor em três itens de menu) e **2** (ações do suporte: mover, repetir e cancelar, com simulação e
-senha só em produção). **3** (Rodar dataset, em Servidor) e **4** (Publicar mudanças, v1: dataset, mecanismo, evento, scripts do processo e diagrama; formulário, widget e
-layout pelo terminal). Falta a 5.
+Feito: **1** (estrutura, com Servidor em três itens de menu), **2** (ações do suporte: mover, repetir e cancelar, com simulação e
+senha só em produção), **3** (Rodar dataset) e **4** (Publicar mudanças: dataset, mecanismo, evento, scripts do processo, diagrama
+e formulário que já existe no servidor; a versão do formulário vem da comparação de campos; formulário novo, widget e layout pelo
+terminal) e **5** (revisão, abaixo).
 
-1. **Estrutura:** menu por tarefa, cabeçalho por área, faixa fixa de PRODUÇÃO, Suporte em duas colunas, nomes e cores novos.
-2. **Ações do suporte:** mover, repetir e cancelar com simulação e confirmação (senha só em produção).
-3. **Rodar dataset.**
-4. **Mudanças / publicar.**
-5. **Revisão de Arquivos, Integrações (RM), Consulta SQL e Conexões/Contexto** (precisa de uma conversa à parte: o que dói em cada uma).
+### Fase 5, o que ficou decidido e feito
+
+- **Contexto único:** workspace, Conexão Fluig e Conexão RM são escolhidos no painel Contexto (à direita, aberto a partir de 1001 px).
+  A barra de cima ficou só com a faixa de PRODUÇÃO. A Conexão RM vale para Integrações e para a Consulta SQL na base RM.
+- **Ler produção é livre**, em todas as telas: Consulta SQL na base Fluig (só SELECT), executar sentença que já existe no RM, e no
+  terminal `sql run --server` e `sentence run`. **Escrever** continua com a senha digitada. Exceção mantida: o SQL livre na base RM
+  grava uma sentença de trabalho (`ZZ.FLCTL.*`) no RM, então não roda em produção; o caminho é gravar como sentença e executar.
+  Instalar o dataset `dsFluigctlSql` em produção também é escrita: só pelo terminal.
+- **Arquivos:** mostra a conferência de código (lint) do arquivo aberto.
+- Menu lateral alargado (nomes longos cortados) e atalho "Abrir Conexões" some dentro de Conexões.
 
 ## Ainda em aberto
 
-- **Consulta SQL em produção:** continua com confirmação (recomendado) ou abre a leitura.
-- O que dói em Arquivos, Integrações (RM), Consulta SQL e Conexões/Contexto (fase 5).
-- "Mover", "Repetir etapa" e "Cancelar" dependem das APIs que o fluigctl já usa (`request move/cancel`); "repetir etapa" precisa
-  decidir de onde vem o destino (o diagnóstico já sugere o `request move`).
+- Publicar widget e layout, e criar formulário novo, pela tela (hoje só terminal).
+- Histórico das ações de suporte (mover, repetir, cancelar) em Operações.
+- Buscar solicitação pelo valor de um campo do formulário.
+- Alertas agendados (precisa decidir o canal de saída).
+- Distribuição do fluigctl para outras pessoas (pacote, README de instalação, versão).
