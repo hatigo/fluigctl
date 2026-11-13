@@ -51,6 +51,10 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
 
   const digitar = (texto: string) => b.evaluate(`(()=>{const e=document.getElementById('sql-editor');e.focus();const c=${JSON.stringify(texto)}.indexOf('|');e.value=${JSON.stringify(texto)}.replace('|','');e.setSelectionRange(c,c);e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   const sugestoes = async () => JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sql-suggest li")].map(li=>li.querySelector("strong").textContent))')) as string[];
+  const conexao = async (nome: string) => {
+    await b.evaluate(`(()=>{const s=document.getElementById("catalog-server");s.value=${JSON.stringify(nome)};s.dispatchEvent(new Event("change",{bubbles:true}))})()`);
+    await b.waitFor(`document.getElementById("catalog-server").value === ${JSON.stringify(nome)} && !document.getElementById("catalog-server").disabled`);
+  };
   const valor = () => b.evaluate<string>('document.getElementById("sql-editor").value');
 
   await b.waitFor('!document.querySelector("#context-project").disabled');
@@ -188,10 +192,14 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
 
   await t.test('Fluig: dataset faltando pede confirmação, instala e executa; cancelar não publica nada; produção só pelo terminal', async () => {
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="fluig";s.dispatchEvent(new Event("change"))})()');
-    await b.waitFor('[...document.querySelector("#sql-server").options].some(o=>o.value==="hml")');
-    assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true, 'sem servidor escolhido');
-    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="hml";s.dispatchEvent(new Event("change"))})()');
+    // No Fluig o servidor é a Conexão Fluig do cabeçalho: a tela não tem seletor próprio.
+    assert.equal(await b.evaluate('document.getElementById("sql-server-rotulo").hidden'), true);
+    await b.waitFor('[...document.querySelector("#catalog-server").options].some(o=>o.value==="hml")');
+    assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true, 'sem conexão no cabeçalho');
+    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Escolha uma Conexão Fluig no cabeçalho/);
+    await conexao('hml');
     await b.waitFor('!document.getElementById("sql-run").disabled');
+    assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Servidor: hml \(a Conexão Fluig do cabeçalho\)/);
     assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /não tem chave nem restrição de usuário/);
     await digitar('select COD, NOME from DEF_PROCES|');
     // Cancelar: o diálogo aparece com o aviso e nada é instalado.
@@ -210,7 +218,7 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify([...document.querySelectorAll("#sql-table tbody tr")].map(r=>[...r.children].map(c=>c.textContent).join("|")))')), ['1|a']);
     assert.match(await b.evaluate<string>('document.getElementById("sql-status").textContent'), /dsFluigctlSql/);
     // Produção: botão desligado e o comando do terminal na nota.
-    await b.evaluate('(()=>{const s=document.getElementById("sql-server");s.value="producao-fluig";s.dispatchEvent(new Event("change"))})()');
+    await conexao('producao-fluig');
     assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true);
     assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /fluigctl sql run --server producao-fluig/);
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="rm";s.dispatchEvent(new Event("change"))})()');

@@ -7,7 +7,7 @@ import { paraXlsx } from '/xlsx.js';
  * próprio fluigctl (nada é consultado por tecla: o dicionário do Fluig e a lista de tabelas do RM vêm uma vez;
  * as colunas de cada tabela do RM, na primeira vez que a consulta a cita). Tudo vai ao DOM por textContent.
  */
-export function initSql({ $, api, askConfirmation }) {
+export function initSql({ $, api, askConfirmation, context: headerServer }) {
   const editor = $('sql-editor'), list = $('sql-suggest'), engineSelect = $('sql-engine');
   const dictionaries = { fluig: null, rm: null };
   const rmColumns = new Map(); // tabela -> colunas | 'carregando' | 'ausente'
@@ -112,7 +112,9 @@ export function initSql({ $, api, askConfirmation }) {
   const catalogs = { rm: null, fluig: null }, endpoints = { rm: '/api/rm/servers', fluig: '/api/servers' };
   let running = false, result = null;
   const clear = (el) => el.replaceChildren();
-  const selected = () => catalogs[engine()]?.servers.find((s) => s.name === $('sql-server').value);
+  /** No Fluig o servidor é a Conexão Fluig do cabeçalho; só o RM tem seletor próprio (o cadastro de RM é outro). */
+  const serverName = () => (engine() === 'fluig' ? headerServer() || '' : $('sql-server').value);
+  const selected = () => catalogs[engine()]?.servers.find((s) => s.name === serverName());
   const runnable = () => !!selected() && !selected().prod;
 
   async function loadServers() {
@@ -133,14 +135,16 @@ export function initSql({ $, api, askConfirmation }) {
   }
   function syncControls() {
     const catalog = catalogs[engine()], server = selected();
+    $('sql-server-rotulo').hidden = engine() === 'fluig';
     $('sql-server').disabled = running || !catalog?.servers.length;
     $('sql-run').disabled = running || !runnable();
-    const text = !server ? ''
+    const text = engine() === 'fluig' && !headerServer() ? 'Escolha uma Conexão Fluig no cabeçalho para executar.'
+      : !server ? ''
       : server.prod ? (engine() === 'rm'
         ? 'RM de produção: a consulta livre grava uma sentença de trabalho no RM e não roda aqui. Grave a consulta como sentença e use fluigctl sentence run.'
         : `Servidor de produção: a tela não executa SQL neste destino. Use o terminal: fluigctl sql run --server ${server.name} --query "SELECT ..."`)
       : engine() === 'rm' ? 'Ao executar, o fluigctl grava o SQL numa sentença de trabalho dele neste RM (ZZ.FLCTL.*, uma por pessoa e máquina) e a executa. Só SELECT.'
-      : 'Ao executar, o fluigctl usa o dataset dsFluigctlSql deste Fluig (se faltar, a tela pede para instalar). Esse dataset não tem chave nem restrição de usuário. Só SELECT.';
+      : `Servidor: ${server.name} (a Conexão Fluig do cabeçalho). Ao executar, o fluigctl usa o dataset dsFluigctlSql deste Fluig (se faltar, a tela pede para instalar). Esse dataset não tem chave nem restrição de usuário. Só SELECT.`;
     $('sql-note').hidden = !text; $('sql-note').textContent = text;
   }
   function renderResult() {
@@ -172,7 +176,7 @@ export function initSql({ $, api, askConfirmation }) {
 
   const label = () => (engine() === 'rm' ? 'RM' : 'Fluig');
   async function execute(allowInstall) {
-    const server = $('sql-server').value, catalog = catalogs[engine()];
+    const server = serverName(), catalog = catalogs[engine()];
     const path = engine() === 'rm' ? '/api/rm/sql/run' : '/api/fluig/sql/run';
     const r = await api(path, { method: 'POST', body: { server, revision: catalog.revision, sql: editor.value }, timeout: 130000 });
     if (r.blocked) { status(r.message, 'error'); return; }
@@ -228,7 +232,7 @@ export function initSql({ $, api, askConfirmation }) {
     }
     close();
     if (base && base !== engine()) { engineSelect.value = base; void loadDictionary(base); await loadServers(); }
-    if (server && [...$('sql-server').options].some((o) => o.value === server)) $('sql-server').value = server;
+    if (server && base !== 'fluig' && engine() !== 'fluig' && [...$('sql-server').options].some((o) => o.value === server)) $('sql-server').value = server;
     editor.value = sql; loadedText = sql;
     syncControls();
     editor.focus();
@@ -321,5 +325,7 @@ export function initSql({ $, api, askConfirmation }) {
   return {
     /** Chamado ao abrir a aba: carrega o dicionário da base escolhida, os servidores, as consultas salvas e o histórico. */
     show() { void loadDictionary(engine()); void loadServers(); void loadSaved(); void loadHistory(); },
+    /** A Conexão Fluig do cabeçalho mudou: vale para a base Fluig. */
+    contextChanged() { syncControls(); },
   };
 }

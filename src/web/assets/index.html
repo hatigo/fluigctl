@@ -246,7 +246,7 @@
       <div class="page-heading"><div><span class="eyebrow">CONSULTA SQL</span><h1>Consulta SQL</h1><p>Escreva a consulta com o dicionário de tabelas e colunas do RM ou do Fluig como autocomplete. O dicionário é local: nada é enviado a servidor enquanto você digita.</p></div></div>
       <div class="sql-bar">
         <label>Base<select id="sql-engine" aria-label="Base da consulta"><option value="rm">RM (GDIC)</option><option value="fluig">Fluig</option></select></label>
-        <label>Servidor<select id="sql-server" aria-label="Servidor onde executar" disabled><option value="">Nenhum RM cadastrado</option></select></label>
+        <label id="sql-server-rotulo">Servidor RM<select id="sql-server" aria-label="Servidor onde executar" disabled><option value="">Nenhum RM cadastrado</option></select></label>
         <button id="sql-run" type="button" class="button-primary" disabled title="Executar (Ctrl+Enter)">Executar</button>
       </div>
       <div class="sql-editor-wrap">
