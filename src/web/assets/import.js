@@ -35,8 +35,8 @@ export function initDatasetImport({ $, api, askConfirmation, workspace, session,
   function destination() {
     const w = workspace(), server = w?.servers.find(s => s.name === w.server);
     // Initial guidance follows the header: with a connection chosen, the next step is to query it.
-    if (!catalog && !busy && !$('import-status').dataset.tone?.match(/busy|error/)) message(server ? `Consulte os datasets de ${server.name}.` : 'Escolha o servidor Fluig no cabeçalho e consulte os datasets.');
-    $('import-destination').textContent = w ? `${w.project.path} ← ${server ? `${server.name} · ${server.url} · ${server.username}` : 'Selecione o servidor Fluig no cabeçalho'}` : '';
+    if (!catalog && !busy && !$('import-status').dataset.tone?.match(/busy|error/)) message(server ? `Consulte os datasets de ${server.name}.` : 'Escolha o servidor Fluig no Contexto e consulte os datasets.');
+    $('import-destination').textContent = w ? `${w.project.path} ← ${server ? `${server.name} · ${server.url} · ${server.username}` : 'Selecione o servidor Fluig no Contexto'}` : '';
   }
   function renderResults() {
     const filter = $('import-filter').value.toLowerCase(), all = (catalog?.items || []).filter(item => item.id.toLowerCase().includes(filter));
@@ -198,7 +198,7 @@ export function initDatasetImport({ $, api, askConfirmation, workspace, session,
     returnTo = options.returnTo === 'comparison' ? 'comparison' : 'file';
     showTask?.('import', { returnTo }); $('dataset-import').hidden = false;
     destination(); update();
-    if (!workspace()?.server) { message('Selecione uma Conexão Fluig no cabeçalho. O workbench local continua disponível.', 'error'); return false; }
+    if (!workspace()?.server) { message('Selecione uma Conexão Fluig no Contexto. O workbench local continua disponível.', 'error'); return false; }
     const context = workspace()?.revision, server = workspace()?.server;
     await list();
     if (workspace()?.revision !== context || workspace()?.server !== server || !catalog) return false;

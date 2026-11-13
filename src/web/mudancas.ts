@@ -13,13 +13,14 @@ import type { Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import type { PromptSenha } from '../guard.js';
 import { ProjectError, type openProject } from './project.js';
+import { lerPastaFluig, listarPastasFluig, type PastaFluig } from './pastas-fluig.js';
 import type { serverSettings } from './servers.js';
 
 /**
  * Mudanças do projeto na tela: lista o que o git diz que mudou (um artefato do Fluig por linha), simula o envio e publica, na ordem
  * certa (dataset antes do processo e do diagrama). Simular nunca escreve. Em produção, publicar pede a senha digitada, conferida com a
- * do ambiente. Formulário atualiza o que já existe (a versão vem da comparação de campos) ou cria um novo, quando a simulação resolve pasta,
- * dataset e persistência sem dúvida; widget e layout sobem como .war. O que a simulação não resolve segue pelo terminal.
+ * do ambiente. Formulário atualiza o que já existe (a versão vem da comparação de campos) ou cria um novo: aí a pessoa escolhe a pasta de
+ * destino navegando nas pastas do servidor. Widget e layout sobem como .war. O que a simulação não resolve segue pelo terminal.
  */
 type Projeto = ReturnType<typeof openProject>;
 export interface PushDeps {
@@ -31,10 +32,15 @@ export interface PushDeps {
   form?: typeof pushForm;
   wcm?: typeof pushWcm;
 }
-export interface MudancasOptions { push?: PushDeps; agora?: () => number }
+export interface PastasDeps { listar?: typeof listarPastasFluig; ler?: typeof lerPastaFluig }
+export interface MudancasOptions { push?: PushDeps; pastas?: PastasDeps; agora?: () => number }
 
 export interface ItemDeMudanca { id: string; tipo: string; rotulo: string; detalhe: string; suportado: boolean; comando: string; ordem: number }
-export interface ResultadoDoItem { id: string; rotulo: string; estado: 'ok' | 'erro' | 'nao-executado'; resumo: string }
+/** `pasta`: formulário novo, falta escolher a pasta de destino no servidor. */
+export interface ResultadoDoItem { id: string; rotulo: string; estado: 'ok' | 'erro' | 'nao-executado' | 'pasta'; resumo: string }
+
+/** Formulário novo: a pasta de destino nunca é adivinhada, a pessoa escolhe. */
+class PedePasta extends Error {}
 
 const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
 const so = (body: unknown, permitidas: string[]): Record<string, unknown> => {
@@ -88,6 +94,23 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
   };
 
   return {
+    /** As subpastas de uma pasta do servidor (para escolher onde criar um formulário novo). Só lê, então vale em produção sem senha. */
+    async pastas(body: unknown) {
+      const b = so(body, ['server', 'revision', 'pai']);
+      const pai = b['pai'] === undefined ? 0 : b['pai'];
+      if (typeof pai !== 'number' || !Number.isInteger(pai) || pai < 0 || pai > 2_147_483_647) return fail(400, 'Pasta inválida.');
+      const acesso = settings.access(b['server'], b['revision']);
+      try {
+        const r = await navegarPastas(acesso.server, acesso.password, pai, options.pastas);
+        acesso.validate();
+        return r;
+      } catch (erro) {
+        if (erro instanceof ProjectError) throw erro;
+        if (erro instanceof ErroFluigctl && erro.codigo === 3) return fail(404, erro.message);
+        return fail(502, 'Não foi possível ler as pastas do servidor. Confira a URL, a rede e as credenciais.');
+      }
+    },
+
     /** O que mudou no git, um artefato por linha. Só lê. */
     listar(project: Projeto, body: unknown) {
       const b = so(body, ['desde', 'server']);
@@ -98,11 +121,21 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
 
     /** Simula (não escreve) ou publica os itens escolhidos, na ordem. A publicação em produção exige a senha digitada. */
     async executar(project: Projeto, body: unknown) {
-      const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha']);
+      const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha', 'pastas']);
       if (typeof b['simular'] !== 'boolean') return fail(400, 'Diga se é só simulação.');
       const simular = b['simular'];
       if (!Array.isArray(b['itens']) || b['itens'].length < 1 || b['itens'].length > 100 || b['itens'].some((i) => typeof i !== 'string' || i.length > 500)) return fail(400, 'Escolha de 1 a 100 itens.');
       const escolhidos = new Set(b['itens'] as string[]);
+      // Pasta de destino de cada formulário novo: id do item -> documentId da pasta no servidor.
+      const pastasEscolhidas = new Map<string, number>();
+      if (b['pastas'] !== undefined) {
+        const p = b['pastas'];
+        if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).length > 100) return fail(400, 'Pastas inválidas.');
+        for (const [item, id] of Object.entries(p)) {
+          if (item.length > 500 || typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id > 2_147_483_647) return fail(400, 'Pastas inválidas.');
+          pastasEscolhidas.set(item, id);
+        }
+      }
       if (b['senha'] !== undefined && (typeof b['senha'] !== 'string' || b['senha'].length > 4096)) return fail(400, 'Senha inválida.');
       const senha = typeof b['senha'] === 'string' ? b['senha'] : '';
       const acesso = settings.access(b['server'], b['revision']);
@@ -131,9 +164,11 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
         for (const { a, item } of itens.filter((x) => escolhidos.has(x.item.id))) {
           if (parou) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'nao-executado', resumo: 'Não executado: um item anterior falhou.' }); continue; }
           try {
-            const resumo = await publicarUm(a, { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root }, options.push ?? {});
+            const resumo = await publicarUm(a, { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root, pasta: pastasEscolhidas.get(item.id), pastas: options.pastas ?? {} }, options.push ?? {});
             resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'ok', resumo });
           } catch (erro) {
+            if (erro instanceof PedePasta && simular) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'pasta', resumo: 'Formulário novo: escolha a pasta de destino no servidor.' }); continue; }
+            if (erro instanceof PedePasta) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'erro', resumo: 'Formulário novo sem pasta de destino: simule de novo e escolha a pasta.' }); parou = true; continue; }
             if (erro instanceof ErroFluigctl && erro.codigo === 5) return fail(403, 'A senha digitada não confere. Nada foi publicado.');
             resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'erro', resumo: erro instanceof ErroFluigctl ? erro.message : 'Falha inesperada ao publicar este item; confira o servidor antes de tentar de novo.' });
             if (!simular) parou = true;
@@ -146,7 +181,7 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
   };
 }
 
-interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string }
+interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string; pasta: number | undefined; pastas: PastasDeps }
 
 /** Um artefato: chama o mesmo código do `push` do terminal, com `dryRun` na simulação, e resume o que aconteceria (ou aconteceu). */
 async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<string> {
@@ -182,7 +217,7 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
       // Só "não existe neste servidor" leva à criação; qualquer outra recusa segue como erro.
       if (!(erro instanceof ErroFluigctl && erro.codigo === 6 && /não existe neste servidor/.test(erro.message))) throw erro;
     }
-    if (!previa) return criarFormulario(pasta, push, base, c.simular);
+    if (!previa) return criarFormulario(pasta, push, base, c);
     if (previa.camposNovos === undefined) throw new ErroFluigctl('não deu para ler o formulário publicado e saber se há campo novo; escolha a versão pelo terminal (--keep-version ou --new-version)', 2);
     const nova = previa.camposNovos.length > 0;
     const versao = nova ? `versão nova (campo novo: ${previa.camposNovos.join(', ')})` : 'mantendo a versão ativa (sem campo novo)';
@@ -200,15 +235,30 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
 }
 
 /**
- * Formulário que ainda não existe no servidor. Criar não se corrige por atualização (pasta e persistência), então só vai pela tela quando a
- * simulação resolve tudo sem dúvida (uma pasta só, persistência de formulário, a do Studio). A simulação mostra onde seria criado.
+ * Formulário que ainda não existe no servidor. Criar não se corrige por atualização (pasta e persistência), então a pasta de destino é
+ * sempre escolhida por quem publica; o dataset (ds<nome>) e a persistência (formulário, a do Studio) seguem o padrão do `push form` e a
+ * simulação os mostra.
  */
-async function criarFormulario(pasta: string, push: typeof pushForm, base: { server: Server; senha: string; prompt: PromptSenha }, simular: boolean): Promise<string> {
-  const previa = await push({ ...base, dryRun: true, pasta, create: true });
-  const c = previa.criacao;
-  if (!c) throw new ErroFluigctl('não deu para saber onde o formulário seria criado: crie pelo terminal (fluigctl push form … --create)', 2);
-  const onde = `pasta ${c.pasta}, dataset ${c.dataset}, persistência ${c.persistencia}`;
-  if (simular) return `seria CRIADO (formulário novo; pasta e persistência não se corrigem depois por atualização): ${onde} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · ${previa.avisos.join('; ')}` : ''}`;
-  await push({ ...base, dryRun: false, pasta, create: true });
+async function criarFormulario(pasta: string, push: typeof pushForm, base: { server: Server; senha: string; prompt: PromptSenha }, c: Contexto): Promise<string> {
+  if (c.pasta === undefined) throw new PedePasta();
+  const destino = await (c.pastas.ler ?? lerPastaFluig)(c.servidor, c.senha, c.pasta);
+  if (!destino) throw new ErroFluigctl(`a pasta ${c.pasta} não existe neste servidor ou não é uma pasta: escolha outra`, 6);
+  const opcoes = { ...base, pasta, create: true, parentId: destino.id };
+  const previa = await push({ ...opcoes, dryRun: true });
+  const onde = `pasta "${destino.nome}" (${destino.id})${previa.criacao ? `, dataset ${previa.criacao.dataset}, persistência ${previa.criacao.persistencia}` : ''}`;
+  if (c.simular) return `seria CRIADO (formulário novo; pasta e persistência não se corrigem depois por atualização): ${onde} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · ${previa.avisos.join('; ')}` : ''}`;
+  await push({ ...opcoes, dryRun: false });
   return `criado: ${onde}`;
+}
+
+/** As pastas de documentos do servidor, uma pasta por vez, com o caminho até ela. `pai` ausente = a raiz. */
+export async function navegarPastas(servidor: Server, senha: string, pai: number, deps: PastasDeps = {}): Promise<{ atual: PastaFluig | null; caminho: PastaFluig[]; pastas: PastaFluig[] }> {
+  const ler = deps.ler ?? lerPastaFluig, listar = deps.listar ?? listarPastasFluig;
+  const caminho: PastaFluig[] = [];
+  for (let id = pai; id > 0 && caminho.length < 12; ) {
+    const p = await ler(servidor, senha, id);
+    if (!p) { if (caminho.length === 0) throw new ErroFluigctl(`a pasta ${pai} não existe neste servidor`, 3); break; }
+    caminho.unshift(p); id = p.pai;
+  }
+  return { atual: caminho.at(-1) ?? null, caminho, pastas: await listar(servidor, senha, pai) };
 }

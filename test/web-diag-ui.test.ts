@@ -37,7 +37,17 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     mudancas: {
       push: {
         dataset: (async (o: { arquivo: string; dryRun?: boolean }) => { publicacoes.push(`dataset ${o.dryRun ? 'dry' : 'real'} ${o.arquivo.replace(/^.*\//, '')}`); return { nome: 'dsA', acao: 'update', bytes: 21 }; }) as never,
+        form: (async (o: { dryRun?: boolean; create?: boolean; parentId?: number }) => {
+          publicacoes.push(`form ${o.dryRun ? 'dry' : 'real'}${o.create ? `+create@${o.parentId}` : ''}`);
+          if (!o.create) throw new ErroFluigctl('o formulário "formNovo" não existe neste servidor. Para criá-lo: --create', 6);
+          return { nome: 'formNovo', acao: 'create', anexos: 1, eventos: 0, avisos: [], criacao: { pasta: o.parentId, dataset: 'dsformNovo', persistencia: 'form' } };
+        }) as never,
         process: (async (o: { processId: string; dryRun?: boolean }) => { publicacoes.push(`process ${o.dryRun ? 'dry' : 'real'} ${o.processId}`); return { alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: true, liberado: true, processId: o.processId }; }) as never,
+      },
+      // As pastas do servidor: "Formulários Fluig" (2) e "Outra" (5), e "Sub" (9) dentro de "Outra".
+      pastas: {
+        listar: (async (_s: unknown, _p: unknown, pai: number) => [{ id: 2, nome: 'Formulários Fluig', pai: 0 }, { id: 5, nome: 'Outra', pai: 0 }, { id: 9, nome: 'Sub', pai: 5 }].filter((p) => p.pai === pai)) as never,
+        ler: (async (_s: unknown, _p: unknown, id: number) => [{ id: 2, nome: 'Formulários Fluig', pai: 0 }, { id: 5, nome: 'Outra', pai: 0 }, { id: 9, nome: 'Sub', pai: 5 }].find((p) => p.id === id)) as never,
       },
     },
     datasetWeb: {
@@ -174,7 +184,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
 
   await t.test('log: lê, acompanha só o que veio depois, avisa quando o dataset falta e não instala', async () => {
     await abre('log');
-    await b.waitFor('/Escolha uma Conexão Fluig no cabeçalho/.test(document.getElementById("diag-conn").textContent)');
+    await b.waitFor('/Escolha uma Conexão Fluig no Contexto/.test(document.getElementById("diag-conn").textContent)');
     assert.equal(await b.evaluate('document.getElementById("diag-log-run").disabled'), true, 'sem conexão no cabeçalho não lê');
     assert.equal(await b.evaluate('document.getElementById("diag-log-server") === null'), true, 'não há outro seletor de servidor');
     await escolhe('catalog-server', 'hml');
@@ -562,6 +572,43 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.waitFor('!document.getElementById("catalog-server").disabled');
     await escolhe('catalog-server', 'hml');
     await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
+  });
+
+  await t.test('formulário novo: a pasta de destino é escolhida navegando nas pastas do servidor, e só então dá para publicar', async () => {
+    mkdirSync(join(root, 'forms', 'formNovo'), { recursive: true });
+    writeFileSync(join(root, 'forms', 'formNovo', 'formNovo.html'), '<input name="a">\n');
+    await abre('mudancas');
+    await b.click('#mud-atualizar');
+    await b.waitFor('[...document.querySelectorAll("#mud-lista input")].some(i=>i.value==="form:forms/formNovo")');
+    // Duas leituras seguidas (abrir a tela e atualizar) não podem listar cada item duas vezes.
+    await b.click('#mud-atualizar'); await b.click('#mud-atualizar');
+    await b.waitFor('!document.getElementById("mud-atualizar").disabled');
+    assert.equal(await b.evaluate('(()=>{const v=[...document.querySelectorAll("#mud-lista input")].map(i=>i.value);return new Set(v).size===v.length})()'), true, 'sem itens repetidos');
+    // Só o formulário novo, para a conta ficar clara.
+    await b.evaluate('[...document.querySelectorAll("#mud-lista input")].filter(i=>i.value!=="form:forms/formNovo"&&i.checked).forEach(i=>i.click())');
+    publicacoes.length = 0;
+    await b.click('#mud-simular');
+    await b.waitFor('!!document.querySelector("#mud-resultados .mud-pasta")');
+    assert.match(await texto('#mud-resultados .mud-res'), /Escolha a pasta · forms\/formNovo/);
+    assert.equal(await b.evaluate('document.getElementById("mud-publicar").disabled'), true, 'sem a pasta não dá para publicar');
+    assert.match(await texto('#mud-resultado'), /^Falta escolher a pasta de destino do formulário novo/);
+    assert.equal(await b.evaluate('document.getElementById("mud-resultado").dataset.tone'), 'info', 'faltar a pasta não é erro');
+    assert.deepEqual(publicacoes, ['form dry'], 'a simulação não tenta adivinhar o destino');
+    const clica = (texto: string) => b.evaluate(`[...document.querySelectorAll("#mud-resultados .mud-pasta button")].find(x=>x.textContent===${JSON.stringify(texto)}).click()`);
+    await b.waitFor('[...document.querySelectorAll("#mud-resultados .mud-pasta-lista button")].some(x=>x.textContent==="Outra")');
+    assert.equal(await b.evaluate('document.querySelector("#mud-resultados .mud-pasta .button-primary").disabled'), true, 'na raiz não se usa a pasta');
+    await clica('Outra');
+    await b.waitFor('[...document.querySelectorAll("#mud-resultados .mud-pasta-lista button")].some(x=>x.textContent==="Sub")');
+    assert.match(await texto('#mud-resultados .mud-pasta-caminho'), /Raiz › Outra/);
+    await clica('Sub');
+    await b.waitFor('document.querySelector("#mud-resultados .mud-pasta .button-primary").textContent === \'Usar a pasta "Sub"\'');
+    await clica('Usar a pasta "Sub"');
+    await b.waitFor('/seria CRIADO.*pasta "Sub" \\(9\\)/.test(document.getElementById("mud-resultados").textContent) && !document.getElementById("mud-publicar").disabled');
+    assert.equal(await b.evaluate('[...document.querySelectorAll("#mud-resultados button")].some(x=>x.textContent==="Trocar a pasta")'), true);
+    publicacoes.length = 0;
+    await b.click('#mud-publicar');
+    await b.waitFor('/Publicado\\./.test(document.getElementById("mud-resultado").textContent)');
+    assert.ok(publicacoes.includes('form real+create@9'), publicacoes.join(' | '));
   });
 
   await t.test('layout: sem rolagem horizontal da página em 320, 390, 768, 1440 e 2560, com resultado de cada ferramenta', async () => {

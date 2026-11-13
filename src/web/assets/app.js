@@ -1108,7 +1108,7 @@ import { initArtifactPublisher } from '/artifacts.js';
         setTask('comparison');
         setComparisonState('idle',
           workspace.server ? 'Consulta remota ainda não iniciada' : 'Escolha uma Conexão Fluig para comparar',
-          workspace.server ? 'A conexão ou o contexto mudou. Confira o destino e use “Consultar versão no Fluig”. Selecionar uma conexão não inicia a consulta.' : 'Selecione uma Conexão Fluig no cabeçalho. O trabalho local continua disponível.',
+          workspace.server ? 'A conexão ou o contexto mudou. Confira o destino e use “Consultar versão no Fluig”. Selecionar uma conexão não inicia a consulta.' : 'Selecione uma Conexão Fluig no Contexto. O trabalho local continua disponível.',
           'info');
       } else if (exportOpen && !restoreExportReceipt && !projectChanged) setTask('file');
     }
@@ -1137,7 +1137,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('context-environment').textContent = target ? target.prod ? 'PRODUÇÃO' : 'Não marcado como produção' : 'Local';
     $('context-environment').dataset.tone = target?.prod ? 'warning' : 'info';
     $('context-status').textContent = next.serversError || (target ? 'Consultas usam a Conexão Fluig. Publicações exigem revisão e confirmação.' : 'Arquivos locais disponíveis. Selecione uma Conexão Fluig para consultas remotas.');
-    $('comparison-context').textContent = target ? `Conexão Fluig: ${target.name} · ${target.url}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione uma Conexão Fluig no cabeçalho para comparar.';
+    $('comparison-context').textContent = target ? `Conexão Fluig: ${target.name} · ${target.url}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione uma Conexão Fluig no Contexto para comparar.';
     $('project-name').textContent = next.project.name;
     document.title = `${next.project.name} — fluigctl`;
     if (projectChanged) {
@@ -1217,7 +1217,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     setTask('comparison');
     setComparisonState('idle',
       workspace?.server ? 'Consulta remota ainda não iniciada' : 'Escolha uma Conexão Fluig para comparar',
-      workspace?.server ? 'Abrir esta tarefa ou selecionar uma conexão não consulta o Fluig. Use “Consultar versão no Fluig”.' : 'Selecione uma Conexão Fluig no cabeçalho. O trabalho local continua disponível.',
+      workspace?.server ? 'Abrir esta tarefa ou selecionar uma conexão não consulta o Fluig. Use “Consultar versão no Fluig”.' : 'Selecione uma Conexão Fluig no Contexto. O trabalho local continua disponível.',
       'info');
     exportActivity();
     $('dataset-review').scrollIntoView({ block: 'nearest' });
@@ -1227,7 +1227,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     if (!loaded || generation !== catalogGeneration || comparisonPath !== path || activeTask !== 'comparison' || comparisonState !== 'idle') return;
     setComparisonState('idle',
       workspace?.server ? 'Consulta remota ainda não iniciada' : 'Escolha uma Conexão Fluig para comparar',
-      workspace?.server ? 'A consulta só começa em “Consultar versão no Fluig”. Ela é somente leitura e não autoriza escrita.' : 'Selecione uma Conexão Fluig no cabeçalho. O trabalho local continua disponível.',
+      workspace?.server ? 'A consulta só começa em “Consultar versão no Fluig”. Ela é somente leitura e não autoriza escrita.' : 'Selecione uma Conexão Fluig no Contexto. O trabalho local continua disponível.',
       'info');
     exportActivity();
     if (!workspace?.server) $('catalog-server').focus();
@@ -1301,7 +1301,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     // the repeated full-path sentence stays in the DOM for export review only.
     $('review-destination').hidden = !exporting;
     $('review-destination').textContent = exporting
-      ? target ? `Origem: ${reviewExportTarget?.project || workspace?.project.path || 'Workspace'} / ${path} → Destino: Fluig / ${target.name} / ${target.url} / ${datasetId(path)}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione uma Conexão Fluig no cabeçalho.'
+      ? target ? `Origem: ${reviewExportTarget?.project || workspace?.project.path || 'Workspace'} / ${path} → Destino: Fluig / ${target.name} / ${target.url} / ${datasetId(path)}${target.prod ? ' · PRODUÇÃO' : ''}` : 'Selecione uma Conexão Fluig no Contexto.'
       : `Local: ${workspace?.project.path || 'Workspace'} / ${path || 'dataset não selecionado'} ↔ Fluig: ${target ? `${target.name} / ${target.url} / ${datasetId(path)}${target.prod ? ' · PRODUÇÃO' : ''}` : 'sem conexão'}`;
     const publishing = exportShowingReceipt || (exportBusy && exportPhase === 'execute') || receiptState === 'verified' || exportUnresolved || exportLocked;
     const step = publishing ? 'publish' : exportPlan ? 'review' : 'prepare';
@@ -1426,7 +1426,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('export-command').hidden = true;
     $('export-backup').hidden = true;
     setCreateDescription(datasetId(comparisonPath) || '', true, false);
-    exportNotice(workspace?.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione uma Conexão Fluig no cabeçalho. A fonte local não será alterada.');
+    exportNotice(workspace?.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione uma Conexão Fluig no Contexto. A fonte local não será alterada.');
     exportActivity();
     return true;
   }
@@ -1584,7 +1584,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       $('dataset-export').hidden = false;
       $('dataset-comparison').hidden = true;
       setTask('export');
-      if (!exportLocked) exportNotice(workspace.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione uma Conexão Fluig no cabeçalho. A fonte local não será alterada.');
+      if (!exportLocked) exportNotice(workspace.server ? 'Prepare a exportação para revisar fonte, descrição e destino antes de publicar.' : 'Selecione uma Conexão Fluig no Contexto. A fonte local não será alterada.');
       exportActivity(); $('dataset-review').scrollIntoView({ block: 'nearest' });
     });
   });

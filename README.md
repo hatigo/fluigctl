@@ -1432,9 +1432,10 @@ Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
   e só então **Publica**, para a conexão do cabeçalho. A publicação para no primeiro erro e diz o que ficou sem executar. Em
   **produção**, publicar pede a **senha digitada** (conferida com a do ambiente; cinco erros travam por um minuto). Mudar a escolha
   invalida a simulação. **Formulário** existente é atualizado, com a versão decidida pela comparação de campos (versão nova se houver campo novo,
-  senão mantém a ativa); formulário que **não existe** no servidor é criado quando a simulação resolve pasta, dataset e persistência sem
-  dúvida (a simulação mostra onde; pasta e persistência não se corrigem depois). **Widget e layout** sobem como `.war` (a instalação é assíncrona).
-  O que a simulação não resolve (várias pastas de formulário, formulário publicado ilegível) segue pelo terminal, com o comando na lista.
+  senão mantém a ativa); formulário que **não existe** no servidor é criado numa pasta que **você escolhe**, sempre:
+  a simulação pede a pasta e mostra a árvore de pastas do servidor para navegar (só lê, vale em produção sem senha); com a pasta escolhida ela mostra
+  onde seria criado (pasta, dataset e persistência; pasta e persistência não se corrigem depois por atualização). **Widget e layout** sobem como `.war` (a instalação é assíncrona).
+  O que a simulação não resolve (formulário publicado ilegível, para escolher a versão) segue pelo terminal, com o comando na lista.
   Se o diagrama aponta para um formulário que só existe em outro servidor (o id do formulário muda de ambiente), o item falha com a
   mensagem do `push diagram`, e nada é enviado.
 

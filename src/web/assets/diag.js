@@ -12,7 +12,7 @@ export function initDiag({ $, api, context }) {
   /** Cada área volta à última ferramenta que você usou nela. */
   const ultimaDaArea = { qualidade: 'lint', suporte: 'fila', 'servidor-log': 'log', 'servidor-lentas': 'integracoes', 'servidor-comparar': 'comparar', 'servidor-dataset': 'dataset', mudancas: 'mudancas' };
   const usaContexto = (k) => k === 'mudancas' || k === 'dataset' || k === 'log' || k === 'integracoes' || k === 'saude' || k === 'fila' || k === 'busca' || k === 'solicitacao';
-  /** O servidor destas ferramentas é a Conexão Fluig do cabeçalho; a tela não tem outro seletor. */
+  /** O servidor destas ferramentas é a Conexão Fluig do Contexto; a tela não tem outro seletor. */
   const contextServer = () => context() || '';
   const contextIsProd = () => !!catalog?.servers.find((s) => s.name === contextServer())?.prod;
   const status = (text, tone = 'info') => { $('diag-status').textContent = text; $('diag-status').dataset.tone = tone; $('diag-status').hidden = !text; };
@@ -147,9 +147,9 @@ export function initDiag({ $, api, context }) {
     const ok = !!catalog && !!nome;
     conn.hidden = !usaContexto(currentKind);
     conn.dataset.prod = prod ? 'true' : 'false';
-    conn.textContent = !nome ? 'Escolha uma Conexão Fluig no cabeçalho para usar esta ferramenta.'
+    conn.textContent = !nome ? 'Escolha uma Conexão Fluig no Contexto para usar esta ferramenta.'
       : prod ? `Conexão Fluig: ${nome} · PRODUÇÃO. Aqui só se lê; nada é alterado.`
-      : `Conexão Fluig: ${nome}. Para trocar, use o seletor do cabeçalho.`;
+      : `Conexão Fluig: ${nome}. Para trocar, use o seletor do Contexto.`;
     $('diag-log-run').disabled = !ok;
     $('diag-log-follow').disabled = $('diag-log-run').disabled;
     $('diag-fila-run').disabled = !ok;
@@ -418,19 +418,26 @@ export function initDiag({ $, api, context }) {
 
   /* ------------------------------ Publicar mudanças (git → servidor) ------------------------------ */
   let mudancas = null, planoDeMudancas = null;
+  /** Pasta de destino de cada formulário novo: id do item -> { id, nome } no servidor. Vale para a conexão atual; some ao trocar de cliente. */
+  let pastasEscolhidas = {};
+  const pastasDoCorpo = () => (Object.keys(pastasEscolhidas).length ? { pastas: Object.fromEntries(Object.entries(pastasEscolhidas).map(([item, p]) => [item, p.id])) } : {});
   const resultadoMud = (texto, tom = 'info') => { const e = $('mud-resultado'); e.hidden = !texto; e.textContent = texto; e.dataset.tone = tom; };
   const escolhidosDeMudancas = () => [...document.querySelectorAll('#mud-lista input[type=checkbox]:checked')].map((c) => c.value);
-  function limparMudancas() { mudancas = null; planoDeMudancas = null; clear($('mud-lista')); clear($('mud-resultados')); $('mud-resultados').hidden = true; $('mud-acoes').hidden = true; $('mud-nota').hidden = true; $('mud-senha-rotulo').hidden = true; $('mud-senha').value = ''; $('mud-publicar').disabled = true; resultadoMud(''); }
+  function limparMudancas() { mudancas = null; planoDeMudancas = null; pastasEscolhidas = {}; clear($('mud-lista')); clear($('mud-resultados')); $('mud-resultados').hidden = true; $('mud-acoes').hidden = true; $('mud-nota').hidden = true; $('mud-senha-rotulo').hidden = true; $('mud-senha').value = ''; $('mud-publicar').disabled = true; resultadoMud(''); }
   function invalidarPlanoDeMudancas() {
     planoDeMudancas = null; $('mud-publicar').disabled = true; $('mud-senha-rotulo').hidden = true; resultadoMud('');
     clear($('mud-resultados')); $('mud-resultados').hidden = true;
     $('mud-simular').disabled = escolhidosDeMudancas().length === 0;
   }
   function autoVerMudancas() { if (currentKind === 'mudancas' && !$('mudancas-panel').hidden && catalog && contextServer() && !mudancas) void verMudancas(); }
+  let leituraDeMudancas = 0;
   async function verMudancas() {
+    // Duas leituras ao mesmo tempo (abrir a tela e trocar de conexão) listavam cada item duas vezes: só a última vale.
+    const minha = ++leituraDeMudancas;
     $('mud-atualizar').disabled = true; status('Lendo as mudanças do git…', 'busy'); limparMudancas();
     try {
       const r = await post('/api/diag/mudancas', { server: contextServer(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}) });
+      if (minha !== leituraDeMudancas) return;
       mudancas = r;
       const lista = $('mud-lista');
       if (!r.itens.length) { $('mud-nota').hidden = false; $('mud-nota').textContent = r.desde ? `Nada mudou desde ${r.desde}.` : 'Nada sem commit neste projeto.'; status(ateAs(), 'success'); return; }
@@ -451,24 +458,56 @@ export function initDiag({ $, api, context }) {
     } catch (error) { status(error.message, 'error'); }
     finally { syncControls(); }
   }
+  function seletorDePasta(li, itemId) {
+    const caixa = el('div', 'mud-pasta'), caminho = el('div', 'mud-pasta-caminho'), lista = el('ul', 'mud-pasta-lista'), usar = el('button', 'button-small button-primary', 'Entre numa pasta para usá-la');
+    usar.type = 'button'; usar.disabled = true;
+    caixa.append(el('p', 'directory-note', 'Escolha a pasta do servidor onde o formulário será criado: navegue pelas pastas e use a que for a certa. Depois de criado, a pasta não se corrige por atualização.'), caminho, lista, usar);
+    li.append(caixa);
+    let atual = null;
+    const botao = (texto, aoClicar) => { const b = el('button', 'button-small', texto); b.type = 'button'; b.addEventListener('click', aoClicar); return b; };
+    async function ir(pai) {
+      lista.replaceChildren(el('li', 'mud-pasta-vazia', 'Lendo as pastas…')); usar.disabled = true;
+      try {
+        const r = await post('/api/diag/pastas', { server: contextServer(), revision: catalog.revision, ...(pai ? { pai } : {}) });
+        atual = r.atual;
+        caminho.replaceChildren(botao('Raiz', () => void ir(0)));
+        for (const p of r.caminho) caminho.append(' › ', botao(p.nome, () => void ir(p.id)));
+        lista.replaceChildren();
+        if (!r.pastas.length) lista.append(el('li', 'mud-pasta-vazia', 'Sem subpastas.'));
+        for (const p of r.pastas) { const item = el('li'); item.append(botao(p.nome, () => void ir(p.id))); lista.append(item); }
+        usar.disabled = !atual; usar.textContent = atual ? `Usar a pasta "${atual.nome}"` : 'Entre numa pasta para usá-la';
+      } catch (error) { lista.replaceChildren(el('li', 'mud-pasta-vazia', error.message)); }
+    }
+    usar.addEventListener('click', () => { if (!atual) return; pastasEscolhidas[itemId] = { id: atual.id, nome: atual.nome }; void simularMudancas(); });
+    void ir(0);
+  }
   function mostrarResultadosDeMudancas(r) {
     const ul = $('mud-resultados'); clear(ul); ul.hidden = false;
     for (const x of r.resultados) {
       const li = el('li', 'mud-res'); li.dataset.estado = x.estado;
-      li.append(el('strong', '', `${{ ok: r.simulado ? 'Seria feito' : 'Feito', erro: 'Falhou', 'nao-executado': 'Não executado' }[x.estado]} · ${x.rotulo}`), el('span', 'mud-res-texto', x.resumo));
+      li.append(el('strong', '', `${{ ok: r.simulado ? 'Seria feito' : 'Feito', erro: 'Falhou', 'nao-executado': 'Não executado', pasta: 'Escolha a pasta' }[x.estado]} · ${x.rotulo}`), el('span', 'mud-res-texto', x.resumo));
       ul.append(li);
+      // Formulário novo: a pasta de destino é sempre escolhida, navegando nas pastas do servidor.
+      if (x.estado === 'pasta') seletorDePasta(li, x.id);
+      else if (x.estado === 'ok' && pastasEscolhidas[x.id] && r.simulado) {
+        const trocar = el('button', 'button-small', 'Trocar a pasta'); trocar.type = 'button';
+        trocar.addEventListener('click', () => { trocar.remove(); seletorDePasta(li, x.id); });
+        li.append(trocar);
+      }
     }
   }
   async function simularMudancas() {
     const itens = escolhidosDeMudancas(); if (!itens.length) return;
     $('mud-simular').disabled = true; resultadoMud('Simulando…', 'info');
     try {
-      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: true, itens, ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}) });
+      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: true, itens, ...pastasDoCorpo(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}) });
       mostrarResultadosDeMudancas(r); resultadoMud('Nada foi publicado. Confira o que seria feito e, se estiver certo, publique.', 'info');
       const tudoOk = r.resultados.every((x) => x.estado === 'ok');
       planoDeMudancas = tudoOk ? itens : null;
       $('mud-publicar').disabled = !tudoOk; $('mud-senha-rotulo').hidden = !(tudoOk && r.producao);
-      if (!tudoOk) resultadoMud('A simulação achou problema: corrija o que falhou antes de publicar.', 'error');
+      const soFaltaPasta = !tudoOk && r.resultados.every((x) => x.estado === 'ok' || x.estado === 'pasta');
+      if (soFaltaPasta) resultadoMud('Falta escolher a pasta de destino do formulário novo. Escolha acima e a simulação roda de novo.', 'info');
+      else if (!tudoOk) resultadoMud('A simulação achou problema: corrija o que falhou antes de publicar.', 'error');
     } catch (error) { invalidarPlanoDeMudancas(); resultadoMud(error.message, 'error'); }
     finally { $('mud-simular').disabled = escolhidosDeMudancas().length === 0; }
   }
@@ -477,7 +516,7 @@ export function initDiag({ $, api, context }) {
     const senha = $('mud-senha').value; $('mud-senha').value = '';
     $('mud-publicar').disabled = true; $('mud-simular').disabled = true; resultadoMud('Publicando…', 'info');
     try {
-      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: false, itens: planoDeMudancas, ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}), ...(senha ? { senha } : {}) });
+      const r = await post('/api/diag/publicar', { server: contextServer(), revision: catalog.revision, simular: false, itens: planoDeMudancas, ...pastasDoCorpo(), ...($('mud-desde').value.trim() ? { desde: $('mud-desde').value.trim() } : {}), ...(senha ? { senha } : {}) });
       mostrarResultadosDeMudancas(r);
       const falhou = r.resultados.some((x) => x.estado === 'erro');
       planoDeMudancas = null;
@@ -843,7 +882,7 @@ export function initDiag({ $, api, context }) {
     /** Abre uma das áreas (qualidade, suporte ou servidor) na ferramenta em que você parou. */
     show(area) { showKind(ultimaDaArea[area] || FERRAMENTAS[area][0]); },
     hide() { stopFollow(); pararAtualizacao(); },
-    /** A Conexão Fluig do cabeçalho mudou: o que foi lido do servidor anterior sai da tela. */
+    /** A Conexão Fluig do Contexto mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
       limparMudancas(); limparDetalhe(); limparSaidaDoDataset(); $('ds-senha').value = ''; $('ds-senha-rotulo').hidden = true; clear($('ds-lista')); listaCarregadaPara = '';
       stopFollow(); pararAtualizacao(); anterior = null; diffFila = null; filaChave = ''; abertosFila.clear(); position = null; entries = []; renderLog();

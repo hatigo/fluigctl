@@ -261,6 +261,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/diag/datasets') return reply(res, 200, await context.run(contextHeader, async () => datasetsWeb.lista(await corpo())));
         if (url.pathname === '/api/diag/dataset') return reply(res, 200, await context.run(contextHeader, async () => datasetsWeb.rodar(await corpo())));
         if (url.pathname === '/api/diag/mudancas') return reply(res, 200, await context.run(contextHeader, async ({ project }) => mudancasWeb.listar(project, await corpo())));
+        if (url.pathname === '/api/diag/pastas') return reply(res, 200, await context.run(contextHeader, async () => mudancasWeb.pastas(await corpo())));
         if (url.pathname === '/api/diag/publicar') return reply(res, 200, await context.run(contextHeader, async ({ project }) => mudancasWeb.executar(project, await corpo())));
         if (url.pathname === '/api/diag/busca') return reply(res, 200, await context.run(contextHeader, async () => diag.busca(await corpo())));
         if (url.pathname === '/api/diag/solicitacao') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.solicitacao(project, await corpo())));

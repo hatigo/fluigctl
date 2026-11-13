@@ -194,7 +194,7 @@ test('Consulta SQL no navegador: autocomplete de tabela, de coluna por alias, no
     await b.evaluate('(()=>{const s=document.getElementById("sql-engine");s.value="fluig";s.dispatchEvent(new Event("change"))})()');
     // No Fluig o servidor é a Conexão Fluig do Contexto: a tela não tem seletor próprio.
     await b.waitFor('[...document.querySelector("#catalog-server").options].some(o=>o.value==="hml")');
-    assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true, 'sem conexão no cabeçalho');
+    assert.equal(await b.evaluate('document.getElementById("sql-run").disabled'), true, 'sem conexão no Contexto');
     assert.match(await b.evaluate<string>('document.getElementById("sql-note").textContent'), /Escolha uma Conexão Fluig no Contexto/);
     await conexao('hml');
     await b.waitFor('!document.getElementById("sql-run").disabled');

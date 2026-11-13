@@ -718,3 +718,7 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .diag-campos { display: flex; flex-direction: column; gap: 6px; flex: 1 1 100%; min-width: 0; }
 .diag-campo-linha { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
 .diag-campo-linha input[type="text"] { min-width: 0; }
+.mud-pasta { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.mud-pasta-caminho { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; font-size: 12px; }
+.mud-pasta-lista { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.mud-pasta-vazia { color: var(--muted); font-size: 12px; }

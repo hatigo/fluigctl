@@ -149,7 +149,7 @@ test('log: devolve as entradas e a posição; sem o dataset auxiliar devolve o c
 
 test('as rotas exigem a sessão e a origem desta página', async (t) => {
   const h = await fixture(t), ctx = await h.contexto();
-  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/lint-arquivo', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/saude', '/api/diag/resumo-log', '/api/diag/busca', '/api/diag/solicitacao']) {
+  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/lint-arquivo', '/api/diag/pastas', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/saude', '/api/diag/resumo-log', '/api/diag/busca', '/api/diag/solicitacao']) {
     assert.equal((await h.post(rota, {}, ctx, {})).status, 403, `${rota} sem origem`);
     assert.equal((await h.post(rota, {}, ctx, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
     assert.equal((await fetch(h.origin + rota, { method: 'POST', headers: { origin: h.origin, 'content-type': 'application/json', ...ctx }, body: '{}' })).status, 401, `${rota} sem sessão`);

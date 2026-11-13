@@ -25,11 +25,14 @@ async function fixture(t: test.TestContext, falhaEm?: string, formulario: Partia
     if (falhaEm === tipo && !o.dryRun) throw new ErroFluigctl(`${tipo}: o servidor recusou`, 7);
     return { nome: 'dsA', acao: 'update' as const, bytes: 30, jaIgual: false, alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: !o.dryRun, liberado: true, criado: false };
   };
-  const form = async (o: { dryRun?: boolean; versionOption?: string; create?: boolean }) => {
-    chamadas.push(`form ${o.dryRun ? 'dry' : 'real'}${o.create ? '+create' : ''}${!o.dryRun && !o.create ? `:${o.versionOption}` : ''}`);
+  // As pastas do servidor: raiz (0) com "Formulários Fluig" (2) e "Outra" (5); "Outra" tem "Sub" (9).
+  const arvore = [{ id: 2, nome: 'Formulários Fluig', pai: 0 }, { id: 5, nome: 'Outra', pai: 0 }, { id: 9, nome: 'Sub', pai: 5 }];
+  const pastas = { listar: async (_s: unknown, _p: unknown, pai: number) => arvore.filter((p) => p.pai === pai), ler: async (_s: unknown, _p: unknown, id: number) => arvore.find((p) => p.id === id) };
+  const form = async (o: { dryRun?: boolean; versionOption?: string; create?: boolean; parentId?: number }) => {
+    chamadas.push(`form ${o.dryRun ? 'dry' : 'real'}${o.create ? `+create@${o.parentId}` : ''}${!o.dryRun && !o.create ? `:${o.versionOption}` : ''}`);
     // Formulário que não existe no servidor: sem --create o push recusa; com --create devolve onde seria criado.
     if (formulario.acao === 'create' && !o.create) throw new ErroFluigctl('o formulário "formX" não existe neste servidor. Para criá-lo: --create', 6);
-    if (formulario.acao === 'create') return { nome: 'formX', acao: 'create', anexos: 1, eventos: 0, avisos: ['sem flag, vale: pasta 2 (a dos formulários do servidor), dataset dsformX'], criacao: { pasta: 2, dataset: 'dsformX', persistencia: 'form' } };
+    if (formulario.acao === 'create') return { nome: 'formX', acao: 'create', anexos: 1, eventos: 0, avisos: ['sem flag, vale: dataset dsformX'], criacao: { pasta: o.parentId, dataset: 'dsformX', persistencia: 'form' } };
     return { nome: 'formX', acao: 'update', documentId: 7, anexos: 1, eventos: 0, avisos: [], camposNovos: ['b'], ...formulario };
   };
   const wcm = async (o: { dryRun?: boolean; tipo?: string; pasta?: string }) => { chamadas.push(`wcm ${o.tipo} ${o.dryRun ? 'dry' : 'real'}`); return { pasta: 'meuWidget', codigo: 'meuWidget', tipo: o.tipo, entradas: 3, bytes: 1234, url: 'x' }; };
@@ -37,7 +40,7 @@ async function fixture(t: test.TestContext, falhaEm?: string, formulario: Partia
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
-    mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never, form: form as never, wcm: wcm as never } },
+    mudancas: { push: { dataset: registra('dataset') as never, process: registra('process') as never, diagram: registra('diagram') as never, event: registra('event') as never, mechanism: registra('mechanism') as never, form: form as never, wcm: wcm as never }, pastas: pastas as never },
   });
   const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
   const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
@@ -152,19 +155,44 @@ test('formulário sem campo novo mantém a versão; sem comparação não é pub
   }
 });
 
-test('formulário que não existe no servidor: a simulação diz onde seria criado e publicar cria com --create', async (t) => {
+test('formulário que não existe no servidor: a pasta de destino é sempre escolhida; a simulação mostra onde seria criado e publicar cria nela', async (t) => {
   const h = await fixture(t, undefined, { acao: 'create' });
   const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
   const corpo = { server: 'hml', revision: lista.revision, itens: ['form:forms/formX'] };
-  const sim = await (await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx)).json();
-  assert.equal(sim.resultados[0].estado, 'ok');
-  assert.match(sim.resultados[0].resumo, /^seria CRIADO \(formulário novo; pasta e persistência não se corrigem depois por atualização\): pasta 2, dataset dsformX, persistência form · 1 anexo\(s\), 0 evento\(s\) · sem flag, vale: pasta 2/);
-  assert.deepEqual(h.chamadas, ['form dry', 'form dry+create'], 'a primeira simulação descobre que não existe; a segunda diz onde criar');
+  const sem = await (await h.post('/api/diag/publicar', { ...corpo, simular: true }, ctx)).json();
+  assert.deepEqual([sem.resultados[0].estado, sem.resultados[0].resumo], ['pasta', 'Formulário novo: escolha a pasta de destino no servidor.']);
+  assert.deepEqual(h.chamadas, ['form dry'], 'sem pasta escolhida nem tenta resolver o destino');
   h.chamadas.length = 0;
-  const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
-  assert.equal(pub.resultados[0].estado, 'ok');
-  assert.match(pub.resultados[0].resumo, /^criado: pasta 2, dataset dsformX, persistência form$/);
-  assert.deepEqual(h.chamadas, ['form dry', 'form dry+create', 'form real+create']);
+  const com = await (await h.post('/api/diag/publicar', { ...corpo, simular: true, pastas: { 'form:forms/formX': 9 } }, ctx)).json();
+  assert.equal(com.resultados[0].estado, 'ok');
+  assert.match(com.resultados[0].resumo, /^seria CRIADO \(formulário novo; pasta e persistência não se corrigem depois por atualização\): pasta "Sub" \(9\), dataset dsformX, persistência form · 1 anexo\(s\), 0 evento\(s\) · sem flag, vale: dataset dsformX/);
+  assert.deepEqual(h.chamadas, ['form dry', 'form dry+create@9']);
+  h.chamadas.length = 0;
+  const pub = await (await h.post('/api/diag/publicar', { ...corpo, simular: false, pastas: { 'form:forms/formX': 9 } }, ctx)).json();
+  assert.match(pub.resultados[0].resumo, /^criado: pasta "Sub" \(9\), dataset dsformX, persistência form$/);
+  assert.deepEqual(h.chamadas, ['form dry', 'form dry+create@9', 'form real+create@9']);
+  h.chamadas.length = 0;
+  // Pasta que não existe ou não é pasta: erro e nada é criado.
+  const ruim = await (await h.post('/api/diag/publicar', { ...corpo, simular: false, pastas: { 'form:forms/formX': 999 } }, ctx)).json();
+  assert.equal(ruim.resultados[0].estado, 'erro');
+  assert.match(ruim.resultados[0].resumo, /a pasta 999 não existe neste servidor ou não é uma pasta/);
+  // Publicar de verdade sem pasta: recusado, nada é criado.
+  const semPasta = await (await h.post('/api/diag/publicar', { ...corpo, simular: false }, ctx)).json();
+  assert.deepEqual([semPasta.resultados[0].estado, /sem pasta de destino/.test(semPasta.resultados[0].resumo)], ['erro', true]);
+  assert.ok(!h.chamadas.some((c) => c.startsWith('form real+create')), 'nada foi criado');
+  for (const ruimPastas of ['x', [1], { a: 'x' }, { a: 0 }, { a: 1.5 }, Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`i${i}`, 1]))]) assert.equal((await h.post('/api/diag/publicar', { ...corpo, simular: true, pastas: ruimPastas }, ctx)).status, 400, JSON.stringify(ruimPastas).slice(0, 40));
+});
+
+test('pastas do servidor: navega pela árvore com o caminho até a pasta, lê em produção sem senha e recusa o que não é pasta', async (t) => {
+  const h = await fixture(t);
+  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
+  const base = { server: 'producao', revision: lista.revision };
+  const raiz = await (await h.post('/api/diag/pastas', base, ctx)).json();
+  assert.deepEqual([raiz.atual, raiz.caminho, raiz.pastas.map((p: { id: number }) => p.id)], [null, [], [2, 5]]);
+  const sub = await (await h.post('/api/diag/pastas', { ...base, pai: 9 }, ctx)).json();
+  assert.deepEqual([sub.atual.nome, sub.caminho.map((p: { nome: string }) => p.nome), sub.pastas], ['Sub', ['Outra', 'Sub'], []]);
+  assert.equal((await h.post('/api/diag/pastas', { ...base, pai: 999 }, ctx)).status, 404);
+  for (const ruim of [{ pai: -1 }, { pai: 'x' }, { pai: 1.5 }, { extra: 1 }]) assert.equal((await h.post('/api/diag/pastas', { ...base, ...ruim }, ctx)).status, 400, JSON.stringify(ruim));
 });
 
 test('widget e layout: a simulação diz o pacote e publicar envia, avisando que a instalação é assíncrona', async (t) => {

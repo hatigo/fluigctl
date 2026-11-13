@@ -112,7 +112,7 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
   const catalogs = { rm: null, fluig: null }, endpoints = { rm: '/api/rm/servers', fluig: '/api/servers' };
   let running = false, result = null;
   const clear = (el) => el.replaceChildren();
-  /** No Fluig o servidor é a Conexão Fluig do cabeçalho; só o RM tem seletor próprio (o cadastro de RM é outro). */
+  /** No Fluig o servidor é a Conexão Fluig do Contexto; só o RM tem seletor próprio (o cadastro de RM é outro). */
   const serverName = () => (engine() === 'fluig' ? headerServer() || '' : $('rmf-server').value);
   const selected = () => catalogs[engine()]?.servers.find((s) => s.name === serverName());
   const runnable = () => !!selected() && !(engine() === 'rm' && selected().prod);
@@ -314,7 +314,7 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
   return {
     /** Chamado ao abrir a aba: carrega o dicionário da base escolhida, os servidores, as consultas salvas e o histórico. */
     show() { void loadDictionary(engine()); void loadServers(); void loadSaved(); void loadHistory(); },
-    /** A Conexão Fluig do cabeçalho mudou: vale para a base Fluig. */
+    /** A Conexão Fluig do Contexto mudou: vale para a base Fluig. */
     contextChanged() { syncControls(); },
   };
 }
