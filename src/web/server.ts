@@ -248,6 +248,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const corpo = () => jsonBody(req, 16 * 1024);
         if (url.pathname === '/api/diag/regras') { await corpo(); return reply(res, 200, diag.regras()); }
         if (url.pathname === '/api/diag/lint') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.lint(project, await corpo())));
+        if (url.pathname === '/api/diag/lint-arquivo') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.lintArquivo(project, await corpo())));
         if (url.pathname === '/api/diag/usos') return reply(res, 200, await context.run(contextHeader, async ({ project }) => diag.usos(project, await corpo())));
         if (url.pathname === '/api/diag/comparar') return reply(res, 200, await context.run(contextHeader, async () => diag.comparar(await corpo())));
         if (url.pathname === '/api/diag/diferenca') return reply(res, 200, await context.run(contextHeader, async () => diag.diferenca(await corpo())));

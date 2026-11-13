@@ -132,6 +132,9 @@ test('persistent workbench shell, explicit connection labels, memory-only theme 
     await b.waitFor('document.querySelector(\'[data-file="datasets/dsTheme.js"]\')');
     await b.click('[data-file="datasets/dsTheme.js"]');
     await b.waitFor('document.querySelector("#content").textContent.includes("theme")');
+    await b.waitFor('!document.getElementById("file-lint").hidden');
+    assert.match(await b.evaluate<string>('document.getElementById("file-lint-resumo").textContent'), /^Conferência de código: \d+ erro\(s\), \d+ aviso\(s\) neste arquivo$/);
+    assert.match(await b.evaluate<string>('document.getElementById("file-lint-lista").textContent'), /linha 1 · /);
     assert.equal(await b.evaluate('document.querySelector("#summary-project-name").textContent'), 'project');
     assert.match(await b.evaluate<string>('document.querySelector("#summary-project-path").textContent'), /project$/);
     assert.equal(await b.evaluate('document.querySelector("#summary-fluig-name").textContent'), 'Sem conexão · trabalho local');
@@ -160,6 +163,11 @@ test('persistent workbench shell, explicit connection labels, memory-only theme 
     await b.click('#project-tab');
     assert.equal(await b.evaluate('document.querySelector("#content").textContent').then((value) => String(value).includes('theme')), true);
     assert.equal(await b.evaluate('document.querySelector("#summary-rm").hidden'), false);
+    assert.equal(await b.evaluate('document.getElementById("summary-open-connections").hidden'), false);
+    await b.click('#servers-tab');
+    await b.waitFor('!document.querySelector("#servers-panel").hidden');
+    assert.equal(await b.evaluate('document.getElementById("summary-open-connections").hidden'), true, 'já em Conexões, o atalho some');
+    await b.click('#project-tab');
   });
 
   await t.test('switching activities and panels preserves the open file and an unsaved connection draft', async () => {

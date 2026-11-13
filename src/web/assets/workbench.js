@@ -130,6 +130,11 @@ export function initWorkbench({ summary, openConnections } = {}) {
     setTask,
     task: () => task,
     /** Area changes only refresh the read-only summary; no layout state is reset. */
-    setArea() { renderSummary(); },
+    setArea(area) {
+      renderSummary();
+      // Já dentro de Conexões, o atalho para Conexões não serve para nada.
+      const abrir = $('summary-open-connections');
+      if (abrir) abrir.hidden = area === 'servers';
+    },
   };
 }

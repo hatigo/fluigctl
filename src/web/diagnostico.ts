@@ -1,4 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { serverUrl, type Server } from '../config.js';
 import { lintarPasta } from '../commands/lint.js';
 import { lerProjeto } from '../commands/usages.js';
@@ -122,6 +124,24 @@ export function diagnostico(settings: ReturnType<typeof serverSettings>, options
         const erros = r.achados.filter((a) => a.severidade === 'erro').length;
         return { conferidos: r.conferidos, erros, avisos: r.achados.length - erros, achados: r.achados.slice(0, 2000), truncado: r.achados.length > 2000 };
       } catch (erro) { return falha(erro instanceof ErroFluigctl && erro.codigo === 3 ? new ProjectError(409, erro.message) : erro); }
+    },
+
+    /** O lint de um arquivo do projeto aberto (a tela de Arquivos mostra o que acha ao abrir). */
+    lintArquivo(project: Project, body: unknown) {
+      const b = so(body, ['arquivo']);
+      const arquivo = b['arquivo'];
+      if (typeof arquivo !== 'string' || arquivo.length < 1 || arquivo.length > 500 || isAbsolute(arquivo) || arquivo.split(/[\\/]/).includes('..')) return fail(400, 'Arquivo inválido.');
+      try {
+        // Um atalho (symlink) para fora do projeto não é lido.
+        const raiz = realpathSync(project.root), real = realpathSync(resolve(project.root, arquivo));
+        if (relative(raiz, real).startsWith('..') || isAbsolute(relative(raiz, real))) return fail(400, 'Arquivo inválido.');
+        const r = lintarPasta({ base: project.root, alvos: [arquivo] });
+        const erros = r.achados.filter((a) => a.severidade === 'erro').length;
+        return { conferido: r.conferidos > 0, erros, avisos: r.achados.length - erros, achados: r.achados.slice(0, 50), truncado: r.achados.length > 50 };
+      } catch (erro) {
+        if (erro instanceof ProjectError) throw erro;
+        return fail(erro instanceof ErroFluigctl && erro.codigo === 3 ? 404 : 400, erro instanceof ErroFluigctl ? erro.message : 'Arquivo inválido.');
+      }
     },
 
     /** Onde um dataset, sentença, mecanismo ou processo é usado, no projeto aberto. */

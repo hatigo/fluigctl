@@ -377,6 +377,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('file-path').textContent = doc.path;
     $('file-path').hidden = false;
     $('file-info').textContent = `${doc.size} bytes · UTF-8 · edição local explícita`;
+    void diagArea?.conferirArquivo(doc.path);
     $('compare-dataset').hidden = !comparisonPath;
     $('export-dataset').hidden = !comparisonPath;
     $('file-state').hidden = true;
@@ -407,6 +408,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     artifactArea?.dismissReview();
     updateArtifactAction();
     $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
+    void diagArea?.conferirArquivo('');
     showFileState('empty', 'Nenhum arquivo aberto', 'Selecione um arquivo no explorador para começar.');
     catalogActivity(catalogBusy);
   }

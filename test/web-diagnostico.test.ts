@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -68,6 +68,23 @@ test('lint: confere o projeto aberto, com a linha de cada achado; --alterados pe
   for (const ruim of [{ escopo: 'tudo' }, {}, { escopo: 'todos', extra: 1 }]) assert.equal((await h.post('/api/diag/lint', ruim, ctx)).status, 400, JSON.stringify(ruim));
 });
 
+test('lint de um arquivo: o que a conferência acha nele, e nada fora do projeto', async (t) => {
+  const h = await fixture(t), ctx = await h.contexto();
+  h.escreve('datasets/dsRuim.js', 'var MODO_TESTE = true;\nfunction createDataset() {\n  var f = (a) => a;\n}\n');
+  h.escreve('datasets/dsOk.js', 'function createDataset() { try { return 1; } catch (e) { return 2; } }\n');
+  const r = await (await h.post('/api/diag/lint-arquivo', { arquivo: 'datasets/dsRuim.js' }, ctx)).json();
+  assert.deepEqual([r.conferido, r.erros, r.avisos], [true, 2, 0]);
+  assert.deepEqual(r.achados.map((a: { arquivo: string; linha: number }) => [a.arquivo, a.linha]), [['datasets/dsRuim.js', 1], ['datasets/dsRuim.js', 3]]);
+  const ok = await (await h.post('/api/diag/lint-arquivo', { arquivo: 'datasets/dsOk.js' }, ctx)).json();
+  assert.deepEqual([ok.conferido, ok.erros, ok.achados], [true, 0, []]);
+  assert.equal((await (await h.post('/api/diag/lint-arquivo', { arquivo: 'README.md' }, ctx)).json().catch(() => ({}))).conferido ?? false, false);
+  for (const ruim of ['../fora.js', '/etc/passwd', '', 'a/../../b.js', 'x'.repeat(501)]) assert.equal((await h.post('/api/diag/lint-arquivo', { arquivo: ruim }, ctx)).status, 400, ruim);
+  writeFileSync(join(h.root, '..', 'fora.js'), 'var MODO_TESTE = true;\n'); symlinkSync(join(h.root, '..', 'fora.js'), join(h.root, 'datasets', 'atalho.js'));
+  assert.equal((await h.post('/api/diag/lint-arquivo', { arquivo: 'datasets/atalho.js' }, ctx)).status, 400, 'atalho para fora do projeto');
+  assert.equal((await h.post('/api/diag/lint-arquivo', { arquivo: 'datasets/nao-existe.js' }, ctx)).status, 400);
+  assert.equal((await h.post('/api/diag/lint-arquivo', { arquivo: 'datasets/dsOk.js', extra: 1 }, ctx)).status, 400);
+});
+
 test('usos: onde o nome é usado, em árvore, e as chamadas que não dá para resolver', async (t) => {
   const h = await fixture(t), ctx = await h.contexto();
   h.escreve('datasets/dsA.js', 'var S = "00.1.STG";\n');
@@ -132,7 +149,7 @@ test('log: devolve as entradas e a posição; sem o dataset auxiliar devolve o c
 
 test('as rotas exigem a sessão e a origem desta página', async (t) => {
   const h = await fixture(t), ctx = await h.contexto();
-  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/saude', '/api/diag/resumo-log', '/api/diag/busca', '/api/diag/solicitacao']) {
+  for (const rota of ['/api/diag/regras', '/api/diag/lint', '/api/diag/lint-arquivo', '/api/diag/usos', '/api/diag/comparar', '/api/diag/diferenca', '/api/diag/log', '/api/diag/fila', '/api/diag/saude', '/api/diag/resumo-log', '/api/diag/busca', '/api/diag/solicitacao']) {
     assert.equal((await h.post(rota, {}, ctx, {})).status, 403, `${rota} sem origem`);
     assert.equal((await h.post(rota, {}, ctx, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
     assert.equal((await fetch(h.origin + rota, { method: 'POST', headers: { origin: h.origin, 'content-type': 'application/json', ...ctx }, body: '{}' })).status, 401, `${rota} sem sessão`);

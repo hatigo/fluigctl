@@ -802,7 +802,25 @@ export function initDiag({ $, api, context }) {
   $('diag-sol-run').addEventListener('click', () => void runSolicitacao());
   $('diag-sol-numero').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void runSolicitacao(); } });
 
+  /** A conferência de código do arquivo aberto em Arquivos: um resumo e, abrindo, cada achado com a linha. */
+  let lintDoArquivo = 0;
+  async function conferirArquivo(path) {
+    const pedido = ++lintDoArquivo, box = $('file-lint');
+    box.hidden = true; clear($('file-lint-lista'));
+    if (!path || !/\.(js|html?|process)$/i.test(path)) return;
+    try {
+      const r = await post('/api/diag/lint-arquivo', { arquivo: path });
+      if (pedido !== lintDoArquivo || !r.conferido || !r.achados.length) return;
+      $('file-lint-resumo').textContent = `Conferência de código: ${r.erros} erro(s), ${r.avisos} aviso(s) neste arquivo`;
+      box.dataset.tone = r.erros ? 'error' : 'warning';
+      for (const a of r.achados) $('file-lint-lista').append(el('li', '', `linha ${a.linha} · ${a.severidade} · ${a.regra} · ${a.mensagem}`));
+      if (r.truncado) $('file-lint-lista').append(el('li', '', 'Há mais achados: veja em Qualidade.'));
+      box.hidden = false;
+    } catch { /* a conferência é um extra: sem ela o arquivo abre do mesmo jeito */ }
+  }
+
   return {
+    conferirArquivo,
     /** Abre uma das áreas (qualidade, suporte ou servidor) na ferramenta em que você parou. */
     show(area) { showKind(ultimaDaArea[area] || FERRAMENTAS[area][0]); },
     hide() { stopFollow(); pararAtualizacao(); },
