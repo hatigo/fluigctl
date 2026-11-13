@@ -1,5 +1,5 @@
 import type { OperationHistoryEntry } from './operation-history.js';
-import { cancelarSolicitacao, moverSolicitacao, type OpcoesSolicitacao, type PortaSolicitacao, type ResultadoMove, type Solicitacao } from '../commands/request.js';
+import { cancelarSolicitacao, lerSolicitacao, moverSolicitacao, type OpcoesSolicitacao, type PortaSolicitacao, type ResultadoMove, type Solicitacao } from '../commands/request.js';
 import type { Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { consultarDataset } from '../fluig/dataset-rest.js';
@@ -19,6 +19,7 @@ export interface AcoesOptions {
   /** Só para testes. */
   mover?: typeof moverSolicitacao;
   cancelar?: typeof cancelarSolicitacao;
+  ler?: typeof lerSolicitacao;
   etapas?: (server: Server, senha: string, processId: string, versao: number) => Promise<Etapa[]>;
   porta?: PortaSolicitacao;
   agora?: () => number;
@@ -44,6 +45,21 @@ export async function listarEtapas(server: Server, senha: string, processId: str
 }
 
 const MAX_ERROS = 5, TRAVA_MS = 60_000;
+
+export interface Conferencia { estado: 'conferida' | 'ainda-aberta' | 'nao-lida'; texto: string; onde: string }
+
+/** Relê a solicitação depois de um "mover": conferida quando a tarefa de origem já não está aberta; diz onde ela está agora. */
+export async function conferirMovimento(o: OpcoesSolicitacao, numero: number, sequenciaDeOrigem: number, ler: typeof lerSolicitacao): Promise<Conferencia> {
+  let s: Solicitacao;
+  try { s = await ler(o, numero); }
+  catch { return { estado: 'nao-lida', onde: '', texto: 'O Fluig aceitou o pedido, mas não deu para reler a solicitação para conferir.' }; }
+  const origem = s.movimentos.find((m) => m.sequencia === sequenciaDeOrigem);
+  const aberta = !!origem && origem.ativo && origem.tarefas.some((t) => t.status === 0);
+  const onde = s.status === 1 ? 'cancelada' : s.status === 2 ? 'finalizada' : s.movimentos.filter((m) => m.ativo).map((m) => `${m.estado} "${m.nomeEstado}"`).join(', ') || 'sem etapa ativa';
+  return aberta
+    ? { estado: 'ainda-aberta', onde, texto: 'O Fluig aceitou o pedido, mas a etapa de origem ainda aparece aberta: confira a solicitação antes de tentar de novo.' }
+    : { estado: 'conferida', onde, texto: `Conferida: a etapa de origem saiu de cena; agora está em ${onde}.` };
+}
 
 export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, options: AcoesOptions = {}) {
   const agora = options.agora ?? Date.now;
@@ -107,9 +123,14 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
           const motivo = comentario ? ` Motivo: ${comentario}` : '';
           if (resposta['acao'] === 'cancelar') options.registrar?.({ domain: 'Suporte · solicitação', action: 'cancelar', state: 'verified', id: String(numero), target: alvo, message: `Cancelada e conferida (o Fluig mostra a solicitação cancelada).${motivo}` });
           else {
-            const de = resposta['de'] as { estado: number; nome: string };
+            const de = resposta['de'] as { estado: number; nome: string; sequencia: number };
             const repetiu = de.estado === para;
-            options.registrar?.({ domain: 'Suporte · solicitação', action: repetiu ? 'repetir' : 'mover', state: 'accepted', id: String(numero), target: alvo, message: `${repetiu ? 'Etapa repetida' : 'Movida'}: de ${de.estado}${de.nome ? ` "${de.nome}"` : ''} para ${para}. O Fluig aceitou o pedido; a etapa nova não foi relida.${motivo}` });
+            // Reler depois de mover: a tarefa de origem tem de ter saído de cena. Se a leitura falhar, fica "aceito", sem afirmar o efeito.
+            const conferencia = await conferirMovimento(o, numero, de.sequencia, options.ler ?? lerSolicitacao);
+            resposta['conferencia'] = conferencia;
+            const quem = `${repetiu ? 'Etapa repetida' : 'Movida'}: de ${de.estado}${de.nome ? ` "${de.nome}"` : ''} para ${para}.`;
+            const estadoDoHistorico = conferencia.estado === 'conferida' ? 'verified' : conferencia.estado === 'ainda-aberta' ? 'uncertain' : 'accepted';
+            options.registrar?.({ domain: 'Suporte · solicitação', action: repetiu ? 'repetir' : 'mover', state: estadoDoHistorico, id: String(numero), target: alvo, message: `${quem} ${conferencia.texto}${motivo}` });
           }
         }
         acesso.validate();

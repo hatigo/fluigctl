@@ -324,8 +324,9 @@ export function initDiag({ $, api, context }) {
     if (!acaoAtual || !planoFeito) return;
     const senha = $('sup-acao-senha').value; $('sup-acao-senha').value = '';
     $('sup-acao-confirmar').disabled = true; $('sup-acao-simular').disabled = true; resultadoAcao('Executando…', 'info');
+    let feita;
     try {
-      await post('/api/diag/acao', { ...corpoDaAcao(false), ...(senha ? { senha } : {}) });
+      feita = await post('/api/diag/acao', { ...corpoDaAcao(false), ...(senha ? { senha } : {}) });
     } catch (error) {
       // Nada garante que não escreveu (a resposta pode ter se perdido): confira o diagnóstico antes de tentar de novo.
       planoFeito = true; $('sup-acao-confirmar').disabled = false; $('sup-acao-simular').disabled = false; resultadoAcao(error.message, 'error'); return;
@@ -333,7 +334,11 @@ export function initDiag({ $, api, context }) {
     $('sup-acao-simular').disabled = false;
     await runSolicitacao();
     if (fila) void runFila(true);
-    status('Ação executada; o diagnóstico foi atualizado.', 'success');
+    // Mover relê a solicitação depois: a tela diz se a conferência fechou, em vez de só "executada".
+    const c = feita?.conferencia;
+    if (c?.estado === 'ainda-aberta') status(c.texto, 'error');
+    else if (c?.estado === 'nao-lida') status(`${c.texto} O diagnóstico foi atualizado.`, 'info');
+    else status(c ? `Ação executada. ${c.texto}` : 'Ação executada; o diagnóstico foi atualizado.', 'success');
   }
   $('sup-mover').addEventListener('click', () => void abrirAcao('mover'));
   $('sup-repetir').addEventListener('click', () => void abrirAcao('repetir'));

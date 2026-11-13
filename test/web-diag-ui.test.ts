@@ -56,6 +56,8 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     },
     acoes: {
       etapas: async () => [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }],
+      // Depois de mover, a releitura mostra a etapa de origem (movimento 2) fora de cena e a solicitação na etapa 7.
+      ler: (async () => ({ id: 40, processId: 'p', versao: 5, status: 0, campos: {}, movimentos: [{ sequencia: 2, estado: 8, nomeEstado: 'Tratar erro', ativo: false, thread: 0, quando: '10:00:00', tarefas: [] }, { sequencia: 3, estado: 7, nomeEstado: 'Envia ao RM', ativo: true, thread: 0, quando: '10:01:00', tarefas: [] }] })) as never,
       porta: ((): PortaSolicitacao => {
         const valor = (rs: Restricao[], campo: string) => rs.find((r) => r.campo === campo)?.inicial;
         return {
@@ -424,7 +426,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.click('#sup-acao-simular');
     await b.waitFor('!document.getElementById("sup-acao-confirmar").disabled');
     await b.click('#sup-acao-confirmar');
-    await b.waitFor('/Ação executada/.test(document.getElementById("diag-status").textContent)');
+    await b.waitFor('/Ação executada\\. Conferida: a etapa de origem saiu de cena; agora está em 7 "Envia ao RM"/.test(document.getElementById("diag-status").textContent)');
     assert.deepEqual(escritas, ['assumir 40 0', `mover 40 ${JSON.stringify({ movementSequence: 2, targetState: 7, formFields: {}, comment: 'refaturar' })}`]);
     escritas.length = 0;
     // Mover para outra etapa: o destino é escolhido entre as etapas do processo.

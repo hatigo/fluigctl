@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import type { PortaSolicitacao } from '../src/commands/request.js';
+import type { PortaSolicitacao, Solicitacao } from '../src/commands/request.js';
 import type { Restricao } from '../src/fluig/dataset-rest.js';
 import { startWebApp } from '../src/web/server.js';
 
@@ -32,17 +32,27 @@ function porta(chamadas: string[], estado: { status: number }): PortaSolicitacao
   };
 }
 
+/** O que a releitura depois de mover devolve: a origem (movimento 2) saiu de cena e a solicitação está na etapa 7; ou ainda aberta; ou a leitura falha. */
+type Releitura = 'conferida' | 'ainda-aberta' | 'falha';
+const depoisDeMover = (como: Releitura): Solicitacao => ({
+  id: 77, processId: 'p', versao: 5, status: 0, campos: {},
+  movimentos: como === 'ainda-aberta'
+    ? [{ sequencia: 2, estado: 8, nomeEstado: 'Tratar erro', ativo: true, thread: 0, quando: '10:00:00', tarefas: [{ responsavel: 'Pool:Group:suporte', status: 0, observacao: '' }] }]
+    : [{ sequencia: 2, estado: 8, nomeEstado: 'Tratar erro', ativo: false, thread: 0, quando: '10:00:00', tarefas: [{ responsavel: 'Pool:Group:suporte', status: 2, observacao: '' }] }, { sequencia: 3, estado: 7, nomeEstado: 'Envia ao RM', ativo: true, thread: 0, quando: '10:01:00', tarefas: [{ responsavel: 'System:Auto', status: 0, observacao: '' }] }],
+});
+
 async function fixture(t: test.TestContext, agora: () => number = Date.now) {
   const home = mkdtempSync(join(tmpdir(), 'web-acoes-')), root = join(home, 'project'), config = join(home, 'config');
   mkdirSync(root, { recursive: true });
   const chamadas: string[] = [];
   const estado = { status: 0 };
+  const releitura = { como: 'conferida' as Releitura };
   const app = await startWebApp(root, {
     servers: { configFile: join(config, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
     history: { directory: join(home, 'operations') },
-    acoes: { porta: porta(chamadas, estado), agora, etapas: async (_s, _p, processo, versao) => (processo === 'p' && versao === 5 ? [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }] : []) },
+    acoes: { porta: porta(chamadas, estado), agora, ler: async () => { if (releitura.como === 'falha') throw new Error('sem rede'); return depoisDeMover(releitura.como); }, etapas: async (_s, _p, processo, versao) => (processo === 'p' && versao === 5 ? [{ estado: 7, nome: 'Envia ao RM' }, { estado: 8, nome: 'Tratar erro' }] : []) },
   });
   const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
   const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
@@ -56,7 +66,7 @@ async function fixture(t: test.TestContext, agora: () => number = Date.now) {
   }
   const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
   const historico = async () => ((await (await get('/api/operations/history')).json()).entries as Array<Record<string, string>>).map((e) => ({ domain: e.domain, action: e.action, state: e.state, id: e.id, target: e.target, message: e.message }));
-  return { historico, post, cadastrar, contexto, chamadas, estado };
+  return { releitura, historico, post, cadastrar, contexto, chamadas, estado };
 }
 
 test('etapas: as etapas da versão do processo, validadas, e só leitura', async (t) => {
@@ -151,9 +161,9 @@ test('histórico: cada ação executada vira uma linha em Operações; simulaç�
   await h.post('/api/diag/acao', { ...base, acao: 'cancelar', comentario: 'duplicada' }, ctx);
   await h.post('/api/diag/acao', { ...base, numero: 88, acao: 'mover', para: 7 }, ctx); // a solicitação já foi cancelada acima: recusada antes de enviar
   const [recusada, cancelar, repetir, mover] = await h.historico(); // a mais nova vem primeiro
-  assert.deepEqual([mover!.action, mover!.state, mover!.id, mover!.target, mover!.domain], ['mover', 'accepted', '77', 'hml', 'Suporte · solicitação']);
-  assert.match(mover!.message!, /Movida: de 8 "Tratar erro" para 7\. O Fluig aceitou o pedido; a etapa nova não foi relida\. Motivo: refaturar/);
-  assert.deepEqual([repetir!.action, repetir!.state], ['repetir', 'accepted'], 'mover para a etapa em que já está é repetir');
+  assert.deepEqual([mover!.action, mover!.state, mover!.id, mover!.target, mover!.domain], ['mover', 'verified', '77', 'hml', 'Suporte · solicitação']);
+  assert.match(mover!.message!, /Movida: de 8 "Tratar erro" para 7\. Conferida: a etapa de origem saiu de cena; agora está em 7 "Envia ao RM"\. Motivo: refaturar/);
+  assert.deepEqual([repetir!.action, repetir!.state], ['repetir', 'verified'], 'mover para a etapa em que já está é repetir');
   assert.deepEqual([cancelar!.action, cancelar!.state], ['cancelar', 'verified']);
   assert.match(cancelar!.message!, /conferida.*Motivo: duplicada/);
   assert.deepEqual([recusada!.state, recusada!.id], ['failed', '88']);
@@ -170,4 +180,22 @@ test('histórico: em produção a senha errada não vira linha, e a certa regist
   const [linha] = await h.historico();
   assert.equal(linha!.target, 'producao (produção)');
   assert.ok(!JSON.stringify(linha).includes('senha-do-ambiente'));
+});
+
+test('mover relê a solicitação: conferida vira Conferido; origem ainda aberta é incerta; leitura que falha fica só aceita', async (t) => {
+  const h = await fixture(t);
+  const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
+  const base = { server: 'hml', revision: lista.revision, numero: 77, acao: 'mover', para: 7, simular: false };
+  const feita = await (await h.post('/api/diag/acao', base, ctx)).json();
+  assert.deepEqual([feita.conferencia.estado, feita.conferencia.onde], ['conferida', '7 "Envia ao RM"']);
+  h.releitura.como = 'ainda-aberta';
+  const aberta = await (await h.post('/api/diag/acao', base, ctx)).json();
+  assert.equal(aberta.conferencia.estado, 'ainda-aberta');
+  assert.match(aberta.conferencia.texto, /ainda aparece aberta/);
+  h.releitura.como = 'falha';
+  const falha = await (await h.post('/api/diag/acao', base, ctx)).json();
+  assert.equal(falha.conferencia.estado, 'nao-lida');
+  assert.deepEqual((await h.historico()).map((e) => e.state), ['accepted', 'uncertain', 'verified'], 'a mais nova primeiro: aceita, incerta, conferida');
+  const sim = await (await h.post('/api/diag/acao', { ...base, simular: true }, ctx)).json();
+  assert.equal(sim.conferencia, undefined, 'simular não relê nem confere');
 });
