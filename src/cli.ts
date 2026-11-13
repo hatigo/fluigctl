@@ -48,6 +48,7 @@ import { promptPassword } from './prompt.js';
 import { testServer } from './commands/server-test.js';
 import { findUserByLogin, login } from './fluig/session.js';
 import { descreverComando, detectarAtor, registrar } from './diario.js';
+import { ativarSaidaJson, COMANDOS_COM_JSON_GERAL, emitirJson, saidaJson } from './saida-json.js';
 import { ErroFluigctl } from './errors.js';
 import { abrirVisualizador, diretorioDeEstado, executarServidor, fecharVisualizador } from './diagram/viewer.js';
 import { EdicaoInvalida, aplicarEdicao } from './diagram/edit.js';
@@ -65,6 +66,7 @@ import { runWebApp } from './web/session.js';
 import { USO_DB, comandoDb } from './commands/db.js';
 import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_ACTIVITY, comandoActivity } from './commands/activity.js';
+import { USO_CONTEXT, comandoContext } from './commands/context.js';
 import { USO_PROPOSE, comandoPolicy, comandoPropose, comandoProposals } from './commands/propose.js';
 import { lerPolitica, servidorEhProducao } from './politica.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
@@ -91,19 +93,19 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       editor de diagramas e transferências controladas de datasets e sentenças RM.
       Edição local de código; produção fica no terminal. Ctrl+C encerra a sessão
 
-  fluigctl server ls
+  fluigctl server ls [--json]
   fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]
   fluigctl server rm <nome>
   fluigctl server import <dir> [--write] [--with-passwords]
       traz os servidores dos .vscode/servers.json da extensão Fluiggers; com --with-passwords,
       copia as senhas (decifradas com a chave desta máquina) para o arquivo de senhas do fluigctl
   fluigctl server set-prod <nome> [--off]
-  fluigctl server test <nome>
+  fluigctl server test <nome> [--json]
   fluigctl server ui [--dir <pasta>]      (para gente: precisa de um terminal de verdade)
       tela no terminal para cadastrar, rever, testar, marcar produção e remover servidores,
       e para importar os da extensão Fluiggers
 
-  fluigctl skill [ls | install [--copy] [--force] | uninstall]
+  fluigctl skill [ls [--json] | install [--copy] [--force] | uninstall]
       põe (ou tira) as skills que ensinam um agente a publicar com o fluigctl
       (fluig-deploy) e a escrever no padrão dos projetos (fluig-patterns);
       sem argumento, diz onde elas estão e onde daria para instalar
@@ -113,13 +115,13 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
   fluigctl diagram close <arquivo.process>
       encerra o visualizador desse arquivo
 
-  fluigctl group ls --server <nome>
-  fluigctl group show <grupo> --server <nome>
+  fluigctl group ls --server <nome> [--json]
+  fluigctl group show <grupo> --server <nome> [--json]
   fluigctl group add <grupo> --server <nome> [--description D] [--dry-run]
   fluigctl group add-member <grupo> <login> --server <nome> [--dry-run]
       grupos sem o painel do Fluig: listar, ver os membros, criar e pôr alguém
 
-  fluigctl process versions <processId> --server <nome>
+  fluigctl process versions <processId> --server <nome> [--json]
   fluigctl process release <processId> --server <nome> [--dry-run]
       as versões do processo (qual roda, quais ficaram em edição) e liberar a em edição
 
@@ -148,7 +150,7 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       no Studio e se edita pelo diagram open
 
   fluigctl diagram show|add|timer|link|condition|assign|rename|remove|organize|straighten|undo|redo <arquivo.process> ...
-      edita o diagrama pelo terminal, com as operações e o desfazer do visualizador
+      edita o diagrama pelo terminal, com as operações e o desfazer do visualizador (show aceita --json)
       (os elementos por id ou nome exato; diagram show lista). Exemplos:
         diagram add p.process --type humana --name "Conferir" --after "Aprovar" --before "Aprovado?"
         diagram add p.process --type temporizador --minutes 30 --after "Conferir"
@@ -187,6 +189,7 @@ ${USO_DB}
 ${USO_SQL}
 
 ${USO_LINT}
+${USO_CONTEXT}
 ${USO_ACTIVITY}
 ${USO_PROPOSE}
 
@@ -216,7 +219,7 @@ ${USO_SAUDE}
 
 ${USO_PULL_ALL}
 
-  fluigctl changed [--since <ref>] [--server <nome>]
+  fluigctl changed [--since <ref>] [--server <nome>] [--json]
       lista o que mudou no git como artefatos do Fluig e sugere o comando de cada um; não envia nada
 
   fluigctl push dataset <arquivo.js> --server <nome> [--create] [--description D] [--dry-run]
@@ -281,6 +284,13 @@ async function comandoServer(argv: string[]): Promise<void> {
   const resto = argv.slice(1);
 
   if (sub === 'ls') {
+    // Uma opção que o ls não conhece (um --jsno de digitação) não pode passar em silêncio: quem lê a saída por programa receberia texto.
+    if (resto.length > 0) throw new ErroFluigctl('uso: fluigctl server ls [--json]', 2);
+    if (saidaJson()) {
+      const config = loadConfig();
+      emitirJson(Object.keys(config.servers).sort().map((nome) => { const s = resolveServer(config, nome); return { nome, url: serverUrl(s), host: s.host, port: s.port, ssl: s.ssl, usuario: s.username, companyId: s.companyId, userCode: s.userCode, producao: !!s.prod }; }));
+      return;
+    }
     console.log(listServers(loadConfig()));
     return;
   }
@@ -484,6 +494,11 @@ async function comandoServer(argv: string[]): Promise<void> {
     const servidor = resolveServer(loadConfig(), nome);
     const resultado = await testServer(servidor, resolvePassword(servidor));
 
+    if (saidaJson()) {
+      emitirJson({ servidor: nome, url: serverUrl(servidor), login: true, ping: resultado.pingOk, userCode: resultado.userCode, companyId: resultado.companyId, divergencias: resultado.divergencias });
+      if (!resultado.pingOk) throw new ErroFluigctl('a sessão não validou no ping', 7);
+      return;
+    }
     console.log(`${nome}: ${serverUrl(servidor)}`);
     console.log(`  login    ok`);
     console.log(`  ping     ${resultado.pingOk ? 'ok' : 'FALHOU (sessão não validou)'}`);
@@ -1083,6 +1098,10 @@ function comandoChanged(argv: string[]): void {
 
   const { raiz, artefatos } = changedArtifacts(process.cwd(), values.since);
   const origem = values.since ? `desde ${values.since}, mais o working tree` : 'no working tree';
+  if (saidaJson()) {
+    emitirJson({ raiz, desde: values.since ?? null, total: artefatos.length, artefatos: artefatos.map((a) => ({ ...a, comando: comandoSugerido(a, values.server ?? '<servidor>') })) });
+    return;
+  }
   if (artefatos.length === 0) {
     console.log(`nada a publicar ${origem} (${raiz}).`);
     return;
@@ -1108,11 +1127,16 @@ function comandoSkill(argv: string[]): void {
     '     fluigctl skill uninstall [--dir <pasta>] [--dry-run]';
 
   if (sub === 'ls') {
+    if (argv.length > 1) throw new ErroFluigctl('uso: fluigctl skill ls [--json]', 2);
     let origens: string[];
     try {
       origens = origensDasSkills();
     } catch (erro) {
       throw new ErroFluigctl((erro as Error).message, 3);
+    }
+    if (saidaJson()) {
+      emitirJson({ skills: origens, instalacoes: estadoDaSkill(undefined, origens).map((e) => ({ destino: e.destino, pastaExiste: e.pastaExiste, instalada: e.instalada, ...(e.como === undefined ? {} : { como: e.como }), ...(e.nossa === undefined ? {} : { nossa: e.nossa }), desatualizada: !!e.desatualizada })) });
+      return;
     }
     console.log('estas são as skills que vêm com o fluigctl:');
     for (const o of origens) console.log(`  ${o}`);
@@ -1191,6 +1215,7 @@ async function comandoGroup(argv: string[]): Promise<void> {
 
   if (sub === 'ls') {
     const grupos = await listarGrupos(o);
+    if (saidaJson()) { emitirJson(grupos.sort((a, b) => a.groupId.localeCompare(b.groupId))); return; }
     if (grupos.length === 0) console.log(`nenhum grupo em ${alvo}`);
     for (const g of grupos.sort((a, b) => a.groupId.localeCompare(b.groupId))) console.log(`${g.groupId}${g.descricao && g.descricao !== g.groupId ? `  ${g.descricao}` : ''}`);
     return;
@@ -1199,6 +1224,7 @@ async function comandoGroup(argv: string[]): Promise<void> {
   if (!grupo) throw new ErroFluigctl(uso, 2);
   if (sub === 'show') {
     const r = await verGrupo(o, grupo);
+    if (saidaJson()) { emitirJson({ grupo: r.grupo, membros: r.membros }); return; }
     console.log(`${r.grupo.groupId}  ${r.grupo.descricao}`);
     console.log(r.membros.length ? r.membros.map((m) => `  ${m}`).join('\n') : '  (sem membros)');
     return;
@@ -1241,6 +1267,7 @@ async function comandoProcess(argv: string[]): Promise<void> {
   if (sub === 'versions') {
     const versoes = await versoesDoProcesso(o, processId);
     if (versoes.length === 0) throw new ErroFluigctl(`o processo "${processId}" não existe em ${serverUrl(servidor)}`, 6);
+    if (saidaJson()) { emitirJson(versoes); return; }
     for (const v of versoes) {
       const estado = v.emUso ? 'em uso (liberada)' : v.emEdicao ? 'em edição' : v.ativa ? 'liberada' : 'antiga';
       console.log(`v${v.versao}  ${estado}${v.bloqueada ? ', bloqueada' : ''}`);
@@ -1698,6 +1725,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'changed') return comandoChanged(argv.slice(1));
   if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'activity') return comandoActivity(argv.slice(1));
+  if (comando === 'context') return comandoContext(argv.slice(1));
   if (comando === 'propose') return comandoPropose(argv.slice(1));
   if (comando === 'proposals') return comandoProposals(argv.slice(1));
   if (comando === 'policy') return comandoPolicy(argv.slice(1));
@@ -1721,6 +1749,8 @@ async function comDiario(argv: string[]): Promise<void> {
   if (!primeira || primeira === '--help' || primeira === '-h' || primeira === 'help' || primeira === 'activity') return main(argv);
   const inicio = Date.now();
   const d = descreverComando(argv);
+  // Os comandos de leitura que só imprimiam texto ganham o --json pelo mesmo ponto: ele sai dos argumentos e o comando pergunta saidaJson().
+  if (argv.includes('--json') && COMANDOS_COM_JSON_GERAL.has(d.comando)) { ativarSaidaJson(); argv = argv.filter((a) => a !== '--json'); }
   const ator = detectarAtor();
   // Um agente não escreve em produção (nem em nenhum servidor, com a política "todas"): propõe, e a pessoa aprova na tela.
   if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao) {

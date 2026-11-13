@@ -1,3 +1,4 @@
+import { emitirJson, saidaJson } from '../saida-json.js';
 import { parseArgs } from 'node:util';
 
 import { envFilePath } from '../config.js';
@@ -21,17 +22,17 @@ import { paraCsv, paraJson, paraTexto } from '../rm/tabela.js';
 import { executarSentenca, formatarListaSentencas, pullSentenca, pushSentencas } from './sentence.js';
 import { gravarXlsx } from './sql.js';
 
-export const USO_RM = `  fluigctl rm ls
+export const USO_RM = `  fluigctl rm ls [--json]
   fluigctl rm add <nome> --url <wsDataServer> --user U [--password-env VAR] [--prod]
       cadastra um RM (a URL é a do wsDataServer, sem /MEX e sem ?wsdl). A senha não vai neste comando
   fluigctl rm password <nome>
       pede a senha do RM no terminal (sem eco) e a guarda no arquivo de senhas do fluigctl
-  fluigctl rm test <nome>
+  fluigctl rm test <nome> [--json]
       lê o catálogo de consultas do RM; só leitura
   fluigctl rm set-prod <nome> [--off]
   fluigctl rm rm <nome>
 
-  fluigctl sentence ls --rm <nome> [--prefix P] [--application A] [--coligada N]
+  fluigctl sentence ls --rm <nome> [--prefix P] [--application A] [--coligada N] [--json]
   fluigctl sentence pull <codigo> --rm <nome> [--dir <pasta>] [--coligada N] [--application A] [--overwrite] [--stdout]
   fluigctl sentence run <codigo> --rm <nome> [--coligada N] [--application A] [--param NOME=VALOR]... [--limit N] [--json|--csv [--sep ;]|--xlsx arquivo.xlsx]
       executa a sentença que já está no RM e mostra as linhas. Só lê; recusa o que não for uma única consulta
@@ -52,6 +53,12 @@ export async function comandoRm(argv: string[]): Promise<void> {
   const resto = argv.slice(1);
 
   if (sub === 'ls') {
+    if (resto.length > 0) throw new ErroFluigctl('uso: fluigctl rm ls [--json]', 2);
+    if (saidaJson()) {
+      const config = loadRmConfig();
+      emitirJson(Object.keys(config.rms).sort().map((nome) => { const r = config.rms[nome]!; return { nome, url: r.url, usuario: r.username, producao: !!r.prod }; }));
+      return;
+    }
     console.log(listRms(loadRmConfig()));
     return;
   }
@@ -103,6 +110,7 @@ export async function comandoRm(argv: string[]): Promise<void> {
   if (sub === 'test') {
     const { rm, cliente } = clienteDe(resto[0], 'uso: fluigctl rm test <nome>');
     const linhas = await cliente.listar({ coligada: 0, aplicacao: 'T', prefixo: '00.' });
+    if (saidaJson()) { emitirJson({ rm: resto[0], url: rm.url, login: true, consultas: linhas.length, filtro: { prefixo: '00.', coligada: 0, aplicacao: 'T' } }); return; }
     console.log(`${resto[0]}: ${rm.url}`);
     console.log(`  login e leitura ok · ${linhas.length} consulta(s) 00.* na coligada 0, aplicação T`);
     return;
@@ -149,6 +157,7 @@ export async function comandoSentence(argv: string[]): Promise<void> {
       ...(values.application === undefined ? {} : { aplicacao: values.application }),
       ...(values.coligada === undefined ? {} : { coligada: Number(values.coligada) }),
     });
+    if (saidaJson()) { emitirJson([...linhas].sort((a, b) => a.codigo.localeCompare(b.codigo) || a.coligada - b.coligada)); return; }
     console.log(formatarListaSentencas(linhas));
     return;
   }

@@ -82,6 +82,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
 | `propose`, `proposals`, `policy` e a aba Pendentes (o agente propõe, você aprova na tela) | pronto |
+| `context` e `--json` em todo comando de leitura (a saída que um agente lê por programa) | pronto |
 | `activity` e a aba Atividade (o diário de execução: o que agentes, você e a tela fizeram) | pronto |
 | `skill install` / `uninstall` (as skills que ensinam um agente a publicar e a escrever no padrão) | pronto |
 | `diagram open` / `close` (visualizador local, vivo e somente leitura) | pronto |
@@ -1407,6 +1408,21 @@ o `--dry-run` depois (produção pede a senha digitada).
   lugar do repositório (ambíguo, não se escolhe), item que não deu para ler, e o que existe só no destino (não se mexe).
 - **Não compara** formulários, diagramas (o desenho), widgets nem layouts: confira esses à parte.
 
+## Saída para agentes: `--json` e `fluigctl context`
+
+Um agente (ou um script) lê a saída por programa, então ela tem de ser previsível:
+
+- **`--json` em todo comando de leitura.** Com ele, o stdout é **só JSON**; avisos e erros vão para o stderr e o **código de saída** diz se deu
+  certo ([Códigos de saída](#códigos-de-saída)). Isso vale para `server ls`, `rm ls`, `skill`, `changed`, `request prazos`, `policy`,
+  `sentence ls`, `group ls|show`, `process versions`, `server test` e `rm test`, além dos que já tinham (`request stuck|find|health|diagnose|show`,
+  `logs`, `logs summary`, `status`, `usages`, `lint`, `compare`, `promote`, `dataset run`, `sql run`, `db`, `diagram check|show`, `activity`,
+  `proposals`). Um teste confere que todo comando de leitura da ajuda aceita `--json`, e que as listas simples recusam uma opção que não
+  conhecem em vez de ignorá-la em silêncio.
+- **`fluigctl context [--json]`**: o que o agente precisa saber, **numa chamada, sem rede e sem ler senha**: a versão, quem está chamando, a
+  política, a pasta e o git (ramo e o que mudou por tipo de artefato), os servidores Fluig e RM com a marca de produção, as skills
+  instaladas, as propostas esperando a pessoa, o que foi feito na última hora, a tabela de códigos de saída e os próximos passos sugeridos.
+  É o primeiro comando de uma sessão; para saber se um servidor responde, `fluigctl status`.
+
 ## Diário de execução (`fluigctl activity` e a aba Atividade)
 
 Para trabalhar **em par** com uma IA, a pessoa precisa ver o que ela está fazendo. Todo comando do `fluigctl` deixa uma linha num **diário por
@@ -2011,7 +2027,7 @@ outra fonte (um `.ttf`, ou `arial` para as larguras embutidas do Windows).
 | 2 | uso inválido |
 | 3 | config ou arquivo não encontrado |
 | 4 | credencial ausente ou recusada |
-| 5 | gate de produção abortado (inclui ausência de TTY) |
+| 5 | gate de produção abortado (inclui ausência de TTY); para um agente, escrita em produção que é da pessoa (o erro traz o `propose`) |
 | 6 | resolução ambígua ou sem correspondência — falta uma flag |
 | 7 | o servidor Fluig (ou o RM, nos comandos `rm` e `sentence`) recusou a operação |
 

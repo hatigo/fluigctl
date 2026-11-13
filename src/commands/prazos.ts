@@ -1,3 +1,4 @@
+import { emitirJson, saidaJson } from '../saida-json.js';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -7,7 +8,7 @@ import { ErroFluigctl } from '../errors.js';
 import { semControle } from '../saida-segura.js';
 import { paraMs } from './request-fila.js';
 
-export const USO_PRAZOS = `  fluigctl request prazos [list] | set <processo|*> [--automatica 10m] [--humana 3d] [--server <nome>] | unset <processo|*> [--server <nome>]
+export const USO_PRAZOS = `  fluigctl request prazos [list [--json]] | set <processo|*> [--automatica 10m] [--humana 3d] [--server <nome>] | unset <processo|*> [--server <nome>]
       os prazos que o suporte usa para dizer "parada": quanto tempo uma service task pode esperar o job (padrão 10m) e uma tarefa humana
       ou de pool pode esperar alguém (padrão 3d). Ficam em prazos.json, ao lado do servers.json, e valem para o request stuck e o
       request diagnose (e para a aba Diagnóstico). Chave: <servidor>:<processo> (só naquele servidor), <processo>, ou * (todos); a mais
@@ -95,7 +96,7 @@ export async function comandoPrazos(argv: string[], deps: { arquivo?: string } =
   const [acao = 'list', alvo, ...resto] = positionals;
   if (resto.length) throw new ErroFluigctl(`uso:\n${USO_PRAZOS}`, 2);
   const chave = alvo === undefined ? undefined : values.server ? `${values.server}:${alvo}` : alvo;
-  if (acao === 'list' && alvo === undefined) { console.log(formatarPrazos(lerArquivoDePrazos(arquivo))); return; }
+  if (acao === 'list' && alvo === undefined) { if (saidaJson()) { emitirJson(lerArquivoDePrazos(arquivo)); return; } console.log(formatarPrazos(lerArquivoDePrazos(arquivo))); return; }
   if (acao === 'set' && chave) {
     definirPrazo(arquivo, chave, { ...(values.automatica === undefined ? {} : { automatica: values.automatica }), ...(values.humana === undefined ? {} : { humana: values.humana }) });
     console.log(formatarPrazos(lerArquivoDePrazos(arquivo)));

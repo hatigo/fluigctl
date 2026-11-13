@@ -1,3 +1,4 @@
+import { emitirJson, saidaJson } from '../saida-json.js';
 import { relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -17,7 +18,7 @@ export const USO_PROPOSE = `  fluigctl propose push <dataset|form|process|diagra
       digital dos arquivos: se eles mudarem depois de propor, a aprovação é recusada e é preciso propor de novo. Nada é enviado ao servidor
   fluigctl proposals [--todas] [--json] | show <id> | wait <id> [--timeout 600]
       as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada ou falhou)
-  fluigctl policy [--aprovacao producao|todas|nenhuma]
+  fluigctl policy [--aprovacao producao|todas|nenhuma] [--json]
       a política da pessoa para o que um agente faz sozinho. "producao" (padrão): em servidor de produção o agente só propõe e a pessoa
       aprova na tela com a senha digitada; nos outros escreve como sempre. "todas": o agente propõe em qualquer servidor. "nenhuma": sem
       proposta (em produção, só a recusa do portão). É um trilho para agentes que cooperam, não uma barreira`;
@@ -116,6 +117,7 @@ export function comandoPolicy(argv: string[]): void {
     gravarPolitica({ aprovacao: values.aprovacao });
   }
   const p = lerPolitica();
+  if (saidaJson()) { emitirJson({ aprovacao: p.aprovacao, arquivo: arquivoDaPolitica() }); return; }
   const explica = { producao: 'um agente propõe em produção e escreve nos outros servidores', todas: 'um agente não escreve em nenhum servidor: propõe', nenhuma: 'sem proposta: em produção um agente só recebe a recusa do portão' }[p.aprovacao];
   console.log(`aprovacao: ${p.aprovacao} (${explica})\narquivo: ${arquivoDaPolitica()}`);
 }

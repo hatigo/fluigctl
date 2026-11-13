@@ -20,9 +20,11 @@ Publishing code is `fluig-deploy`. Writing the artifact is `fluig-patterns`. Thi
 ## Which server
 
 ```sh
-fluigctl server ls                    # names, and which ones are production
+fluigctl context --json               # one call, no network: servers (and which are production), policy, git, pending proposals
 fluigctl status --server <servidor>   # answers? are dsFluigctlSql / dsFluigctlLog installed and current?
 ```
+
+Every read command takes `--json`: stdout is only JSON, and errors go to stderr with the exit code.
 
 Registering servers and passwords is the human's job. Never read, print or ask for a credential. If the server you need is missing, say so.
 

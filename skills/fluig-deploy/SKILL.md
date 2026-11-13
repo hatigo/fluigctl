@@ -24,8 +24,10 @@ repository.
 ## Before the first push of a session
 
 ```sh
-fluigctl server ls
+fluigctl context --json
 ```
+
+One call, no network and no credential: the version, who is calling, the policy, the git branch and what changed, the registered servers (with the production mark), the skills, pending proposals and the exit-code table. Every read command takes `--json` (stdout is only JSON, errors go to stderr with the exit code). To know whether a server answers, `fluigctl status`.
 
 Registering servers is the human's job. Point them at the screen, which is
 guided and checks each credential before writing it:
@@ -149,7 +151,8 @@ path to the same write.
 | 2 | bad usage, including a form push with no version choice |
 | 3 | server or file not found |
 | 4 | password variable unset or refused |
-| 5 | needs a human at a terminal — the production gate, and `server ui` |
+| 1 | `lint` found an error, or an unexpected failure |
+| 5 | needs a human: the production gate (typed password), `server ui`, and, for an agent, a write to production — propose it |
 | 6 | ambiguous or missing match; the message names the flag that resolves it |
 | 7 | the Fluig server refused the operation |
 

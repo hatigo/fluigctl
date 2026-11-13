@@ -7,7 +7,7 @@ import { paraJson, paraTexto, type Tabela } from '../rm/tabela.js';
 
 export const USO_DB = `  fluigctl db fluig search <texto> [--limit N] [--domain D] [--json]
   fluigctl db fluig table <TABELA> [--json]
-  fluigctl db fluig domains
+  fluigctl db fluig domains [--json]
   fluigctl db rm search <texto> [--limit N] [--json]
   fluigctl db rm table <TABELA> [--json]
       dicionário offline do banco do Fluig (333 tabelas) e do RM (GDIC e GLINKSREL): procura tabelas e
