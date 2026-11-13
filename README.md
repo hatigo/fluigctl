@@ -277,7 +277,7 @@ Cancelada ou finalizada diz quem, por quê e há quanto tempo, e que não há o 
 
 ### Para um agente
 
-O repositório traz duas skills:
+O repositório traz três skills:
 
 - `fluig-deploy` ensina um agente a publicar com o `fluigctl`: os comandos, os
   códigos de saída e as regras que ele não deve atravessar (produção é do humano).
@@ -285,6 +285,14 @@ O repositório traz duas skills:
   limites do Rhino, a linha STATUS/MESSAGE dos datasets, consultas ao RM, travas
   sem `disabled`, tarefas de erro nas service tasks, retentativas idempotentes.
   Ela foi tirada do repositório da Cetenco e das lições do histórico dele.
+- `fluig-support` ensina um agente a investigar e a atuar num processo que já roda: a fila, a saúde dos processos, a busca (inclusive por
+  campo do formulário), o diagnóstico de uma solicitação, o log, a leitura das marcas (FALHOU, PARADA, SEM-DONO, COM-PESSOA), a descrição do
+  RAT e as poucas escritas (mover, repetir etapa, cancelar), que ele propõe com `--dry-run` e a pessoa aprova; em produção só a pessoa executa.
+  Tudo o que o agente roda fica no [diário](#diário-de-execução-fluigctl-activity-e-a-aba-atividade), que a pessoa vê ao vivo na tela.
+
+O núcleo de cada skill é curto de propósito (cada sessão do agente paga o núcleo inteiro): `fluig-deploy` tem o essencial em cerca de 170
+linhas e manda ler `references/` (diagramas, flags de cada push, grupos, solicitações de teste, pull…) só quando a tarefa pede. Um teste
+garante que o núcleo não passe de 260 linhas e que todo link entre os arquivos das skills existe.
 
 Uma vez:
 

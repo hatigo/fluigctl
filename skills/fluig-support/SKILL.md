@@ -1,0 +1,114 @@
+---
+name: fluig-support
+description: Use when investigating or acting on a running Fluig process - a request that is stuck, failing or waiting - "por que essa solicitação está parada", "tem solicitação com erro?", "fila do suporte", "diagnostica a 14693", "o que deu errado no log", "repete a etapa", "move a solicitação", "cancela a solicitação", "monta o RAT", "como está a saúde dos processos", "achar a solicitação do movimento X", suporte, sustentação, request, stuck, diagnose. Covers the read-only investigation commands (queue, health, search, diagnose, show, logs, slow calls, read-only SQL), how to read the markers, and the rules for the few commands that write to a request.
+---
+
+# Supporting a running Fluig process
+
+This skill ships inside the `fluigctl` repository. Install all the skills with `fluigctl skill install`.
+
+Support is **investigate first, act second, and let the human decide the writes**. Every command that only reads is free, in production too, and never asks for a password. The commands that change a request (`move`, `cancel`, `start`) are writes: you propose them with `--dry-run`, the human approves, and in production only the human can run them (the password is typed in a real terminal; from a session you get exit 5, do not try to get around it).
+
+Publishing code is `fluig-deploy`. Writing the artifact is `fluig-patterns`. This skill is for a system that is already running.
+
+## Work in pair with the human
+
+- Everything you run is on the record. The human sees it live in `fluigctl ui` (the **Atividade** tab) and `fluigctl activity` lists it with who ran it, the effect and the result. Never set `FLUIGCTL_ATOR=humano` to pass as the human.
+- The same queue and the same diagnosis are in `fluigctl ui`, under **Solicitações** (queue on the left, the request on the right, with Mover, Repetir etapa and Cancelar, each one simulating first). Give the human the request number so they can open it while you investigate, and tell them when the next step is theirs to click.
+- The human may be on a phone in an emergency. Lead with the cause and the one next step; put the evidence after it.
+
+## Which server
+
+```sh
+fluigctl server ls                    # names, and which ones are production
+fluigctl status --server <servidor>   # answers? are dsFluigctlSql / dsFluigctlLog installed and current?
+```
+
+Registering servers and passwords is the human's job. Never read, print or ask for a credential. If the server you need is missing, say so.
+
+## The investigation loop
+
+1. **What needs help** (read-only):
+
+   ```sh
+   fluigctl request stuck  --server <servidor> [--process <id>] [--parada-ha 3d] [--todas] [--xlsx fila.xlsx]
+   fluigctl request health --server <servidor>        # per process: open, asking for support, oldest, old versions
+   fluigctl request find   --server <servidor> --process <id> [--status aberta|cancelada|finalizada|todas] \
+       [--solicitante <login>] [--desde 7d] [--campo idmov=17910 | --campo 'obra~Torre']
+   ```
+
+   `--campo` filters by the value of a form field (it needs `--process`; repeat it for several fields). A field that is not in the form is refused with the list of fields, so a typo cannot return everything.
+
+2. **Understand one request**:
+
+   ```sh
+   fluigctl request diagnose <número> --server <servidor> [--log]
+   fluigctl request show <número> --server <servidor> --form    # the whole history and the form fields
+   ```
+
+   `diagnose` never touches the request. It says where the request is, who holds the task and for how long, the service-task failures with the clean message and the attempt number, the retry loops, and whether it is on an old version of the process. It ends with the commands worth running. `--log` adds the `server.log` entries that mention the number.
+
+3. **Look around it** (read-only):
+
+   ```sh
+   fluigctl logs --server <servidor> --grep <texto> --level WARN --since 30m
+   fluigctl logs summary --server <servidor> --since 24h   # slow calls (>1 s) and dataset errors, grouped
+   fluigctl usages <dataset|sentença|mecanismo|processo>    # where it is used, in the local project
+   fluigctl dataset run <nome> --server <servidor> --where CAMPO=valor --full
+   fluigctl sql run --server <servidor> --query "SELECT ..."   # one SELECT; in production reading is free
+   ```
+
+   Careful: `dataset run` **executes the dataset script**; a dataset that writes, writes. Check the code before running one you do not know. The log and a form can hold personal data: do not copy them into a message or a RAT.
+   `logs` and `logs summary` need the `dsFluigctlLog` dataset. If `status` says it is missing, installing it (`logs install`) is a write to the server and, in production, only the human can do it.
+
+## Reading the markers
+
+| Marker | Meaning | Usual next step |
+|---|---|---|
+| `FALHOU` | A service task failed and the request is already on the handling task | read the failure message in `diagnose`; fix the cause first, then retry the step |
+| `PARADA` | A service task has been waiting for the server job for more than 10 min | `request show <n> --wait`; look at the log for the job |
+| `SEM-DONO` | A pool task nobody took, past the deadline | tell the human; assigning is theirs |
+| `COM-PESSOA` | A person holds the task past the deadline | normal waiting, not a failure |
+| `*` after the version | the request is on an older version than the one running | the fix may already exist in the newer version; check before patching |
+
+Deadlines come from `fluigctl request prazos` (default 10 min for automatic tasks, 3 days for human ones).
+
+## Acting on a request (writes)
+
+```sh
+fluigctl request move   <número> --to <estado> --server <servidor> [--from <estado>] [--comment C] --dry-run
+fluigctl request cancel <número> --server <servidor> --comment <motivo> --dry-run
+```
+
+- **Dry-run, then say what you will change and wait.** Do not move or cancel on your own initiative unless the human asked you to do exactly that.
+- **Fix the cause before you retry.** Repeating a failed step (`move --to` the service task's state) without understanding why it failed only fills the queue with the same error. `diagnose` prints the exact command.
+- **Never loop on a failure.** One retry, then read the new failure.
+- **Cancel is final** (a request can be cancelled, never deleted) and needs a reason (`--comment`). Do not cancel to make the queue shorter.
+- A pool task is taken before the move. After a move, read the request again (`request show`) and report what actually changed; do not assume.
+- In production you cannot run these. Give the human the exact command (with `--dry-run` first) or point them to the buttons in the UI.
+- `request move` and `cancel` details, `--wait` and how a test request is started: [references in fluig-deploy](../fluig-deploy/references/requests-for-testing.md).
+
+## The RAT
+
+```sh
+fluigctl request diagnose <número> --server <servidor> --rat --feito "o que eu fiz" --feito "outra coisa"
+```
+
+It writes only the description of what was done, in the Strategi RAT structure and in the client's language, with no code, table or technical error. What the diagnosis does not know stays as `[confirmar: ...]`, and `--feito` adds, in your words, what you actually executed. The text never says something was fixed: do not add that unless the human confirmed it. Title, date, hours, place, requester and the people stay with the human (or the RAT skill, if installed).
+
+## Report
+
+End an investigation with four things, short:
+
+1. **Cause** (or "not found yet"), in one sentence.
+2. **Evidence**: the commands you ran and the line that proves it.
+3. **Proposal**: the next command, with `--dry-run`, and what it changes.
+4. **What you did not do**: any write you left for the human, and anything you could not read.
+
+## Never
+
+- Never write to a request without the human's say-so, and never in production.
+- Never read, print or ask for a credential, and never work around the typed password.
+- Never run a command to look busy: it goes on the record the human reads.
+- Never put personal data from a form or a log into a message, a RAT or a commit.
+- Never call a request "fixed" because a command returned 0: read it again.

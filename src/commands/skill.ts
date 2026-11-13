@@ -8,7 +8,8 @@ import { ErroFluigctl } from '../errors.js';
 /**
  * As skills que vêm com o `fluigctl` moram neste repositório (`skills/`), e não
  * num repositório de skills à parte: `fluig-deploy` ensina um agente a publicar,
- * e `fluig-patterns` a escrever o artefato no padrão dos projetos.
+ * `fluig-patterns` a escrever o artefato no padrão dos projetos e `fluig-support` a
+ * investigar e atuar num processo que já roda.
  *
  * O motivo é o que aconteceu antes: a skill num repositório separado ficou
  * parada enquanto o CLI andava, e passou a mandar usar o Fluig Studio em
@@ -20,7 +21,7 @@ import { ErroFluigctl } from '../errors.js';
  */
 
 /** As skills do pacote, cada uma em `skills/<nome>/`. */
-export const SKILLS = ['fluig-deploy', 'fluig-patterns'] as const;
+export const SKILLS = ['fluig-deploy', 'fluig-patterns', 'fluig-support'] as const;
 
 /** Onde um agente procura skill: a convenção entre agentes e o Claude Code. */
 export function locaisDeSkill(home = homedir()): string[] {
