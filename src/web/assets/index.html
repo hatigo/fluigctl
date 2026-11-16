@@ -84,7 +84,7 @@
               <div id="document-tabs" class="document-tabs" role="tablist" aria-label="Arquivos abertos" hidden></div>
               <div class="viewer-heading">
                 <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
-                <div class="viewer-actions"><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" title="Preparar revisão de publicação do dataset" hidden>Publicar no Fluig…</button><button id="form-preview-open" class="button-small" type="button" hidden title="Abrir o preview do formulário, com Inspecionar e Editar propriedades">Visualizar</button><button id="artifact-publish" class="button-small" type="button" hidden>Publicar no Fluig…</button><span id="mode" class="badge">Visualizando · Editar para alterar</span><button id="source-edit" class="button-small" type="button" hidden>Editar</button><button id="source-save" class="button-small" type="button" hidden>Salvar</button><button id="source-done" class="button-small" type="button" title="Concluir edição" hidden>Concluir</button><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
+                <div class="viewer-actions"><button id="pedir-revisao" class="button-small" type="button" hidden title="Deixa uma mensagem para o agente revisar este arquivo">Pedir revisão ao agente…</button><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" title="Preparar revisão de publicação do dataset" hidden>Publicar no Fluig…</button><button id="form-preview-open" class="button-small" type="button" hidden title="Abrir o preview do formulário, com Inspecionar e Editar propriedades">Visualizar</button><button id="artifact-publish" class="button-small" type="button" hidden>Publicar no Fluig…</button><span id="mode" class="badge">Visualizando · Editar para alterar</span><button id="source-edit" class="button-small" type="button" hidden>Editar</button><button id="source-save" class="button-small" type="button" hidden>Salvar</button><button id="source-done" class="button-small" type="button" title="Concluir edição" hidden>Concluir</button><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
               </div>
               <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
               <details id="file-lint" class="file-lint" hidden><summary id="file-lint-resumo"></summary><ul id="file-lint-lista" aria-label="O que a conferência de código achou neste arquivo"></ul></details>
@@ -394,6 +394,7 @@
               <button id="sup-repetir" type="button" class="button-small">Repetir a etapa de erro…</button>
               <button id="sup-cancelar" type="button" class="button-small sup-perigo">Cancelar a solicitação…</button>
               <button id="sup-copiar-diagnostico" type="button" class="button-small">Copiar diagnóstico</button>
+              <button id="sup-pedir-agente" type="button" class="button-small" title="Deixa uma mensagem para o agente, com esta solicitação e o diagnóstico como contexto">Pedir ao agente…</button>
               <button id="sup-copiar-rat" type="button" class="button-small">Copiar descrição do RAT</button>
             </div>
             <section id="sup-acao" class="sup-acao" aria-labelledby="sup-acao-titulo" hidden>
@@ -537,8 +538,11 @@
     </section>
     <section id="pendentes-panel" role="tabpanel" aria-labelledby="pendentes-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Pendentes</h1><p>O que um agente propôs (<code>fluigctl propose</code>) ou perguntou (<code>fluigctl ask</code>) e espera você. Uma pergunta se responde com um clique ou com texto. Uma proposta não é enviada antes de você aprovar: simule para ver o que mudaria agora e aprove, recuse ou peça um ajuste (o seu comentário vai para o agente). Em produção, aprovar pede a senha digitada. Se um arquivo mudou depois da proposta, ela não pode ser aprovada.</p></div></div>
+      <p><button id="pend-nova-mensagem" type="button" class="button-small">Nova mensagem para o agente…</button></p>
       <p id="pend-resumo" class="directory-note" role="status"></p>
       <ul id="pend-lista" class="atv-lista" aria-label="Propostas dos agentes"></ul>
+      <h2 class="diag-subtitle" id="pend-tarefas-titulo" hidden>Suas mensagens para o agente</h2>
+      <ul id="pend-tarefas" class="atv-lista" aria-label="Mensagens que você deixou para o agente"></ul>
       <p id="pend-vazio" class="empty-state" hidden>Nada por aqui. Quando o agente tiver uma pergunta, ela aparece aqui. Em produção, o que o agente quiser escrever aparece aqui para você aprovar (<code>fluigctl policy --aprovacao todas</code> estende isso a todos os servidores).</p>
     </section>
     <section id="atividade-panel" role="tabpanel" aria-labelledby="atividade-tab" hidden>
@@ -704,6 +708,17 @@
       <p id="artifact-options-message"></p>
       <div id="artifact-options-fields" class="options-fields"></div>
       <div class="modal-actions"><button id="artifact-options-cancel" type="submit" value="cancel" autofocus>Cancelar</button><button id="artifact-options-accept" class="button-primary" type="submit" value="accept">Continuar</button></div>
+    </form>
+  </dialog>
+  <dialog id="agente-dialog" class="confirmation-dialog" aria-labelledby="agente-titulo">
+    <form method="dialog" id="agente-form">
+      <div class="modal-heading"><span class="modal-icon" aria-hidden="true">✎</span><div><span class="eyebrow">AGENTE</span><h2 id="agente-titulo"></h2></div></div>
+      <p id="agente-contexto" class="directory-note"></p>
+      <label class="agente-campo">Mensagem<textarea id="agente-texto" rows="5" maxlength="1000" spellcheck="true" aria-label="Mensagem para o agente"></textarea></label>
+      <p id="agente-anexo-linha" class="diag-check" hidden><label><input id="agente-anexo" type="checkbox"> <span id="agente-anexo-rotulo"></span></label></p>
+      <p class="directory-note">É um texto seu: o agente o lê com <code>fluigctl inbox</code> (ou pelo hook). Não executa nada e não autoriza escrever em produção. Ctrl+Enter envia.</p>
+      <p id="agente-status" class="feedback" role="status" hidden></p>
+      <div class="modal-actions"><button id="agente-cancelar" type="button">Cancelar</button><button id="agente-enviar" class="button-primary" type="button">Enviar ao agente</button></div>
     </form>
   </dialog>
   <dialog id="confirmation-dialog" class="confirmation-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">

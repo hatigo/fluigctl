@@ -37,6 +37,8 @@ const OFFLINE: Array<[string[], (j: unknown) => void]> = [
   [['db', 'fluig', 'domains'], (j) => assert.ok(j !== null)],
   [['activity'], (j) => assert.ok(Array.isArray(j))],
   [['proposals'], (j) => assert.ok(Array.isArray(j))],
+  [['questions'], (j) => assert.ok(Array.isArray(j))],
+  [['inbox'], (j) => assert.ok(Array.isArray(j))],
   [['context'], (j) => assert.equal((j as { fluigctl: { versao: string } }).fluigctl.versao.length > 0, true)],
 ];
 
@@ -55,7 +57,7 @@ test('contrato: todo comando de leitura da ajuda aceita --json (ou está na list
   const { rodar } = ambiente(t);
   const ajuda = rodar(['help']).stdout;
   const blocos = ajuda.split(/\n(?=  fluigctl )/).map((b) => ({ cabeca: (b.split('\n')[0] ?? '').replace('  fluigctl ', ''), texto: b }));
-  const LEITURA = ['changed', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'policy'];
+  const LEITURA = ['changed', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'questions', 'inbox', 'policy'];
   const sem: string[] = [];
   const conferidos: string[] = [];
   for (const l of LEITURA) {
@@ -101,6 +103,7 @@ test('contexto: sem rede nem senha, com o que um agente precisa saber de uma vez
   assert.deepEqual(c.skills.map((s) => s.nome).sort(), ['fluig-deploy', 'fluig-patterns', 'fluig-support']);
   assert.equal(c.propostasPendentes, 0);
   assert.equal((c as unknown as { perguntasPendentes: number }).perguntasPendentes, 0);
+  assert.equal((c as unknown as { mensagensNovasDaPessoa: number }).mensagensNovasDaPessoa, 0);
   assert.ok(c.proximosPassos.some((p) => /fluigctl ask/.test(p)), 'lembra o agente de perguntar em vez de adivinhar');
   assert.deepEqual(Object.keys(c.codigosDeSaida), Object.keys(CODIGOS_DE_SAIDA), 'os códigos de saída vêm da mesma tabela do código');
   assert.ok(c.proximosPassos.some((p) => /fluigctl status/.test(p)) && c.proximosPassos.some((p) => /1 artefato/.test(p)));

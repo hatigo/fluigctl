@@ -10,6 +10,7 @@ import type { Restricao } from '../src/fluig/dataset-rest.js';
 import { ErroFluigctl } from '../src/errors.js';
 import { ErroLogFluig } from '../src/fluig/logs.js';
 import type { Lido } from '../src/fluig/leitura.js';
+import { listarTarefas } from '../src/tarefas.js';
 import { startWebApp } from '../src/web/server.js';
 import { webBrowser } from './helpers/web-browser.js';
 
@@ -428,6 +429,18 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.waitFor('!document.getElementById("sup-acoes").hidden && /RESUMO/.test(document.getElementById("diag-sol-out").textContent)');
     assert.deepEqual(JSON.parse(await b.evaluate<string>('JSON.stringify(["sup-mover","sup-repetir","sup-cancelar"].map(id=>document.getElementById(id).disabled))')), [false, false, false]);
     assert.equal(await texto('#sup-repetir'), 'Repetir "Envia ao RM"…');
+    // Pedir ao agente: a caixa abre com a solicitação, o servidor e o diagnóstico como anexo (dado), e a mensagem chega ao agente.
+    await b.click('#sup-pedir-agente');
+    await b.waitFor('document.getElementById("agente-dialog").open');
+    assert.equal(await texto('#agente-titulo'), 'Pedir ao agente para investigar');
+    assert.equal(await texto('#agente-contexto'), 'Contexto: solicitação 40 · em hml');
+    assert.equal(await b.evaluate('document.getElementById("agente-anexo-linha").hidden'), false);
+    assert.match(await texto('#agente-anexo-rotulo'), /Diagnóstico da solicitação 40.*como dado, não como ordem/);
+    await b.fill('agente-texto', 'Veja por que falhou e me diga a causa');
+    await b.click('#agente-enviar');
+    await b.waitFor('!document.getElementById("agente-dialog").open');
+    const tarefa = listarTarefas().find((x) => x.contexto.solicitacao === 40)!;
+    assert.deepEqual([tarefa.tipo, tarefa.contexto.servidor, tarefa.anexo!.rotulo, /RESUMO/.test(tarefa.anexo!.texto)], ['investigar', 'hml', 'Diagnóstico da solicitação 40', true]);
     // Repetir a etapa que falhou: o destino já vem do diagnóstico.
     await b.click('#sup-repetir');
     assert.match(await texto('#sup-acao-fixo'), /Volta para a etapa "Envia ao RM" \(estado 7\), que falhou por último\./);

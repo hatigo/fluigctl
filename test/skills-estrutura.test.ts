@@ -52,4 +52,5 @@ test('a skill de suporte cobre os comandos de suporte e a regra de que escrever 
   for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl propose/, `${nome} ensina a propor`);
   for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl context --json/, `${nome} começa pelo contexto`);
   for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl ask/, `${nome} ensina a perguntar`);
+  for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl inbox/, `${nome} ensina a ler as mensagens da pessoa`);
 });

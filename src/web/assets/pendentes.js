@@ -10,7 +10,7 @@
  */
 export function initPendentes({ $, api, conexao }) {
   const ABERTA_MS = 4000, FECHADA_MS = 10_000;
-  let propostas = [], perguntas = [], timer = null, aberta = false, lendo = false, catalogo = null;
+  let propostas = [], perguntas = [], tarefas = [], timer = null, aberta = false, lendo = false, catalogo = null;
   const simulado = new Map(); // id -> { ok, texto, producao } da última simulação desta tela
 
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
@@ -148,6 +148,31 @@ export function initPendentes({ $, api, conexao }) {
     return li;
   }
 
+  /** As mensagens que a pessoa deixou para o agente: ela vê se o agente já leu e o que respondeu. */
+  const ESTADO_DA_TAREFA = { nova: 'O agente ainda não leu', lida: 'O agente leu', concluida: 'Concluída', cancelada: 'Cancelada' };
+  function cardDeTarefa(t) {
+    const li = el('li', 'pend-card'); li.dataset.estado = t.estado; li.dataset.id = t.id; li.dataset.tipo = 'tarefa';
+    const topo = el('div', 'pend-topo');
+    topo.append(el('strong', 'pend-titulo', t.texto));
+    const estado = el('span', 'badge', ESTADO_DA_TAREFA[t.estado] || t.estado); estado.dataset.tone = t.estado === 'concluida' ? 'info' : t.estado === 'cancelada' ? 'info' : 'warning';
+    topo.append(estado);
+    li.append(topo);
+    const meta = el('div', 'atv-marcas');
+    meta.append(el('span', '', `${{ investigar: 'Investigar', revisar: 'Revisar', nota: 'Nota' }[t.tipo] || t.tipo} · ${quando(t.criadaEm)}`));
+    if (t.contexto.solicitacao !== undefined) meta.append(el('span', 'badge', `solicitação ${t.contexto.solicitacao}`));
+    if (t.contexto.arquivo) meta.append(el('span', 'badge', t.contexto.arquivo));
+    if (t.contexto.servidor) meta.append(el('span', 'badge', t.contexto.servidor));
+    if (t.anexo) meta.append(el('span', 'badge', 'com anexo'));
+    li.append(meta);
+    if (t.resultado) li.append(el('p', 'directory-note', `Resposta do agente: ${t.resultado}`));
+    if (t.estado === 'nova') {
+      const cancelar = el('button', 'button-small', 'Cancelar'); cancelar.type = 'button';
+      cancelar.addEventListener('click', async () => { cancelar.disabled = true; try { await api('/api/tarefas/cancelar', { method: 'POST', body: { id: t.id } }); await ler(true); } catch { cancelar.disabled = false; await ler(true); } });
+      li.append(cancelar);
+    }
+    return li;
+  }
+
   const emUso = () => !!document.activeElement?.closest?.('#pend-lista input');
 
   /** Propostas e perguntas juntas: o que espera você primeiro, e dentro de cada grupo o mais novo. */
@@ -162,6 +187,8 @@ export function initPendentes({ $, api, conexao }) {
     if (forcar || !emUso()) $('pend-lista').replaceChildren(...todos.map((i) => (i.tipo === 'proposta' ? card(i.x) : cardDePergunta(i.x))));
     const menu = $('pend-novas');
     menu.textContent = pendentes ? `${pendentes} aguardando você` : '';
+    $('pend-tarefas-titulo').hidden = tarefas.length === 0;
+    $('pend-tarefas').replaceChildren(...tarefas.map(cardDeTarefa));
   }
 
   /** `forcar`: depois de uma ação da pessoa o cartão muda de estado, mesmo com o foco ainda num campo dele. */
@@ -170,8 +197,8 @@ export function initPendentes({ $, api, conexao }) {
     lendo = true;
     try {
       catalogo = await api('/api/servers');
-      const [pr, pe] = await Promise.all([api('/api/propostas/listar', { method: 'POST', body: {} }), api('/api/perguntas/listar', { method: 'POST', body: {} })]);
-      propostas = pr.propostas; perguntas = pe.perguntas; render(forcar);
+      const [pr, pe, ta] = await Promise.all([api('/api/propostas/listar', { method: 'POST', body: {} }), api('/api/perguntas/listar', { method: 'POST', body: {} }), api('/api/tarefas/listar', { method: 'POST', body: {} })]);
+      propostas = pr.propostas; perguntas = pe.perguntas; tarefas = ta.tarefas; render(forcar);
     } catch { /* a lista é só leitura: a tela segue sem ela */ }
     finally { lendo = false; }
   }
@@ -181,8 +208,11 @@ export function initPendentes({ $, api, conexao }) {
     timer = setTimeout(async () => { if (document.visibilityState === 'visible') await ler(); agendar(); }, aberta ? ABERTA_MS : FECHADA_MS);
   }
 
+  $('pend-nova-mensagem').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'nota', ...(conexao() ? { servidor: conexao() } : {}) } })));
   void ler(); agendar();
   return {
+    /** Uma mensagem acabou de ser enviada de outro lugar da tela: a lista mostra já. */
+    recarregar() { void ler(true); },
     show() { aberta = true; void ler(); agendar(); },
     hide() { aberta = false; agendar(); },
     /** A conexão do Contexto mudou: os botões de cada proposta dependem dela. */

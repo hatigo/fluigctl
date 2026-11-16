@@ -4,6 +4,7 @@ import { initSql } from '/sql.js';
 import { initDiag } from '/diag.js';
 import { initAtividade } from '/atividade.js';
 import { initPendentes } from '/pendentes.js';
+import { initParaAgente } from '/para-agente.js';
 import { initDatasetImport } from '/import.js';
 import { initWorkbench } from '/workbench.js';
 import { initOperations } from '/operations.js';
@@ -275,7 +276,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|diag|propostas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|diag|propostas|tarefas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -382,6 +383,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     void diagArea?.conferirArquivo(doc.path);
     $('compare-dataset').hidden = !comparisonPath;
     $('export-dataset').hidden = !comparisonPath;
+    $('pedir-revisao').hidden = false;
     $('file-state').hidden = true;
     $('diagram-viewer').hidden = true;
     $('reload-file').disabled = false;
@@ -411,6 +413,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     updateArtifactAction();
     $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
     void diagArea?.conferirArquivo('');
+    $('pedir-revisao').hidden = true;
     showFileState('empty', 'Nenhum arquivo aberto', 'Selecione um arquivo no explorador para começar.');
     catalogActivity(catalogBusy);
   }
@@ -1606,6 +1609,8 @@ import { initArtifactPublisher } from '/artifacts.js';
 
   sqlArea = initSql({ $, api, askConfirmation, context: () => workspace?.server });
   diagArea = initDiag({ $, api, context: () => workspace?.server });
+  initParaAgente({ $, api, aoEnviar: () => pendentesArea?.recarregar() });
+  $('pedir-revisao').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'revisar', arquivo: selected, ...(workspace?.server ? { servidor: workspace.server } : {}) } })));
   pendentesArea = initPendentes({ $, api, conexao: () => workspace?.server });
   atividadeArea = initAtividade({ $, api, ehProducao: (nome) => !!catalogServers?.servers.find((s) => s.name === nome)?.prod });
   rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });

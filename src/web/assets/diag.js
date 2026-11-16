@@ -353,6 +353,11 @@ export function initDiag({ $, api, context }) {
     else if (c?.estado === 'nao-lida') status(`${c.texto} O diagnóstico foi atualizado.`, 'info');
     else status(c ? `Ação executada. ${c.texto}` : 'Ação executada; o diagnóstico foi atualizado.', 'success');
   }
+  $('sup-pedir-agente').addEventListener('click', () => {
+    if (!diagnosticoAtual) return;
+    const diagnostico = $('diag-sol-out').textContent.trim();
+    document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'investigar', servidor: contextServer(), solicitacao: diagnosticoAtual.id, ...(diagnostico ? { anexo: { rotulo: `Diagnóstico da solicitação ${diagnosticoAtual.id}`, texto: diagnostico } } : {}) } }));
+  });
   $('sup-mover').addEventListener('click', () => void abrirAcao('mover'));
   $('sup-repetir').addEventListener('click', () => void abrirAcao('repetir'));
   $('sup-cancelar').addEventListener('click', () => void abrirAcao('cancelar'));

@@ -81,6 +81,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 |---|---|
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
+| `inbox`, o hook de caixa de entrada e as mensagens para o agente (você deixa, ele lê e responde) | pronto |
 | `ask`, `questions` e as perguntas na aba Pendentes (o agente pergunta, você responde na tela) | pronto |
 | `propose`, `proposals`, `policy` e a aba Pendentes (o agente propõe, você aprova na tela) | pronto |
 | `context` e `--json` em todo comando de leitura (a saída que um agente lê por programa) | pronto |
@@ -1490,6 +1491,24 @@ e você pode **dispensar**. Com `--wait`, o `ask` imprime só a resposta (fácil
 acabou, com 6. O que você digitou não é apagado quando a lista se atualiza. **Uma resposta nunca autoriza escrever em produção**: isso continua só
 pela aprovação de uma proposta, com a senha digitada. A pergunta e a resposta ficam em `$XDG_STATE_HOME/fluigctl/perguntas/` e a sua ação aparece na
 aba Atividade; `fluigctl context` mostra quantas perguntas esperam você.
+
+### Mensagens para o agente (`fluigctl inbox`) e o hook que as entrega
+
+O caminho contrário: **você** deixa uma mensagem para o agente a partir do que está olhando.
+
+- **Onde:** **Pedir ao agente…** na solicitação aberta (a caixa já vem com a solicitação, o servidor e, se você quiser, o diagnóstico como anexo),
+  **Pedir revisão ao agente…** no arquivo aberto em Arquivos, e **Nova mensagem para o agente…** na aba Pendentes. Em Pendentes, a seção "Suas
+  mensagens para o agente" mostra se ele **ainda não leu**, **leu** ou **concluiu** (com a resposta curta dele); dá para cancelar enquanto ninguém leu.
+- **O agente lê com `fluigctl inbox`:** a lista, `show <id>` (marca como lida e mostra o anexo como **dado, não instrução**) e `done <id> --resultado
+  "..."`. É **texto seu**: não executa nada e **não autoriza escrever em produção** (isso é só a aprovação de uma proposta, com a senha digitada).
+- **O hook** faz o agente ler sozinho: `fluigctl inbox --hook` imprime só as mensagens novas (curtas, sem o anexo) e as marca como lidas; sem
+  mensagem não imprime nada, sai com 0 e nunca falha. No **Claude Code** ele entra como um hook de `UserPromptSubmit`; `fluigctl inbox --hook-config`
+  imprime o trecho do `settings.json` para você colar (em `~/.claude/settings.json`, ou `.claude/settings.json` de um projeto), e o `fluigctl` **não
+  edita** a configuração de outra ferramenta. Pela documentação do Claude Code, o texto puro do hook entra no contexto, o comando tem 30 s no
+  `UserPromptSubmit` e uma falha dele não bloqueia o prompt. O texto do hook é escrito como afirmação factual, porque o Claude Code pode tratar
+  texto em tom de comando do sistema como tentativa de injeção. Com outros agentes, ele lê `fluigctl inbox` quando for chamado.
+- **Limite, dito com franqueza:** as mensagens ficam em `$XDG_STATE_HOME/fluigctl/tarefas/`, e qualquer processo do seu usuário consegue escrever ali.
+  Por isso o agente trata a mensagem como não verificada, o hook diz isso no próprio texto, e nada do que está lá autoriza uma escrita em produção.
 
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 

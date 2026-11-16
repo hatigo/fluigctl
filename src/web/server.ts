@@ -1,3 +1,4 @@
+import { tarefasDaTela } from './tarefas.js';
 import { perguntasDaTela } from './perguntas.js';
 import { propostasDaTela } from './propostas.js';
 import { lerDiario } from '../diario.js';
@@ -45,6 +46,7 @@ const ASSETS = {
   '/diag.js': ['diag.js', 'text/javascript; charset=utf-8'],
   '/atividade.js': ['atividade.js', 'text/javascript; charset=utf-8'],
   '/pendentes.js': ['pendentes.js', 'text/javascript; charset=utf-8'],
+  '/para-agente.js': ['para-agente.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
   '/xlsx.js': ['../../rm/xlsx.js', 'text/javascript; charset=utf-8'],
@@ -119,6 +121,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const sqlHist = sqlHistory(options.sqlHistory);
   const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
   const perguntasWeb = perguntasDaTela();
+  const tarefasWeb = tarefasDaTela();
   const propostasWeb = propostasDaTela({ executar: (project, body) => mudancasWeb.executar(project, body) }, { acao: (body) => acoesSolicitacao.acao(body) });
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
   const mudancasWeb = mudancasDoProjeto(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.mudancas });
@@ -257,6 +260,15 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const inteiro = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? v : undefined);
         if ((campos['desde'] !== undefined && inteiro(campos['desde']) === undefined) || (campos['limite'] !== undefined && inteiro(campos['limite']) === undefined) || (campos['geracao'] !== undefined && (typeof campos['geracao'] !== 'string' || campos['geracao'].length > 40))) throw new ProjectError(400, 'Campos inválidos.');
         return reply(res, 200, lerDiario({ ...(campos['desde'] === undefined ? {} : { desde: inteiro(campos['desde'])! }), ...(typeof campos['geracao'] === 'string' ? { geracao: campos['geracao'] } : {}), ...(campos['limite'] === undefined ? {} : { limite: inteiro(campos['limite'])! }) }));
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/tarefas/')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const corpo = () => jsonBody(req, 16 * 1024);
+        if (url.pathname === '/api/tarefas/listar') return reply(res, 200, tarefasWeb.listar(await corpo()));
+        if (url.pathname === '/api/tarefas/cancelar') return reply(res, 200, tarefasWeb.cancelar(await corpo()));
+        if (url.pathname === '/api/tarefas/criar') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], async ({ project }) => tarefasWeb.criar(project, await corpo())));
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/perguntas/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
