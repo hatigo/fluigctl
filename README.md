@@ -110,7 +110,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
-| aba Diagnóstico da tela (`lint`, `usages`, `compare`, `logs`, `logs summary`, `request stuck`, `request health`, `request find` e `request diagnose`, só leitura, em produção também) | pronto; testada no navegador (as nove ferramentas e o layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
+| as ferramentas de leitura na tela (Qualidade: `lint` e `usages`; Solicitações: `request stuck`, `health`, `find` e `diagnose`; Servidor: `compare`, `logs`, `logs summary` e `dataset run`; só leitura, em produção também, exceto o `dataset run` de dataset do projeto, que pede a senha) | pronto; testadas no navegador (layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -264,7 +264,7 @@ então **não há tendência** (para ter, seria preciso guardar leituras periód
 **Prazos por processo.** Os 10 min da service task e os 3 dias da tarefa humana são o padrão; `fluigctl request prazos set <processo>
 --automatica 5m --humana 1d` muda para aquele processo (`--server <nome>` só para aquele servidor, `*` para todos; a chave mais
 específica ganha, campo a campo), `unset` volta ao padrão e `list` mostra. Ficam no `prazos.json`, ao lado do `servers.json`, e valem
-para o `request stuck`, o `request diagnose` e a aba Diagnóstico. `--parada-ha`, quando dado, vale para a tarefa humana de todos os
+para o `request stuck`, o `request diagnose` e a tela de Solicitações. `--parada-ha`, quando dado, vale para a tarefa humana de todos os
 processos; na tela, o padrão do campo *Parada há* é "Prazo configurado". Não altera nada no servidor.
 
 `--xlsx arquivo.xlsx` grava **todas** as linhas da fila (sem o corte do `--limite`) numa planilha, com a causa do erro de cada FALHOU.
@@ -1057,10 +1057,10 @@ erro, então `> arquivo.csv` guarda só os dados). `--xlsx arquivo.xlsx` grava u
 
 A tela separa o que é do Fluig do que é do RM:
 
-- **Projeto**: explorador, edição local explícita de código, diagramas e comparação/publicação de datasets (Fluig), incluindo criação de um dataset ausente com descrição opcional.
-- **Consultas RM**: escolha um RM cadastrado, consulte o catálogo de sentenças (prefixo, coligada, aplicação),
+- **Arquivos** (Desenvolver): explorador, edição local explícita de código, diagramas e comparação/publicação de datasets (Fluig), incluindo criação de um dataset ausente com descrição opcional.
+- **Integrações** (a tela *Consultas RM*): escolha um RM cadastrado, consulte o catálogo de sentenças (prefixo, coligada, aplicação),
   abra uma sentença do RM ou um arquivo de `sentencas/` do projeto, compare os dois e publique.
-- **Servidores**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,
+- **Conexões**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,
   criar, editar, testar e salvar. O de RM é o mesmo `rm.json` do `fluigctl rm`.
 
 Arquivos de texto abrem em abas independentes; **Editar** abre o editor local e **Salvar** (ou Ctrl+S) grava com conferência de revisão, cópia privada anterior e limite de 512 KiB. Trocar de aba preserva o rascunho. Um diagrama aberto aparece como mais uma aba (◇); sair dele por outra aba ou pelo × confere antes se há campos não salvos no painel do diagrama. Não há autosave, execução, publicação ou terminal. `.process` continua no editor de diagramas.
@@ -1069,7 +1069,7 @@ A gaveta **Operações** também carrega, sob demanda, um histórico local somen
 Entram nele as ações do suporte (mover, repetir etapa e cancelar uma solicitação) e cada item de **Publicar mudanças** enviado de verdade. **Conferido** só aparece
 quando o próprio comando releu o servidor (cancelar, mover, dataset); sem releitura o registro diz **Aceito pelo servidor**, e erro de comunicação é **Resultado incerto**.
 
-Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget|layout/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente ou cria um ausente com pasta-mãe/dataset/persistência revisáveis; processo existente recebe nova versão importada e liberada ou um processo ausente é criado com opção de liberar ou manter em edição; widget/layout envia o WAR e a instalação fica assíncrona. Produção continua exclusiva do terminal.
+Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget|layout/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente ou cria um ausente com pasta-mãe/dataset/persistência revisáveis; processo existente recebe nova versão importada e liberada ou um processo ausente é criado com opção de liberar ou manter em edição; widget/layout envia o WAR e a instalação fica assíncrona. Por este caminho (o botão no arquivo), **produção continua exclusiva do terminal**; em produção, a tela publica pelo **Publicar mudanças** e pelas propostas aprovadas em **Pendentes**, que pedem a senha digitada.
 
 Antes da confirmação, formulário e processo passam por **Revisar publicação**:
 
@@ -1284,8 +1284,8 @@ caminho vem de fora), em modo leitura.
 Limites, medidos no homologação da Cetenco: o Fluig **só anota o que passa de 1 s**, então chamada rápida não aparece; falha de
 integração que o dataset trata sem `log.error` (devolve a linha `STATUS=ERROR` e segue) **não deixa rastro no log**, e o resumo só vê
 o que foi escrito; e o dataset lê no máximo 4 MB do fim do arquivo, então um período grande pode ficar incompleto. São três leituras
-(lentas, `###` e `ERROR`). Em produção também lê, sem pedir senha. Na tela é a ferramenta **Integrações no
-log** da aba Diagnóstico.
+(lentas, `###` e `ERROR`). Em produção também lê, sem pedir senha. Na tela é a ferramenta **Integrações
+lentas** (menu Servidor).
 
 **Segurança.** O dataset não tem chave nem restrição de usuário, por escolha de quem instala: qualquer usuário que
 possa consultar datasets do servidor consegue ler o `server.log`, que pode ter dados de usuários e de processos.
