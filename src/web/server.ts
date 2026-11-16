@@ -1,3 +1,4 @@
+import { alteracoes } from './alteracoes.js';
 import { tarefasDaTela } from './tarefas.js';
 import { perguntasDaTela } from './perguntas.js';
 import { propostasDaTela } from './propostas.js';
@@ -45,6 +46,7 @@ const ASSETS = {
   '/sql.js': ['sql.js', 'text/javascript; charset=utf-8'],
   '/diag.js': ['diag.js', 'text/javascript; charset=utf-8'],
   '/atividade.js': ['atividade.js', 'text/javascript; charset=utf-8'],
+  '/alteracoes.js': ['alteracoes.js', 'text/javascript; charset=utf-8'],
   '/pendentes.js': ['pendentes.js', 'text/javascript; charset=utf-8'],
   '/para-agente.js': ['para-agente.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
@@ -429,6 +431,10 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
       if (url.pathname === '/api/servers') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, settings.list());
+      }
+      if (url.pathname === '/api/alteracoes') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => alteracoes(project)));
       }
       if (url.pathname === '/api/tree') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => project.tree(queryPath(url))));
       if (url.pathname === '/api/file') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => project.file(queryPath(url))));

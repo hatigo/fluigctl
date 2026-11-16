@@ -3,6 +3,7 @@ import { initRm } from '/rm.js';
 import { initSql } from '/sql.js';
 import { initDiag } from '/diag.js';
 import { initAtividade } from '/atividade.js';
+import { initAlteracoes } from '/alteracoes.js';
 import { initPendentes } from '/pendentes.js';
 import { initParaAgente } from '/para-agente.js';
 import { initDatasetImport } from '/import.js';
@@ -31,7 +32,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let rmArea = null, sqlArea = null, diagArea = null, atividadeArea = null, pendentesArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
+  let alteracoesArea = null, rmArea = null, sqlArea = null, diagArea = null, atividadeArea = null, pendentesArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -276,7 +277,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|diag|propostas|tarefas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|alteracoes|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|diag|propostas|tarefas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -606,6 +607,13 @@ import { initArtifactPublisher } from '/artifacts.js';
     }
   }
 
+  /** Releitura da árvore sem apagar a lista antes: usada quando o disco mudou por fora. */
+  async function atualizarArvoreEmSilencio() {
+    if (!workspace || $('refresh').disabled) return;
+    const generation = ++treeGeneration;
+    try { await loadDirectory('', $('files'), generation); } catch { /* a próxima consulta tenta de novo */ }
+  }
+
   $('diagram-fullscreen').addEventListener('click', () => {
     void $('diagram-frame').requestFullscreen().catch(() => notice('Não foi possível abrir em tela cheia.', true));
   });
@@ -619,7 +627,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       return;
     }
     try {
-      if (await loadWorkspace()) await refresh();
+      if (await loadWorkspace()) { await refresh(); alteracoesArea?.start(); }
       try {
         const pending = JSON.parse(sessionStorage.getItem('fluigctl-export-operation') || 'null');
         if (pending?.session === token) exportOperation = pending.operation;
@@ -1146,7 +1154,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('project-name').textContent = next.project.name;
     document.title = `${next.project.name} — fluigctl`;
     if (projectChanged) {
-      ++fileRequest; ++treeGeneration;
+      ++fileRequest; ++treeGeneration; alteracoesArea?.reset();
       fileBusy = false; selected = ''; comparisonPath = '';
       expandedPaths.clear(); clearEditor(); sourceArea?.closeAll();
       $('content').textContent = ''; $('file-name').textContent = 'Nenhum arquivo aberto';
@@ -1803,6 +1811,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       rm: rmArea?.summary() || { active: true },
     };
   }
+  alteracoesArea = initAlteracoes({ $, api, sourceArea: () => sourceArea, selectedPath: () => selected, atualizarArvore: () => void atualizarArvoreEmSilencio(), reler: (path) => openFile(path, { reload: true }), abrir: (path) => void openFile(path), aviso: notice });
   sourceArea = initSourceEditor({
     $, api, askConfirmation, notice,
     onSaved: (result) => { $('file-info').textContent = `${result.size} bytes · UTF-8 · edição local explícita`; },

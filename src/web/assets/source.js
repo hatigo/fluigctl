@@ -337,6 +337,8 @@ export function initSourceEditor({ $, api, askConfirmation, notice, onSaved, onA
     hasDirty: () => [...documents.values()].some((doc) => doc.dirty),
     isBusy: () => busy,
     isEditing: () => !!current()?.editing,
+    info: (path) => { const d = documents.get(path); return d ? { editing: d.editing, dirty: d.dirty, revision: d.revision } : null; },
+    openPaths: () => [...documents.keys()],
     activePath: () => active,
     setExternal(value) { external = value ? { path: value.path } : null; renderTabs(); },
   };

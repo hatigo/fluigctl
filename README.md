@@ -86,6 +86,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `propose`, `proposals`, `policy` e a aba Pendentes (o agente propõe, você aprova na tela) | pronto |
 | `context` e `--json` em todo comando de leitura (a saída que um agente lê por programa) | pronto |
 | `activity` e a aba Atividade (o diário de execução: o que agentes, você e a tela fizeram) | pronto |
+| A tela acompanha o disco: arquivo que o agente cria ou edita aparece na árvore, o aberto é relido (com rascunho seu, só avisa) e "Mudou desde que abri" lista o que mudou | pronto |
 | `skill install` / `uninstall` (as skills que ensinam um agente a publicar e a escrever no padrão) | pronto |
 | `diagram open` / `close` (visualizador local, vivo e somente leitura) | pronto |
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |

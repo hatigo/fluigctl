@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, closeSync, fchmodSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync, mkdirSync, writeFileSync, fsyncSync, renameSync, linkSync, unlinkSync } from 'node:fs';
+import { constants, closeSync, fchmodSync, fstatSync, lstatSync, openSync, opendirSync, readdirSync, readSync, realpathSync, statSync, mkdirSync, writeFileSync, fsyncSync, renameSync, linkSync, unlinkSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const PROJECT_LIMITS = Object.freeze({
@@ -11,6 +12,7 @@ export const PROJECT_LIMITS = Object.freeze({
   diagramSvgBytes: 16 * 1024 * 1024,
   entries: 500,
   scannedEntries: 2000,
+  snapshotFiles: 5000,
   depth: 32,
 });
 
@@ -324,6 +326,29 @@ export function openProject(input: string, options: ProjectOptions = {}) {
       if (checked(path) !== dir) throw new ProjectError(409, 'A pasta mudou. Atualize a árvore.');
       entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1);
       return { entries, truncated };
+    },
+    /** Arquivo -> `mtime-tamanho` de tudo o que a árvore mostraria, sem ler conteúdo e sem seguir links. Limitado; `truncated` avisa. */
+    snapshot(): { files: Map<string, string>; truncated: boolean } {
+      const files = new Map<string, string>();
+      let truncated = false;
+      const walk = (path: string, depth: number): void => {
+        if (truncated || depth > PROJECT_LIMITS.depth) return;
+        let dir: string;
+        try { dir = checked(path); } catch { return; }
+        let names: Dirent[];
+        try { names = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const entry of names) {
+          if (!allowed(entry.name)) continue;
+          const child = path ? `${path}/${entry.name}` : entry.name;
+          if (entry.isDirectory()) walk(child, depth + 1);
+          else if (entry.isFile()) {
+            if (files.size >= PROJECT_LIMITS.snapshotFiles) { truncated = true; return; }
+            try { const info = lstatSync(join(dir, entry.name)); files.set(child, `${Math.round(info.mtimeMs)}-${info.size}`); } catch { /* sumiu no meio */ }
+          }
+        }
+      };
+      walk('', 0);
+      return { files, truncated };
     },
     sentenceFile(codigo: string): { path: string; local: string | null; revision: string | null } {
       if (!/^[A-Za-z0-9._-]{1,16}$/.test(codigo) || !allowed(`${codigo}.sql`)) throw new ProjectError(422, 'Código de sentença não pode virar um arquivo seguro.');
