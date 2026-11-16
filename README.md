@@ -1,10 +1,16 @@
 # fluigctl
 
-Publica artefatos de um repositório TOTVS Fluig — datasets, formulários,
-widgets, processos e os scripts de um processo — num servidor Fluig, pela linha de
-comando, e baixa de volta scripts de processo, datasets e formulários. Faz o que o **Exportar** do Fluig Studio e da extensão Fluiggers do VS
-Code fazem, sem IDE e sem clique, e serve igual para você no terminal e para um
-agente (Claude Code, CI) via script.
+Ferramenta para **desenvolver, publicar e dar suporte** em projetos TOTVS Fluig (e nas consultas do RM que eles usam), pela linha de
+comando e por uma tela local (`fluigctl ui`).
+
+- **Desenvolver e publicar:** sobe datasets, formulários, widgets, layouts, eventos globais, mecanismos, processos (o diagrama e os scripts)
+  e sentenças SQL do RM, e baixa de volta o que está no servidor. Faz o que o **Exportar** do Fluig Studio e da extensão Fluiggers do VS Code
+  fazem, sem IDE e sem clique.
+- **Dar suporte:** a fila das solicitações paradas, o diagnóstico de cada uma, a busca (inclusive pelo valor de um campo do formulário), o
+  log do servidor, o SQL somente leitura e as poucas ações que escrevem (mover, repetir etapa, cancelar), sempre simuladas antes.
+- **Trabalhar em par com uma IA:** o mesmo conjunto serve a você e a um agente (Claude Code, CI). O agente usa o terminal e as skills deste
+  repositório; você vê, na tela, o que ele faz (aba Atividade), aprova o que ele propõe (Pendentes), responde às perguntas dele e deixa
+  mensagens para ele. Escrever em produção continua sendo seu: a senha é digitada por você num terminal.
 
 ## Por que usar
 
@@ -49,7 +55,7 @@ cada comando custa):
 | Mantém nome e descritor do formulário | sim | sim | depende do agente | sim |
 | Produção a partir de um agente | bloqueada (exige TTY) | flags que o agente escreve | variável que o agente define | — |
 | Cópia antes / conferência depois | dataset | não | checklist manual | não |
-| Testes automatizados | 493 | não | não | — |
+| Testes automatizados | 1.342 (em 16/11/2026; eram 493 na medição) | não | não | — |
 
 Fica para o Studio: diagrama com o que a conversão ainda recusa (o `--dry-run`
 lista o motivo) e widget com código Java. Layout, evento global e mecanismo de
@@ -79,6 +85,8 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 
 | | |
 |---|---|
+| `ui` (a tela local: Arquivos, Integrações, Consulta SQL, Qualidade, Solicitações, Servidor, Pendentes, Atividade e Conexões) | pronto; testada no navegador com servidores simulados, e partes com o homolog da Cetenco |
+| `request find --campo` (achar a solicitação pelo valor de um campo do formulário) e `process open-requests` (abertas por versão do processo) | pronto |
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
 | `inbox`, o hook de caixa de entrada e as mensagens para o agente (você deixa, ele lê e responde) | pronto |
@@ -87,7 +95,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `context` e `--json` em todo comando de leitura (a saída que um agente lê por programa) | pronto |
 | `activity` e a aba Atividade (o diário de execução: o que agentes, você e a tela fizeram) | pronto |
 | A tela acompanha o disco: arquivo que o agente cria ou edita aparece na árvore, o aberto é relido (com rascunho seu, só avisa) e "Mudou desde que abri" lista o que mudou | pronto |
-| `skill install` / `uninstall` (as skills que ensinam um agente a publicar e a escrever no padrão) | pronto |
+| `skill install` / `uninstall` (as três skills: publicar, escrever no padrão e dar suporte) | pronto |
 | `diagram open` / `close` (visualizador local, vivo e somente leitura) | pronto |
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |
 | `group ls` / `show` / `add` / `add-member` (grupos sem o painel do Fluig) | pronto |
@@ -265,7 +273,10 @@ processos; na tela, o padrão do campo *Parada há* é "Prazo configurado". Não
 todas), `--solicitante` (o login de quem abriu), `--versao` e o período de abertura (`--desde` e `--ate`, com um prazo como `7d` ou
 uma data `2026-11-01`), da mais nova para a mais antiga; `--limite` (padrão 30) e `--json`. É uma consulta só: processo, situação,
 solicitante e versão são filtrados no servidor, e o **período é aplicado depois de ler**, porque a faixa por data não filtrou no
-Fluig medido (devolveu nada). O valor de um campo do formulário ainda não é filtro. `--xlsx arquivo.xlsx` grava a lista numa planilha. Só lê.
+Fluig medido (devolveu nada). `--campo nome=valor` (igual) ou `--campo nome~texto` (contém) filtra pelo **valor de um campo do formulário**
+(repetível; todos valem). Exige `--process` e recusa um campo que não é do formulário, listando os que existem, para um erro de digitação não devolver tudo. Lê o
+dataset do formulário do processo e cruza com as solicitações, por isso é mais lento. Exemplo: `request find --server cetenco-hml --process
+aprovacao_movimento --campo idmov=17910`. `--xlsx arquivo.xlsx` grava a lista numa planilha. Só lê.
 
 **Descrição para o RAT.** `fluigctl request diagnose <número> --server <nome> --rat [--feito "o que você fez"]...` escreve só a
 **descrição do que foi feito**, na estrutura do RAT da Strategi (Demanda apresentada, Atividades realizadas, Sistemas e módulos
@@ -1514,11 +1525,14 @@ O caminho contrário: **você** deixa uma mensagem para o agente a partir do que
 ## Qualidade, Solicitações e Servidor na tela (`fluigctl ui`)
 
 O menu da esquerda é por tarefa: **Desenvolver** (Arquivos, Integrações, Consulta SQL, **Qualidade**), **Suporte** (**Solicitações**),
-**Servidor** (**Log do servidor**, **Integrações lentas**, **Comparar servidores**, **Rodar dataset** e **Publicar mudanças**) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre Qualidade, Solicitações e
-Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
+**Servidor** (**Log do servidor**, **Integrações lentas**, **Comparar servidores**, **Rodar dataset** e **Publicar mudanças**), **Acompanhar**
+(**Pendentes** e **Atividade**, as abas do trabalho em par com a IA) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre
+Qualidade, Solicitações e Servidor (veja `docs/plano-usabilidade.md`). **Quase tudo só lê.** O que escreve é explícito: as ações da
+solicitação (mover, repetir, cancelar), o **Rodar dataset**, o **Publicar mudanças** e o que você aprova em Pendentes; toda escrita é
+simulada antes, e em produção pede a senha digitada.
 
-- **Cabeçalho que segue a área.** Em Solicitações e Servidor aparece só o **Cliente** (a conexão), com os últimos usados primeiro;
-  o workspace só aparece em Desenvolver. Quando a conexão é de produção, uma **faixa amarela** fica fixa no topo em qualquer área.
+- **Contexto que segue a área.** A barra de contexto traz o workspace, a conexão Fluig e a conexão RM; em Solicitações e Servidor aparece só
+  o **Cliente** (a conexão Fluig), com os últimos usados primeiro, e o workspace só aparece em Desenvolver. Quando a conexão é de produção, uma **faixa amarela** fica fixa no topo em qualquer área.
 - **Solicitações é uma tela só, em duas colunas.** À esquerda a fila (lista sozinha ao abrir), com uma faixa de resumo (por situação
   e por processo) que filtra, a busca (um número com Enter abre a solicitação), agrupar e ordenar; à direita, o diagnóstico da
   solicitação escolhida. A busca avançada (inclui finalizadas e canceladas) e a visão geral por processo e versão são blocos
@@ -1557,6 +1571,11 @@ Servidor (veja `docs/plano-usabilidade.md`). Tudo isso **só lê**.
   Se o diagrama aponta para um formulário que só existe em outro servidor (o id do formulário muda de ambiente), o item falha com a
   mensagem do `push diagram`, e nada é enviado.
 
+- **A tela acompanha o disco.** Quando um agente (ou você, noutro editor, ou um `git checkout`) cria, edita ou apaga arquivos do projeto, a árvore
+  de Arquivos se atualiza sozinha, a cada 3 s, e a lista **Mudou desde que abri** (no explorador) mostra o que é novo, alterado ou removido desde que a tela
+  abriu o projeto. O arquivo aberto é relido sozinho; se você está editando, a tela só avisa que ele mudou no disco e não toca no seu rascunho (ao
+  salvar, o conflito de revisão continua valendo). A consulta compara data e tamanho dos arquivos, sem ler conteúdo, e vale até 5.000 arquivos.
+
 As ferramentas, uma a uma:
 
 - **Conferir código** é o `fluigctl lint`: o projeto inteiro ou só o que o git alterou, com a linha de cada achado, filtro de
@@ -1577,7 +1596,8 @@ As ferramentas, uma a uma:
   inclua as que estão com pessoa. *Baixar planilha* leva para o Excel **o que o filtro e a ordem deixam ver**. A segunda leitura com os mesmos filtros marca as **NOVAS** e diz quantas saíram desde a anterior; *Atualizar a cada 60 s* repete a leitura sozinha (só com a ferramenta aberta e a aba visível, e desliga ao sair dela, trocar a conexão ou dar erro). As leituras são só consulta, mas 60 s é o mínimo para não pesar no servidor. Lê até 1000 linhas. Na tela dá para **filtrar** (número, processo, atividade, responsável ou erro), **agrupar** (por causa do
   erro, processo, marca ou atividade; por padrão, causa) e **ordenar**, sem ler o servidor de novo. Falhas com o mesmo erro, só com
   número diferente (ids, datas), caem no mesmo grupo. *Diagnosticar* numa linha abre a ferramenta seguinte já com o número.
-- **Buscar solicitações** é o `fluigctl request find`: processo, situação, solicitante, versão e período de abertura. Cada linha
+- **Buscar solicitações** é o `fluigctl request find`: processo, situação, solicitante, versão, período de abertura e, na busca avançada, até 5 filtros
+  por **campo do formulário** (igual ou contém). Cada linha
   tem o botão *Diagnosticar*, e *Baixar planilha* leva a lista para o Excel. Mostra as 500 mais novas.
 - **Diagnosticar solicitação** é o `fluigctl request diagnose`: o texto em português de por que ela está parada, com a opção de
   incluir as entradas do log do servidor que citam o número. O que ele sugere rodar **não é executado**.
@@ -2108,7 +2128,8 @@ Duas armadilhas que só o WSDL revela e que o código trata:
 ## Testes
 
 ```sh
-npm test        # 493 testes, sem rede e sem servidor Fluig
+npm test        # cerca de 1.340 testes, sem rede e sem servidor Fluig (a conta muda a cada versão)
+FLUIGCTL_WEB_BROWSER=1 npm test   # inclui os testes de tela em navegador real (Firefox)
 npm run typecheck
 ```
 
