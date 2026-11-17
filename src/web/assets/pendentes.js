@@ -50,10 +50,12 @@ export function initPendentes({ $, api, conexao, projeto }) {
     }
     // Publicar só vale no projeto em que foi proposto e na conexão proposta; as duas coisas têm de bater para liberar os botões.
     const conexaoCerta = conexao() === p.servidor, projetoCerto = p.tipo !== 'publicar' || !p.projeto || projeto() === p.projeto;
-    const aqui = conexaoCerta && projetoCerto;
+    const velha = !!p.desatualizada;
+    const aqui = conexaoCerta && projetoCerto && !velha;
     const faltas = [];
     if (!projetoCerto) faltas.push(`abra o projeto ${p.projeto} (Contexto > Projeto)`);
     if (!conexaoCerta) faltas.push(`escolha a conexão ${p.servidor} (Contexto > Conexão)`);
+    if (velha) li.append(el('p', 'atv-erro pend-aviso', 'Desatualizada: algum arquivo mudou depois que o agente propôs. Aprovar seria recusado. Use Pedir ajuste para o agente propor de novo com o que está agora.'));
     if (faltas.length) li.append(el('p', 'directory-note pend-aviso', `Para simular ou aprovar: ${faltas.join(' e ')}.`));
     const saida = el('pre', 'diag-log pend-saida'); saida.hidden = true; saida.tabIndex = 0; saida.setAttribute('aria-label', 'O que mudaria agora');
     const senhaRotulo = el('label', 'pend-senha', 'Senha de produção, para aprovar'); senhaRotulo.hidden = true;

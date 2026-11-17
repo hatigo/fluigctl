@@ -37,7 +37,21 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
 
   return {
     /** Todas as propostas, as pendentes primeiro. Só lê. */
-    listar(body: unknown) { so(body, []); return { propostas: listarPropostas() }; },
+    /**
+     * Todas as propostas, as pendentes primeiro. Só lê. Uma proposta de publicar do projeto aberto, ainda pendente, ganha `desatualizada`
+     * quando algum arquivo mudou depois que foi proposta: aprovar seria recusado, então a tela avisa antes do clique.
+     */
+    listar(body: unknown, project?: Projeto) {
+      so(body, []);
+      const propostas = listarPropostas().map((p) => {
+        if (!project || p.estado !== 'pendente' || p.tipo !== 'publicar' || resolve(p.projeto) !== resolve(project.root)) return p;
+        try {
+          const raiz = raizDoRepositorio(project.root);
+          return { ...p, desatualizada: (p.pedido as PedidoDePublicacao).itens.some((item) => digitalDoItem(raiz, project.root, item) !== p.digitais[item]) };
+        } catch { return p; }
+      });
+      return { propostas };
+    },
 
     recusar(body: unknown) {
       const b = so(body, ['id', 'motivo']);

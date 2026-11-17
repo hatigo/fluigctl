@@ -93,6 +93,8 @@ test('propostas na tela: conexão errada, outro projeto e arquivo que mudou depo
   const outroProjeto = await h.post('/api/propostas/executar', { id: alheia.id, server: 'hml', revision: lista.revision, simular: true }, ctx);
   assert.equal(outroProjeto.status, 409);
   assert.match((await outroProjeto.json()).error, /é do projeto \/outro\/projeto/);
+  const antes = (await (await h.post('/api/propostas/listar', {}, ctx)).json()).propostas.find((x: { id: string }) => x.id === p.id);
+  assert.equal(antes.desatualizada, false, 'arquivo igual ao proposto');
   // O agente mexe no arquivo depois de propor: a pessoa não aprova o que não viu.
   h.escreve('datasets/dsA.js', 'function createDataset() { return "mudou depois"; }\n');
   for (const simular of [true, false]) {
@@ -100,6 +102,8 @@ test('propostas na tela: conexão errada, outro projeto e arquivo que mudou depo
     assert.equal(mudou.status, 409, `simular=${simular}`);
     assert.match((await mudou.json()).error, /dsA\.js mudou depois que o agente propôs/);
   }
+  const depois = (await (await h.post('/api/propostas/listar', {}, ctx)).json()).propostas.find((x: { id: string }) => x.id === p.id);
+  assert.equal(depois.desatualizada, true, 'a lista avisa antes do clique');
   assert.deepEqual(h.chamadas, []);
   assert.equal(lerProposta(p.id)!.estado, 'pendente', 'continua pendente: dá para recusar');
 });
