@@ -747,17 +747,45 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .atv-msg { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
 /* Pendentes: as propostas dos agentes. */
-.pend-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); min-width: 0; }
+.pend-grupo { list-style: none; margin: 14px 0 2px; padding: 0; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.pend-grupo:first-child { margin-top: 4px; }
+.pend-card { position: relative; padding: 12px 14px 12px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); min-width: 0; overflow: hidden; }
+.pend-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--line-strong); }
 .pend-card[data-estado="pendente"] { border-color: var(--warn-line); }
-.pend-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; }
-.pend-titulo { overflow-wrap: anywhere; }
+.pend-card[data-estado="pendente"]::before { background: var(--warn-line); }
+.pend-card[data-estado="executada"]::before { background: var(--good); }
+.pend-card[data-estado="falhou"]::before, .pend-card[data-estado="recusada"]::before { background: var(--danger); }
+.pend-card[data-estado="ajuste"]::before { background: var(--accent); }
+.pend-card:not([data-estado="pendente"]) { box-shadow: none; background: var(--surface-2); }
+.pend-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
+.pend-titulo { overflow-wrap: anywhere; font-size: 14px; }
+.badge[data-tone="good"] { color: var(--good); background: var(--good-bg); border-color: var(--good-line); }
+.badge[data-tone="danger"] { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); }
+.pend-itens { margin-top: 8px; font-size: 12px; }
+.pend-itens summary { cursor: pointer; color: var(--accent-text); width: fit-content; }
+.pend-itens ul { margin: 6px 0 0; padding: 6px 10px; max-height: 180px; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font: 12px/1.6 var(--mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.pend-item-tipo { display: inline-block; min-width: 76px; color: var(--muted); }
+.pend-passos { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 10px 0 0; padding: 0; font-size: 12px; counter-reset: passo; }
+.pend-passos li { counter-increment: passo; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.pend-passos li::before { content: counter(passo); display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 700; }
+.pend-passos li[data-estado="agora"] { color: var(--ink); font-weight: 600; }
+.pend-passos li[data-estado="agora"]::before { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.pend-passos li[data-estado="feito"] { color: var(--good); }
+.pend-passos li[data-estado="feito"]::before { content: "\2713"; background: var(--good-bg); border-color: var(--good-line); }
 .pend-saida { margin-top: 8px; white-space: pre-wrap; }
-.pend-senha { display: block; margin: 8px 0 0; font-size: 12px; max-width: 360px; }
+.pend-senha { display: block; margin: 10px 0 0; font-size: 12px; max-width: 360px; }
+.pend-comentario { display: block; margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 12px; max-width: 560px; color: var(--muted); }
+.pend-comentario input { margin-top: 4px; width: 100%; }
 .pend-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
-.pend-aviso { margin-top: 6px; }
-.pend-comentario { display: block; margin: 8px 0 0; font-size: 12px; max-width: 520px; }
-.pend-comentario input { margin-top: 4px; }
+.pend-botoes button:nth-child(3) { margin-left: auto; }
+.pend-aviso { margin-top: 8px; }
+.pend-resultado { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--line-strong); background: var(--surface); border-radius: 0 6px 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+.pend-entrega { margin: 6px 0 0; font-size: 12px; color: var(--accent-text); font-weight: 600; }
 .pend-opcoes { margin-top: 10px; }
+@media (max-width: 600px) {
+  .pend-botoes button { flex: 1 1 calc(50% - 8px); }
+  .pend-botoes button:nth-child(3) { margin-left: 0; }
+}
 
 /* Mensagem para o agente. */
 .agente-campo { display: block; font-size: 12px; margin: 8px 0; }

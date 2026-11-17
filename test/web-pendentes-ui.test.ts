@@ -107,6 +107,8 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   await b.waitFor(`document.querySelector(${JSON.stringify(card(ajustavel.id))})?.dataset.estado === "ajuste"`);
   assert.match(await texto(card(ajustavel.id)), /Ajuste pedido: Use --keep-version e não inclua o formulário/);
   assert.equal(chamadas.length, antes, 'pedir ajuste não envia nada');
+  // O pedido chega também à caixa de entrada do agente, e a tela mostra se ele já leu.
+  await b.waitFor(`/Enviado ao agente · ele ainda não leu/.test(document.querySelector(${JSON.stringify(card(ajustavel.id))}).textContent)`);
   // Recusar com o comentário: ele vira o motivo.
   const aRecusar = propor('hml', 'Publicar dataset dsA em hml (a recusar)');
   await b.waitFor(`!!document.querySelector(${JSON.stringify(card(aRecusar.id))})`);
@@ -114,4 +116,12 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   await b.evaluate(`[...document.querySelectorAll(${JSON.stringify(card(aRecusar.id) + ' .pend-botoes button')})].find(x=>x.textContent==="Recusar").click()`);
   await b.waitFor(`document.querySelector(${JSON.stringify(card(aRecusar.id))})?.dataset.estado === "recusada"`);
   assert.match(await texto(card(aRecusar.id)), /Motivo: Não é hora de publicar/);
+  // Título curto e itens recolhidos: um pedido com vários arquivos não vira um parágrafo.
+  const varios = criarProposta({ ator: 'agente', projeto: root, servidor: 'hml', tipo: 'publicar', titulo: 'Publicar dataset datasets/dsA.js, datasets/dsB.js, forms/formX/ em hml', pedido: { itens: ['dataset:datasets/dsA.js', 'dataset:datasets/dsB.js', 'form:forms/formX/'] }, digitais: {} });
+  await b.waitFor(`!!document.querySelector(${JSON.stringify(card(varios.id))})`);
+  assert.equal(await texto(`${card(varios.id)} .pend-titulo`), 'Publicar 3 itens (2 dataset, 1 formulário)');
+  assert.match(await texto(`${card(varios.id)} .pend-itens summary`), /Ver os 3 itens/);
+  assert.equal(await b.evaluate(`document.querySelectorAll(${JSON.stringify(card(varios.id) + ' .pend-itens li')}).length`), 3);
+  assert.equal(await b.evaluate(`[...document.querySelectorAll("#pend-lista .pend-grupo")].map(x=>x.textContent).join("|")`), 'Aguardando você|Já decididas');
+  await b.screenshot('pendentes-cartoes');
 });

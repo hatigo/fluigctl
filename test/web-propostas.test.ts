@@ -8,6 +8,7 @@ import test from 'node:test';
 import { lerDiario } from '../src/diario.js';
 import { ErroFluigctl } from '../src/errors.js';
 import { criarProposta, digitalDoItem, lerProposta } from '../src/propostas.js';
+import { listarTarefas } from '../src/tarefas.js';
 import { startWebApp } from '../src/web/server.js';
 
 const SENHA = 'senha-do-ambiente';
@@ -185,6 +186,10 @@ test('propostas na tela: pedir ajuste fecha a proposta com o comentário, exige 
   const r = await (await h.post('/api/propostas/ajustar', { id: p.id, comentario: 'Use --keep-version' })).json();
   assert.deepEqual([r.proposta.estado, r.proposta.resultado], ['ajuste', 'Use --keep-version']);
   assert.equal((await h.post('/api/propostas/ajustar', { id: p.id, comentario: 'de novo' })).status, 409);
+  // O agente que não está esperando a proposta também recebe o pedido, na caixa de entrada.
+  const caixa = listarTarefas().filter((x) => x.estado === 'nova' && x.texto.includes(p.id));
+  assert.equal(caixa.length, 1);
+  assert.match(caixa[0]!.texto, /Use --keep-version/);
   assert.equal((await h.post('/api/propostas/executar', { id: p.id, server: 'hml', revision: lista.revision, simular: false }, ctx)).status, 409, 'ajuste não se executa');
   assert.deepEqual(h.chamadas, [], 'nada foi enviado');
   const diario = lerDiario({ limite: 1000 }).entradas.filter((e) => e.ator === 'tela');

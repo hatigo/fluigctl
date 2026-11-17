@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 
 import { raizDoRepositorio } from '../commands/changed.js';
 import { registrar as registrarNoDiario } from '../diario.js';
+import { criarTarefa } from '../tarefas.js';
 import { decidirProposta, digitalDoItem, lerProposta, listarPropostas, type PedidoDePublicacao, type PedidoDeSolicitacao, type Proposta } from '../propostas.js';
 import { ProjectError, type openProject } from './project.js';
 
@@ -68,8 +69,14 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
       const b = so(body, ['id', 'comentario']);
       const p = pendente(b['id']);
       if (typeof b['comentario'] !== 'string' || !b['comentario'].trim() || b['comentario'].length > 500) return fail(400, 'Diga o que ajustar (1 a 500 caracteres).');
-      const nova = decidirProposta(p.id, 'ajuste', b['comentario'].trim());
-      diario(p, 'pedir ajuste', 'ok', `${p.titulo}: ${b['comentario'].trim()}`);
+      const comentario = b['comentario'].trim();
+      const nova = decidirProposta(p.id, 'ajuste', comentario);
+      diario(p, 'pedir ajuste', 'ok', `${p.titulo}: ${comentario}`);
+      // Só mudar o estado da proposta não chega ao agente que não está em `proposals wait`: o pedido também vai para a caixa de entrada
+      // (fluigctl inbox, o hook e o contexto), com o número da proposta, para ele propor de novo já ajustado.
+      try {
+        criarTarefa({ tipo: 'nota', texto: `Ajuste pedido na proposta ${p.id} (${p.titulo.slice(0, 150)}): ${comentario} — leia fluigctl proposals show ${p.id}, ajuste e proponha de novo.`, contexto: { projeto: p.projeto, servidor: p.servidor } });
+      } catch { /* a caixa de entrada é um reforço: o pedido já está na proposta */ }
       return { proposta: nova };
     },
 

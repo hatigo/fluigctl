@@ -33,19 +33,46 @@ export function initPendentes({ $, api, conexao, projeto }) {
     return `Solicitação ${r.numero}\nDe: "${r.de.nome}" (estado ${r.de.estado}, com ${r.de.responsavel || 'ninguém'})\nPara: etapa ${r.para}${r.assumida ? '\nAntes de mover, assume a tarefa do grupo.' : ''}`;
   }
 
+  const TIPO_DO_ITEM = { dataset: 'dataset', form: 'formulário', process: 'processo', diagram: 'diagrama', widget: 'widget', mechanism: 'mecanismo', sentenca: 'sentença', evento: 'evento' };
+  const nomeDoItem = (id) => { const i = id.indexOf(':'); const caminho = id.slice(i + 1).replace(/\/$/, ''); return { tipo: TIPO_DO_ITEM[id.slice(0, i)] || id.slice(0, i), nome: caminho.split('/').pop() || caminho, caminho }; };
+  /** Um título que cabe numa linha: o texto longo do agente (26 arquivos de uma vez) fica no tooltip e na lista recolhida. */
+  function tituloCurto(p) {
+    if (p.tipo !== 'publicar') return p.titulo;
+    const itens = p.pedido?.itens || [];
+    if (itens.length === 1) { const x = nomeDoItem(itens[0]); return `Publicar ${x.tipo} ${x.nome}`; }
+    if (itens.length > 1) {
+      const por = {}; for (const id of itens) { const t = nomeDoItem(id).tipo; por[t] = (por[t] || 0) + 1; }
+      return `Publicar ${itens.length} itens (${Object.entries(por).map(([t, n]) => `${n} ${t}`).join(', ')})`;
+    }
+    return p.titulo;
+  }
+  /** Para onde vai o pedido de ajuste: a pessoa vê se o agente já leu a mensagem que ele gerou. */
+  const entregaDoAjuste = (p) => {
+    const t = tarefas.find((x) => x.texto.includes(`proposta ${p.id}`));
+    return t ? ({ nova: 'Enviado ao agente · ele ainda não leu', lida: 'O agente leu e está ajustando', concluida: `O agente respondeu${t.resultado ? `: ${t.resultado}` : ''}`, cancelada: 'Mensagem cancelada' }[t.estado] || '') : '';
+  };
+
   function card(p) {
     const li = el('li', 'pend-card'); li.dataset.estado = p.estado; li.dataset.id = p.id;
     const topo = el('div', 'pend-topo');
-    topo.append(el('strong', 'pend-titulo', p.titulo));
-    const estado = el('span', 'badge', ESTADO[p.estado] || p.estado); estado.dataset.tone = p.estado === 'pendente' ? 'warning' : 'info';
+    const titulo = el('strong', 'pend-titulo', tituloCurto(p)); titulo.title = p.titulo;
+    topo.append(titulo);
+    const estado = el('span', 'badge', p.desatualizada ? 'Desatualizada' : ESTADO[p.estado] || p.estado); estado.dataset.tone = p.desatualizada ? 'danger' : p.estado === 'pendente' ? 'warning' : p.estado === 'executada' ? 'good' : p.estado === 'falhou' ? 'danger' : 'info';
     topo.append(estado);
     li.append(topo);
     const meta = el('div', 'atv-marcas');
     meta.append(el('span', '', `${QUEM[p.ator] || p.ator} · ${quando(p.criadaEm)}`), el('span', 'badge', p.servidor));
     if (ehProducao(p.servidor)) { const prod = el('span', 'badge', 'PRODUÇÃO'); prod.dataset.tone = 'warning'; meta.append(prod); }
     li.append(meta);
+    if (p.tipo === 'publicar' && (p.pedido?.itens || []).length > 1) {
+      const d = el('details', 'pend-itens'); d.append(el('summary', '', `Ver os ${p.pedido.itens.length} itens`));
+      const ul = el('ul'); for (const id of p.pedido.itens) { const x = nomeDoItem(id); const i = el('li'); i.append(el('span', 'pend-item-tipo', x.tipo), document.createTextNode(` ${x.caminho}`)); ul.append(i); }
+      d.append(ul); li.append(d);
+    }
     if (p.estado !== 'pendente') {
-      if (p.resultado) li.append(el(p.estado === 'falhou' ? 'div' : 'p', p.estado === 'falhou' ? 'atv-erro' : 'directory-note', `${p.estado === 'recusada' ? 'Motivo' : p.estado === 'ajuste' ? 'Ajuste pedido' : 'Resultado'}: ${p.resultado}`));
+      if (p.resultado) li.append(el(p.estado === 'falhou' ? 'div' : 'p', p.estado === 'falhou' ? 'atv-erro' : 'pend-resultado', `${p.estado === 'recusada' ? 'Motivo' : p.estado === 'ajuste' ? 'Ajuste pedido' : 'Resultado'}: ${p.resultado}`));
+      const entrega = p.estado === 'ajuste' ? entregaDoAjuste(p) : '';
+      if (entrega) { const e = el('p', 'pend-entrega', entrega); li.append(e); }
       return li;
     }
     // Publicar só vale no projeto em que foi proposto e na conexão proposta; as duas coisas têm de bater para liberar os botões.
@@ -62,27 +89,32 @@ export function initPendentes({ $, api, conexao, projeto }) {
     const senha = el('input'); senha.id = `pend-senha-${p.id}`; senha.type = 'password'; senha.autocomplete = 'off'; senha.spellcheck = false; senha.maxLength = 4096; senhaRotulo.append(senha);
     const msg = el('p', 'feedback'); msg.hidden = true; msg.setAttribute('role', 'status');
     const mostra = (texto, tom = 'info') => { msg.hidden = !texto; msg.textContent = texto; msg.dataset.tone = tom; };
-    const comentarioRotulo = el('label', 'pend-comentario', 'Comentário para o agente (obrigatório para pedir ajuste; vira o motivo ao recusar)');
+    const comentarioRotulo = el('label', 'pend-comentario', 'O que ajustar? (o agente recebe este texto; ao recusar, vira o motivo)');
     const comentario = el('input'); comentario.id = `pend-comentario-${p.id}`; comentario.type = 'text'; comentario.maxLength = 500; comentario.autocomplete = 'off'; comentarioRotulo.append(comentario);
     const botoes = el('p', 'pend-botoes');
     const simular = el('button', 'button-small', 'Simular agora'), aprovar = el('button', 'button-small button-primary', 'Aprovar e executar'), ajuste = el('button', 'button-small', 'Pedir ajuste'), recusar = el('button', 'button-small sup-perigo', 'Recusar');
     for (const b of [simular, aprovar, ajuste, recusar]) b.type = 'button';
     simular.disabled = !aqui; aprovar.disabled = true;
-    const dica = el('p', 'directory-note pend-aviso', 'Clique em Simular agora: o Aprovar e executar só libera depois de ver o que mudaria.');
-    dica.hidden = !aqui || !!simulado.get(p.id); li.append(dica);
+    const passos = el('ol', 'pend-passos');
+    const passo1 = el('li', '', 'Simular: ver o que mudaria, sem enviar nada'), passo2 = el('li', '', 'Aprovar e executar');
+    passos.append(passo1, passo2); li.append(passos);
+    const marcarPassos = (feito) => { passo1.dataset.estado = feito ? 'feito' : aqui ? 'agora' : 'espera'; passo2.dataset.estado = feito ? 'agora' : 'espera'; };
+    marcarPassos(!!simulado.get(p.id)?.ok);
     const anterior = simulado.get(p.id);
     if (anterior) { saida.hidden = false; saida.textContent = anterior.texto; aprovar.disabled = !aqui || !anterior.ok; senhaRotulo.hidden = !(anterior.ok && anterior.producao); }
     simular.addEventListener('click', async () => {
-      simular.disabled = true; aprovar.disabled = true; dica.hidden = true; mostra('Simulando…');
+      simular.disabled = true; aprovar.disabled = true; mostra('Simulando…');
       try {
         const r = await api('/api/propostas/executar', { method: 'POST', body: { id: p.id, server: p.servidor, revision: await revisao(), simular: true }, timeout: 130000 });
         const ok = p.tipo !== 'publicar' || r.resultados.every((x) => x.estado === 'ok');
         const texto = textoDaSimulacao(p, r);
         simulado.set(p.id, { ok, texto, producao: !!r.producao });
         saida.hidden = false; saida.textContent = texto;
-        aprovar.disabled = !ok; senhaRotulo.hidden = !(ok && r.producao);
+        // Simulação com problema: o ajuste já sai com o motivo, a pessoa só confere e envia.
+        if (!ok && !comentario.value.trim()) comentario.value = `A simulação falhou: ${texto.split('\n').filter((l) => !/^\s*$/.test(l)).join(' | ')}`.slice(0, 500);
+        aprovar.disabled = !ok; senhaRotulo.hidden = !(ok && r.producao); marcarPassos(ok);
         mostra(ok ? 'Nada foi enviado. Confira o que seria feito e, se estiver certo, aprove.' : 'A simulação achou um problema: não dá para aprovar assim. Peça uma nova proposta ou recuse.', ok ? 'info' : 'error');
-      } catch (erro) { simulado.delete(p.id); mostra(erro.message, 'error'); }
+      } catch (erro) { simulado.delete(p.id); marcarPassos(false); mostra(erro.message, 'error'); }
       finally { simular.disabled = !aqui; }
     });
     aprovar.addEventListener('click', async () => {
@@ -193,7 +225,15 @@ export function initPendentes({ $, api, conexao, projeto }) {
     $('pend-resumo').textContent = todos.length ? `${pendentes} aguardando você · ${todos.length - pendentes} decidida(s)` : 'Nada por aqui ainda.';
     $('pend-vazio').hidden = todos.length > 0;
     // Redesenhar enquanto a pessoa digita (senha, comentário ou resposta) apagaria o que ela digitou.
-    if (forcar || !emUso()) $('pend-lista').replaceChildren(...todos.map((i) => (i.tipo === 'proposta' ? card(i.x) : cardDePergunta(i.x))));
+    if (forcar || !emUso()) {
+      const nos = []; let grupo = null;
+      for (const i of todos) {
+        const g = i.x.estado === 'pendente' ? 'Aguardando você' : 'Já decididas';
+        if (g !== grupo) { grupo = g; const h = el('li', 'pend-grupo', g); h.setAttribute('role', 'presentation'); nos.push(h); }
+        nos.push(i.tipo === 'proposta' ? card(i.x) : cardDePergunta(i.x));
+      }
+      $('pend-lista').replaceChildren(...nos);
+    }
     const menu = $('pend-novas');
     menu.textContent = pendentes ? `${pendentes} aguardando você` : '';
     $('pend-tarefas-titulo').hidden = tarefas.length === 0;
