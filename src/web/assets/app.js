@@ -1619,7 +1619,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   diagArea = initDiag({ $, api, context: () => workspace?.server });
   initParaAgente({ $, api, aoEnviar: () => pendentesArea?.recarregar() });
   $('pedir-revisao').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'revisar', arquivo: selected, ...(workspace?.server ? { servidor: workspace.server } : {}) } })));
-  pendentesArea = initPendentes({ $, api, conexao: () => workspace?.server });
+  pendentesArea = initPendentes({ $, api, conexao: () => workspace?.server, projeto: () => workspace?.project.path });
   atividadeArea = initAtividade({ $, api, ehProducao: (nome) => !!catalogServers?.servers.find((s) => s.name === nome)?.prod });
   rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });
   importArea = initDatasetImport({ $, api, askConfirmation, workspace: () => workspace, session: token,

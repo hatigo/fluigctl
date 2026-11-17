@@ -8,7 +8,7 @@
  * (em produção, a senha digitada). O que se executa é o que está guardado na proposta, não o que esta tela mandar. Texto vai ao DOM por
  * textContent.
  */
-export function initPendentes({ $, api, conexao }) {
+export function initPendentes({ $, api, conexao, projeto }) {
   const ABERTA_MS = 4000, FECHADA_MS = 10_000;
   let propostas = [], perguntas = [], tarefas = [], timer = null, aberta = false, lendo = false, catalogo = null;
   const simulado = new Map(); // id -> { ok, texto, producao } da última simulação desta tela
@@ -48,8 +48,13 @@ export function initPendentes({ $, api, conexao }) {
       if (p.resultado) li.append(el(p.estado === 'falhou' ? 'div' : 'p', p.estado === 'falhou' ? 'atv-erro' : 'directory-note', `${p.estado === 'recusada' ? 'Motivo' : p.estado === 'ajuste' ? 'Ajuste pedido' : 'Resultado'}: ${p.resultado}`));
       return li;
     }
-    const aqui = conexao() === p.servidor;
-    if (!aqui) li.append(el('p', 'directory-note pend-aviso', `Escolha a conexão ${p.servidor} no Contexto para simular ou aprovar.`));
+    // Publicar só vale no projeto em que foi proposto e na conexão proposta; as duas coisas têm de bater para liberar os botões.
+    const conexaoCerta = conexao() === p.servidor, projetoCerto = p.tipo !== 'publicar' || !p.projeto || projeto() === p.projeto;
+    const aqui = conexaoCerta && projetoCerto;
+    const faltas = [];
+    if (!projetoCerto) faltas.push(`abra o projeto ${p.projeto} (Contexto > Projeto)`);
+    if (!conexaoCerta) faltas.push(`escolha a conexão ${p.servidor} (Contexto > Conexão)`);
+    if (faltas.length) li.append(el('p', 'directory-note pend-aviso', `Para simular ou aprovar: ${faltas.join(' e ')}.`));
     const saida = el('pre', 'diag-log pend-saida'); saida.hidden = true; saida.tabIndex = 0; saida.setAttribute('aria-label', 'O que mudaria agora');
     const senhaRotulo = el('label', 'pend-senha', 'Senha de produção, para aprovar'); senhaRotulo.hidden = true;
     const senha = el('input'); senha.id = `pend-senha-${p.id}`; senha.type = 'password'; senha.autocomplete = 'off'; senha.spellcheck = false; senha.maxLength = 4096; senhaRotulo.append(senha);
@@ -61,10 +66,12 @@ export function initPendentes({ $, api, conexao }) {
     const simular = el('button', 'button-small', 'Simular agora'), aprovar = el('button', 'button-small button-primary', 'Aprovar e executar'), ajuste = el('button', 'button-small', 'Pedir ajuste'), recusar = el('button', 'button-small sup-perigo', 'Recusar');
     for (const b of [simular, aprovar, ajuste, recusar]) b.type = 'button';
     simular.disabled = !aqui; aprovar.disabled = true;
+    const dica = el('p', 'directory-note pend-aviso', 'Clique em Simular agora: o Aprovar e executar só libera depois de ver o que mudaria.');
+    dica.hidden = !aqui || !!simulado.get(p.id); li.append(dica);
     const anterior = simulado.get(p.id);
     if (anterior) { saida.hidden = false; saida.textContent = anterior.texto; aprovar.disabled = !aqui || !anterior.ok; senhaRotulo.hidden = !(anterior.ok && anterior.producao); }
     simular.addEventListener('click', async () => {
-      simular.disabled = true; aprovar.disabled = true; mostra('Simulando…');
+      simular.disabled = true; aprovar.disabled = true; dica.hidden = true; mostra('Simulando…');
       try {
         const r = await api('/api/propostas/executar', { method: 'POST', body: { id: p.id, server: p.servidor, revision: await revisao(), simular: true }, timeout: 130000 });
         const ok = p.tipo !== 'publicar' || r.resultados.every((x) => x.estado === 'ok');
@@ -74,7 +81,7 @@ export function initPendentes({ $, api, conexao }) {
         aprovar.disabled = !ok; senhaRotulo.hidden = !(ok && r.producao);
         mostra(ok ? 'Nada foi enviado. Confira o que seria feito e, se estiver certo, aprove.' : 'A simulação achou um problema: não dá para aprovar assim. Peça uma nova proposta ou recuse.', ok ? 'info' : 'error');
       } catch (erro) { simulado.delete(p.id); mostra(erro.message, 'error'); }
-      finally { simular.disabled = conexao() !== p.servidor; }
+      finally { simular.disabled = !aqui; }
     });
     aprovar.addEventListener('click', async () => {
       const digitada = senha.value; senha.value = '';
@@ -84,7 +91,7 @@ export function initPendentes({ $, api, conexao }) {
         simulado.delete(p.id);
         mostra(r.proposta.estado === 'executada' ? 'Executada.' : `Falhou: ${r.proposta.resultado}`, r.proposta.estado === 'executada' ? 'success' : 'error');
         await ler(true);
-      } catch (erro) { mostra(erro.message, 'error'); recusar.disabled = false; ajuste.disabled = false; simular.disabled = conexao() !== p.servidor; aprovar.disabled = false; }
+      } catch (erro) { mostra(erro.message, 'error'); recusar.disabled = false; ajuste.disabled = false; simular.disabled = !aqui; aprovar.disabled = false; }
     });
     recusar.addEventListener('click', async () => {
       recusar.disabled = true;

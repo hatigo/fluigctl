@@ -45,7 +45,8 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   await b.waitFor(`!!document.querySelector(${JSON.stringify(card(aprovada.id))})`);
   assert.match(await texto('#pend-resumo'), /^2 aguardando você · 0 decidida\(s\)$/);
   // Sem a conexão certa no Contexto, não dá para simular nem aprovar.
-  assert.match(await texto(`${card(aprovada.id)} .pend-aviso`), /Escolha a conexão hml no Contexto/);
+  assert.match(await texto(`${card(aprovada.id)} .pend-aviso`), /escolha a conexão hml/);
+  assert.doesNotMatch(await texto(`${card(aprovada.id)} .pend-aviso`), /abra o projeto/); // projeto certo: só falta a conexão
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(card(aprovada.id) + ' .pend-botoes button')}).disabled`), true);
   await escolhe('hml');
   await b.waitFor(`!document.querySelector(${JSON.stringify(card(aprovada.id) + ' .pend-botoes button')}).disabled`);
