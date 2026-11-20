@@ -67,7 +67,7 @@ Registering servers and passwords is the human's job. Never read, print or ask f
    `api call` is the escape hatch when no dedicated command covers an endpoint. Reads (GET and the dataset query) are free, in production too. A write (`--dry-run` first) is the human's: in production, and on every server under the policy `todas`, an agent is refused, and `api call` has no proposal, so show the dry-run and leave the call to them (terminal, typed password in production, or `fluigctl ui` -> APIs do Fluig). The response can hold personal data: do not paste it into a message or a RAT.
 
    Careful: `dataset run` **executes the dataset script**; a dataset that writes, writes. Check the code before running one you do not know. The log and a form can hold personal data: do not copy them into a message or a RAT.
-   `logs` and `logs summary` need the `dsFluigctlLog` dataset. If `status` says it is missing, installing it (`logs install`) is a write to the server and, in production, only the human can do it.
+   `logs` and `logs summary` need the `dsFluigctlLog` dataset. If `status` says it is missing, installing it (`logs install`) is allowed everywhere, production included: it is fluigctl's own read-only dataset and asks for no password.
 
 ## Reading the markers
 

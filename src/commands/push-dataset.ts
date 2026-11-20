@@ -8,6 +8,8 @@ import { datasetClient, loadDataset } from '../fluig/dataset-service.js';
 import { login } from '../fluig/session.js';
 import { datasetNameFromFile, decideDataset } from '../push/dataset-resolve.js';
 import { readDatasetFile } from '../push/dataset-source.js';
+import { DATASET_SQL } from '../fluig/consulta-sql.js';
+import { DATASET_LOG } from '../fluig/logs.js';
 
 export interface OpcoesPushDataset {
   server: Server;
@@ -16,8 +18,13 @@ export interface OpcoesPushDataset {
   create?: boolean;
   description?: string;
   dryRun?: boolean;
+  /** Quem instala o dataset auxiliar do próprio fluigctl (`sql install`, `logs install`): em produção não pede a senha. Só vale para os nomes de DATASETS_DO_FLUIGCTL. */
+  proprioDoFluigctl?: boolean;
   prompt: PromptSenha;
 }
+
+/** Os datasets que o fluigctl instala para si (só leem): instalá-los é livre, em produção também. */
+export const DATASETS_DO_FLUIGCTL: ReadonlySet<string> = new Set([DATASET_SQL, DATASET_LOG]);
 
 export interface ResultadoPushDataset {
   nome: string;
@@ -78,7 +85,7 @@ export async function pushDataset(
 
   if (opcoes.dryRun) return { nome, acao, bytes, ...(jaIgual === undefined ? {} : { jaIgual }) };
 
-  await confirmProduction(server, senha, `push dataset ${nome} (${acao})`, opcoes.prompt);
+  if (!(opcoes.proprioDoFluigctl && DATASETS_DO_FLUIGCTL.has(nome))) await confirmProduction(server, senha, `push dataset ${nome} (${acao})`, opcoes.prompt);
 
   // O web service grava a descrição que receber: o default ingênuo apagaria a do cliente.
   const descricao = opcoes.description ?? atual.description ?? nome;

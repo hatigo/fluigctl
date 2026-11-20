@@ -15,7 +15,7 @@ export const USO_LOGS = `  fluigctl logs --server <nome> [--lines N] [--grep tex
       quem consulta datasets do servidor consegue ler o server.log, que pode ter dados de usuários
 ${USO_LOGS_RESUMO}
   fluigctl logs install --server <nome> [--dry-run]
-      instala (ou atualiza) o dataset dsFluigctlLog no servidor Fluig. Em produção pede a senha digitada (é uma escrita); ler o log não pede`;
+      instala (ou atualiza) o dataset dsFluigctlLog no servidor Fluig. É um dataset do próprio fluigctl e só lê: instalar não pede senha, nem em produção`;
 
 export { minutosDe };
 

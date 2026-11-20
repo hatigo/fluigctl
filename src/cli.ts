@@ -1784,7 +1784,7 @@ async function comDiario(argv: string[]): Promise<void> {
   if (argv.includes('--json') && COMANDOS_COM_JSON_GERAL.has(d.comando)) { ativarSaidaJson(); argv = argv.filter((a) => a !== '--json'); }
   const ator = detectarAtor();
   // Um agente não escreve em produção (nem em nenhum servidor, com a política "todas"): propõe, e a pessoa aprova na tela.
-  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao) {
+  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao && !/^(sql|logs) install$/.test(d.comando)) {
     const aprovacao = lerPolitica().aprovacao;
     const producao = servidorEhProducao(d.servidor);
     if (aprovacao === 'todas' || (aprovacao === 'producao' && producao)) {

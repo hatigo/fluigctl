@@ -91,3 +91,16 @@ test('em produção, um humano sem terminal não escreve (a senha é digitada)',
   assert.equal(w.status, 5, w.err);
   assert.equal(a.recebidas.length, 0);
 });
+
+test('o install dos datasets do fluigctl passa pelo portão do agente em produção; outra escrita, não', async (t) => {
+  const a = await ambiente(t);
+  // O Fluig de mentira não fala SOAP, então o install falha adiante; o que importa é que o portão (código 5, "é da pessoa") não o barrou.
+  for (const c of [['sql', 'install'], ['logs', 'install']]) {
+    const r = await a.rodar([...c, '--server', 'prod'], 'agente');
+    assert.notEqual(r.status, 5, `${c.join(' ')}: ${r.err}`);
+    assert.doesNotMatch(r.err, /é da pessoa/);
+  }
+  const barrada = await a.rodar(['group', 'add', 'g1', '--server', 'prod'], 'agente');
+  assert.equal(barrada.status, 5, barrada.err);
+  assert.match(barrada.err, /é da pessoa/);
+});

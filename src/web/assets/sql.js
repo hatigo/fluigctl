@@ -170,7 +170,6 @@ export function initSql({ $, api, askConfirmation, context: headerServer }) {
     const r = await api(path, { method: 'POST', body: { server, revision: catalog.revision, sql: editor.value }, timeout: 130000 });
     if (r.blocked) { status(r.message, 'error'); return; }
     if (r.needsInstall) {
-      if (selected()?.prod) { status(`${r.message} Em produção a instalação é escrita: use o terminal (fluigctl sql install --server ${server}), que pede a senha.`, 'error'); return; }
       if (!allowInstall) { status(r.message, 'error'); return; }
       const url = selected()?.url || server;
       const allow = await askConfirmation({

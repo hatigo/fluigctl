@@ -293,3 +293,26 @@ test('dry-run diz quando o servidor já tem o mesmo código, sem escrever nem co
     await a.fluig.close();
   }
 });
+
+test('os datasets do próprio fluigctl instalam em produção sem senha; o resto, e o push comum, seguem pedindo', async () => {
+  const a = await ambiente();
+  try {
+    const proprio = join(a.dir, 'dsFluigctlSql.js');
+    writeFileSync(proprio, IMPL);
+    const prod = { ...a.server, prod: true };
+    const semTerminal = async (): Promise<string> => { throw new Error('sem TTY'); };
+
+    // Instalar o dataset do fluigctl (quem instala marca proprioDoFluigctl): sem terminal, em produção, e escreve.
+    const r = await pushDataset({ server: prod, senha: 's', arquivo: proprio, create: true, proprioDoFluigctl: true, prompt: semTerminal });
+    assert.equal(r.acao, 'create');
+    assert.equal(escritas(a.fluig).length, 1);
+
+    // Só a marca não basta: um dataset que não é do fluigctl continua pedindo a senha.
+    await assert.rejects(() => pushDataset({ server: prod, senha: 's', arquivo: a.arquivo, proprioDoFluigctl: true, prompt: semTerminal }), /interativa/i);
+    // E o push comum de um arquivo com o nome do dataset do fluigctl também pede.
+    await assert.rejects(() => pushDataset({ server: prod, senha: 's', arquivo: proprio, create: true, prompt: semTerminal }), /interativa/i);
+    assert.equal(escritas(a.fluig).length, 1);
+  } finally {
+    await a.fluig.close();
+  }
+});

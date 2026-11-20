@@ -21,8 +21,8 @@ export const USO_SQL = `  fluigctl sql run (--rm <nome> | --server <nome>) (--qu
       --server: no banco do Fluig, por um dataset (dsFluigctlSql) que o "sql install" instala. Esse dataset
       não tem chave nem restrição de usuário: quem consulta datasets do servidor consegue rodar SELECT nele
   fluigctl sql install --server <nome> [--dry-run]
-      instala (ou atualiza) o dataset dsFluigctlSql no servidor Fluig. Em produção pede a senha digitada
-      (o "sql run --server" em produção só lê e não pede senha)`;
+      instala (ou atualiza) o dataset dsFluigctlSql no servidor Fluig. É um dataset do próprio fluigctl e só lê:
+      não pede senha, nem em produção (o "sql run --server" em produção também só lê)`;
 
 /** Grava a planilha no arquivo (sobrescreve, como um redirecionamento `>`) e avisa se algo foi cortado. */
 export function gravarXlsx(arquivo: string, tabela: Tabela): void {
@@ -42,7 +42,7 @@ export async function instalarDataset(argv: string[], dataset: DatasetDoFluigctl
   const existentes = await (await datasetClient(serverUrl(server), server.companyId, server.username, senha)).listCustom();
   const r = await pushDataset({
     server, senha, arquivo: dataset.caminho, create: !existentes.includes(dataset.nome), description: dataset.descricao,
-    dryRun: values['dry-run'], prompt: promptPassword,
+    dryRun: values['dry-run'], proprioDoFluigctl: true, prompt: promptPassword,
   });
   const verbo = r.acao === 'create' ? 'instalaria' : 'atualizaria';
   if (values['dry-run']) { console.log(`${dataset.nome} (versão ${dataset.versao}): ${r.jaIgual ? 'já está igual no servidor' : `${verbo} em ${serverUrl(server)}`}`); return; }

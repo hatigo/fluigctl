@@ -60,7 +60,7 @@ test('SQL no Fluig pela web: dataset faltando é um estado (não erro) e a insta
   assert.deepEqual(h.chamadas, ['install']);
 });
 
-test('SQL no Fluig pela web: em produção ler é livre; instalar o dataset (escrita) só pelo terminal', async (t) => {
+test('SQL no Fluig pela web: em produção ler e instalar o dataset (do próprio fluigctl) são livres', async (t) => {
   const h = await fixture(t);
   const lista = await h.cadastrar('prod1', true);
   const ctx = await h.contexto();
@@ -70,9 +70,9 @@ test('SQL no Fluig pela web: em produção ler é livre; instalar o dataset (esc
   assert.deepEqual(h.chamadas, [{ sql: 'SELECT 1', limite: 5000, nome: 'prod1' }]);
   h.chamadas.length = 0;
   const inst = await (await h.post('/api/fluig/sql/install', { server: 'prod1', revision: lista.revision }, ctx)).json();
-  assert.equal(inst.blocked, true);
-  assert.equal(inst.command, 'fluigctl sql install --server prod1');
-  assert.deepEqual(h.chamadas, []);
+  assert.equal(inst.installed, true);
+  assert.equal(inst.dataset, 'dsFluigctlSql');
+  assert.deepEqual(h.chamadas, ['install']);
 });
 
 test('SQL no Fluig pela web: erro do banco aparece como veio (422), SQL inválido é 400, falha de rede é 502 sem detalhes, corpo e sessão são exigidos', async (t) => {

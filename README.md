@@ -1166,8 +1166,8 @@ confirmação). O que isso significa:
   isso é do administrador do banco, não do fluigctl. Uma palavra da lista usada como nome de coluna precisa ir entre
   colchetes (`[open]`). Funções que leem arquivo, `{...}` (escape do JDBC) e dicas de trava como `SERIALIZABLE`
   também são recusadas;
-- instalar ou consultar em servidor de produção pede a senha digitada no terminal; a tela não faz nenhum dos dois
-  em produção.
+- consultar e instalar o `dsFluigctlSql` não pedem senha, nem em produção: a consulta só lê e o dataset é do próprio
+  fluigctl (a regra geral de produção está em "Produção": escrever pede a senha digitada, e estes datasets são a exceção).
 
 A aba **Consulta SQL** da tela (`fluigctl ui`) tem um editor com autocomplete do dicionário de tabelas e colunas
 (veja `fluigctl db`): tabelas depois de `FROM`/`JOIN`, colunas depois de `alias.` e colunas e palavras do SQL pelo
@@ -1332,7 +1332,7 @@ lentas** (menu Servidor).
 
 **Segurança.** O dataset não tem chave nem restrição de usuário, por escolha de quem instala: qualquer usuário que
 possa consultar datasets do servidor consegue ler o `server.log`, que pode ter dados de usuários e de processos.
-O aviso está no topo do script. Ler o log de produção não pede senha (é leitura); instalar o dataset em produção pede a senha digitada (é escrita).
+O aviso está no topo do script. Ler o log de produção não pede senha (é leitura); instalar o dataset também não pede: é um dataset do próprio fluigctl e só lê.
 O fluigctl não remove o dataset do servidor.
 
 ## Esqueletos de código (`dataset new`, `script new`, `mechanism new`)
@@ -1629,7 +1629,7 @@ As ferramentas, uma a uma:
   ou ilegível; *Ver diferença* mostra o trecho que muda. A comparação fica na memória por 10 minutos (por isso a diferença não
   lê tudo de novo). Scripts de processo são opcionais, porque são lentos.
 - **Log do servidor** é o `fluigctl logs`: entradas, texto, nível e período; *Acompanhar* lê a cada 2 s só o que foi escrito
-  depois. **A tela não instala o dataset de log**: se faltar, ela mostra o comando `fluigctl logs install`.
+  depois. **A tela não instala o dataset de log**: se faltar, ela mostra o comando `fluigctl logs install` (que não pede senha).
 - **Integrações no log** é o `fluigctl logs summary`: as chamadas lentas por operação e os erros que citam um dataset, no período
   escolhido. Precisa do dataset de log; a tela não o instala.
 - **Visão geral por processo e versão** (em Solicitações) é o `fluigctl request health`: o painel por processo com o passivo de
@@ -1654,7 +1654,7 @@ escolhe origem e destino). Trocar a conexão no cabeçalho limpa o que estava na
 
 **Produção.** **Ler produção é o padrão**, no terminal e na tela: Log, Integrações no log, Comparar, Saúde da fila, Fila do suporte,
 Buscar e Diagnosticar leem qualquer servidor cadastrado, produção inclusive, **sem pedir senha**. A tela marca a conexão de produção
-em amarelo, e a leitura nunca devolve a senha. **A senha digitada é só para escrever em produção** (push, instalar dataset). A Consulta
+em amarelo, e a leitura nunca devolve a senha. **A senha digitada é só para escrever em produção** (push e demais escritas; os datasets do próprio fluigctl, `dsFluigctlSql` e `dsFluigctlLog`, são a exceção). A Consulta
 SQL de produção segue como estava, em decisão separada, porque a conferência de "só SELECT" é feita por análise do texto.
 
 ## O que mudou no git
