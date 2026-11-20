@@ -29,6 +29,7 @@ import { workspaceContext } from './context.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
 import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
 import { dicionarioDaTela } from './db-dictionary.js';
+import { apiExplorer, type ApiExplorerOptions } from './api-explorer.js';
 import { fluigSql, type FluigSqlOptions } from './fluig-sql.js';
 
 const ASSETS = {
@@ -48,6 +49,7 @@ const ASSETS = {
   '/atividade.js': ['atividade.js', 'text/javascript; charset=utf-8'],
   '/alteracoes.js': ['alteracoes.js', 'text/javascript; charset=utf-8'],
   '/pendentes.js': ['pendentes.js', 'text/javascript; charset=utf-8'],
+  '/apis.js': ['apis.js', 'text/javascript; charset=utf-8'],
   '/para-agente.js': ['para-agente.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
@@ -108,7 +110,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; mudancas?: MudancasOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; mudancas?: MudancasOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions; apis?: ApiExplorerOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -120,6 +122,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const rmSent = rmSentences(rmServers, options.rm?.sentences);
   const dictionary = dicionarioDaTela();
   const fluigSqlArea = fluigSql(settings, options.fluigSql);
+  const apisArea = apiExplorer(settings, options.apis);
   const sqlHist = sqlHistory(options.sqlHistory);
   const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
   const perguntasWeb = perguntasDaTela();
@@ -251,6 +254,18 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
           return reply(res, 200, await context.run(contextHeader, async () => registrarSql('fluig', body, () => fluigSqlArea.run(body))));
         }
         return reply(res, 200, await context.run(contextHeader, async () => fluigSqlArea.install(await jsonBody(req))));
+      }
+      if (url.pathname === '/api/apis/catalogo' && req.method === 'GET') {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        return reply(res, 200, apisArea.catalogo());
+      }
+      if (req.method === 'POST' && url.pathname === '/api/apis/chamar') {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const contextHeader = req.headers['x-fluigctl-context'];
+        const body = await jsonBody(req, 1536 * 1024);
+        return reply(res, 200, await context.run(contextHeader, async () => apisArea.chamar(body)));
       }
       if (req.method === 'POST' && url.pathname === '/api/atividade') {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -466,6 +481,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         settings.close();
         rmServers.close();
         fluigSqlArea.close();
+        apisArea.close();
         await new Promise<void>((resolve, reject) => {
           server.close((error) => error ? reject(error) : resolve());
           server.closeAllConnections();

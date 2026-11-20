@@ -85,7 +85,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 
 | | |
 |---|---|
-| `ui` (a tela local: Arquivos, Integrações, Consulta SQL, Qualidade, Solicitações, Servidor, Pendentes, Atividade e Conexões) | pronto; testada no navegador com servidores simulados, e partes com o homolog da Cetenco |
+| `ui` (a tela local: Arquivos, Integrações, Consulta SQL, Qualidade, Solicitações, Servidor (com as APIs do Fluig), Pendentes, Atividade e Conexões) | pronto; testada no navegador com servidores simulados, e partes com o homolog da Cetenco |
 | `request find --campo` (achar a solicitação pelo valor de um campo do formulário) e `process open-requests` (abertas por versão do processo) | pronto |
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
@@ -1190,6 +1190,39 @@ resultado mostra as primeiras 200 linhas e exporta CSV (`;`, UTF-8, com a prote�
   sensíveis. Quem grava é o servidor local, depois de executar; o que foi bloqueado (produção) ou pediu instalar o dataset
   não entra. SQL de mais de 20 mil caracteres é guardado cortado e não pode ser reaberto. *Limpar histórico* apaga o
   arquivo. O histórico é só da tela: o `fluigctl sql run` do terminal não grava nele.
+
+## APIs do Fluig, como um cliente de requisições (`fluigctl api` e a aba "APIs do Fluig")
+
+Para chamar à mão um endpoint do Fluig (o que se faria no Postman), sem copiar cookie nem senha: o fluigctl abre a
+sessão da conexão cadastrada e manda o cookie; a pessoa só escolhe o servidor e o que enviar.
+
+```sh
+fluigctl api list [--grupo <nome>] [--json]        # o mapa de endpoints: id, método, caminho e se lê ou escreve
+fluigctl api show <id>                             # caminho, parâmetros e um exemplo de corpo
+fluigctl api call GET /process-management/api/v2/requests --query processInstanceId=14693 --server cetenco-hml
+fluigctl api call dataset-consultar --server cetenco-hml --body-file consulta.json
+fluigctl api call solicitacao-abrir --param processId=compras --server cetenco-hml --body-file abrir.json --dry-run
+```
+
+- O mapa traz o que o próprio fluigctl chama (sessão, consulta e código de dataset, solicitações, documento ativo, eventos
+  globais, mecanismos) e o que vem da documentação pública do Fluig (processos, tarefas), marcado "da documentação": esse
+  não foi exercitado aqui, então confira a resposta na sua versão. Os serviços SOAP entram só pelo contrato (`?wsdl`).
+- Qualquer outro caminho serve: `api call <MÉTODO> <caminho>`. O caminho é o do servidor, começa em `/`, e a chamada só
+  vai para o endereço da conexão (endereço completo, `//`, `..` e cabeçalho `Cookie` são recusados).
+- **Leitura é livre**, em produção também: `GET`/`HEAD`/`OPTIONS` e as consultas que o mapa marca como leitura (a consulta
+  de dataset é um `POST` e lê; ela executa o script do dataset, então um dataset que escreve, escreve). Tudo o mais é
+  escrita: `--dry-run` mostra a chamada sem enviar e, em produção, o envio pede a **senha digitada** no terminal (fora de produção, escrever é livre). Um
+  agente lê e simula; em produção (e em qualquer servidor, com a política `todas`) ele não escreve, e como o `api call` não
+  tem proposta, essa escrita fica com a pessoa.
+- A resposta mostra status, tempo e tamanho; o corpo JSON sai formatado, acima de 2 MB é cortado e conteúdo binário não é
+  impresso. Status 400 ou mais sai com código 7. `--json` imprime só um JSON; `--out` grava o corpo num arquivo.
+- No diário (Atividade) fica o método e o caminho, nunca o corpo, os cabeçalhos nem os parâmetros.
+
+A aba **APIs do Fluig** (menu Servidor) é o mesmo cliente na tela: o mapa de endpoints à esquerda (com filtro), a
+requisição à direita (método, caminho, parâmetros, cabeçalhos, corpo) e a resposta abaixo, com abas de corpo,
+cabeçalhos e a requisição enviada. Usa a Conexão Fluig do Contexto. Escrever fora de produção é livre; em
+produção a tela não escreve e mostra o comando do terminal. "Copiar como comando fluigctl" leva a chamada para o
+terminal. O histórico de chamadas fica só no navegador, sem corpo nem cabeçalhos.
 
 ## Conferir o código antes de publicar (`fluigctl lint`)
 

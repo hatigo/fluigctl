@@ -65,6 +65,7 @@ import { baixarStyleGuide, diretorioDoCache } from './form/style-guide.js';
 import type { ContextoPreview, ModoPreview } from './form/frame-api.js';
 import { runWebApp } from './web/session.js';
 import { USO_DB, comandoDb } from './commands/db.js';
+import { USO_API, comandoApi } from './commands/api.js';
 import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_ACTIVITY, comandoActivity } from './commands/activity.js';
 import { USO_ASK, comandoAsk, comandoQuestions } from './commands/ask.js';
@@ -193,6 +194,7 @@ ${USO_RM}
 ${USO_DB}
 
 ${USO_SQL}
+${USO_API}
 
 ${USO_LINT}
 ${USO_CONTEXT}
@@ -1740,6 +1742,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'sentence') return comandoSentence(argv.slice(1));
   if (comando === 'db') return comandoDb(argv.slice(1));
   if (comando === 'sql') return comandoSql(argv.slice(1));
+  if (comando === 'api') return comandoApi(argv.slice(1));
   if (comando === 'skill') return comandoSkill(argv.slice(1));
   if (comando === 'diagram') return comandoDiagram(argv.slice(1));
   if (comando === 'form') return comandoForm(argv.slice(1));
@@ -1785,7 +1788,9 @@ async function comDiario(argv: string[]): Promise<void> {
     const aprovacao = lerPolitica().aprovacao;
     const producao = servidorEhProducao(d.servidor);
     if (aprovacao === 'todas' || (aprovacao === 'producao' && producao)) {
-      const erro = new ErroFluigctl(`esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa, propõe. Proponha com: fluigctl propose ${argv.join(' ')}  — e peça para ela aprovar em fluigctl ui → Pendentes (em produção, com a senha digitada)`, 5);
+      const erro = new ErroFluigctl(d.comando === 'api call'
+        ? `esta chamada escreve ${producao ? 'em produção ' : ''}e é da pessoa: um agente não a executa (o api call não tem proposta). Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs`
+        : `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa, propõe. Proponha com: fluigctl propose ${argv.join(' ')}  — e peça para ela aprovar em fluigctl ui → Pendentes (em produção, com a senha digitada)`, 5);
       registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: `exige aprovação da pessoa (${producao ? 'produção' : 'política todas'})`, ms: 0 });
       throw erro;
     }

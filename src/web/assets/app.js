@@ -5,6 +5,7 @@ import { initDiag } from '/diag.js';
 import { initAtividade } from '/atividade.js';
 import { initAlteracoes } from '/alteracoes.js';
 import { initPendentes } from '/pendentes.js';
+import { initApis } from '/apis.js';
 import { initParaAgente } from '/para-agente.js';
 import { initDatasetImport } from '/import.js';
 import { initWorkbench } from '/workbench.js';
@@ -32,7 +33,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let alteracoesArea = null, rmArea = null, sqlArea = null, diagArea = null, atividadeArea = null, pendentesArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
+  let alteracoesArea = null, rmArea = null, sqlArea = null, diagArea = null, atividadeArea = null, pendentesArea = null, apisArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -277,7 +278,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|alteracoes|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|diag|propostas|tarefas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|alteracoes|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|apis|diag|propostas|tarefas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -1109,6 +1110,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     rmArea?.contextChanged(previous, next);
     if (!previous) rmArea?.carregarServidores();
     sqlArea?.contextChanged();
+    apisArea?.contextChanged();
     if (previous && (previous.server !== next.server || previous.project.id !== next.project.id)) { diagArea?.contextChanged(); pendentesArea?.contextChanged(); }
     if (previous && previous.revision !== next.revision) closeFormPreview();
     if (previous && previous.revision !== next.revision) {
@@ -1619,6 +1621,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   diagArea = initDiag({ $, api, context: () => workspace?.server });
   initParaAgente({ $, api, aoEnviar: () => pendentesArea?.recarregar() });
   $('pedir-revisao').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'revisar', arquivo: selected, ...(workspace?.server ? { servidor: workspace.server } : {}) } })));
+  apisArea = initApis({ $, api, askConfirmation, conexao: () => workspace?.server });
   pendentesArea = initPendentes({ $, api, conexao: () => workspace?.server, projeto: () => workspace?.project.path });
   atividadeArea = initAtividade({ $, api, ehProducao: (nome) => !!catalogServers?.servers.find((s) => s.name === nome)?.prod });
   rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });
@@ -1748,7 +1751,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   }
   operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt, history: async () => (await api('/api/operations/history')).entries });
   updateReceiptNavigation();
-  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'mudancas', 'pendentes', 'atividade', 'servers'];
+  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'apis', 'mudancas', 'pendentes', 'atividade', 'servers'];
   const areasDeDiagnostico = ['qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'mudancas'];
   function showArea(area, options = {}) {
     if (area !== currentArea) clearStaleError();
@@ -1767,6 +1770,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     // Receipt return passes refresh:false so it never re-reads RM metadata/locals.
     if (area === 'rm' && options.refresh !== false) rmArea.showFeatures();
     if (area === 'sql') sqlArea?.show();
+    if (area === 'apis') apisArea?.show();
     if (area === 'atividade') atividadeArea?.show(); else atividadeArea?.hide();
     if (area === 'pendentes') pendentesArea?.show(); else pendentesArea?.hide();
     if (areasDeDiagnostico.includes(area)) diagArea?.show(area); else diagArea?.hide();

@@ -54,6 +54,7 @@
       <button id="servidor-lentas-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-lentas-panel" tabindex="-1">Integrações lentas</button>
       <button id="servidor-comparar-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-comparar-panel" tabindex="-1">Comparar servidores</button>
       <button id="servidor-dataset-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-dataset-panel" tabindex="-1">Rodar dataset</button>
+      <button id="apis-tab" type="button" role="tab" aria-selected="false" aria-controls="apis-panel" tabindex="-1">APIs do Fluig</button>
       <button id="mudancas-tab" type="button" role="tab" aria-selected="false" aria-controls="mudancas-panel" tabindex="-1">Publicar mudanças</button>
     </div>
     <span class="nav-group-label" aria-hidden="true">ACOMPANHAR</span>
@@ -534,6 +535,51 @@
           <label id="mud-senha-rotulo" hidden>Senha de produção, para publicar<input id="mud-senha" type="password" autocomplete="off" spellcheck="false" maxlength="4096"></label>
           <p><button id="mud-publicar" type="button" class="button-small button-primary" disabled>Publicar</button></p>
           <p id="mud-resultado" class="feedback" role="status" aria-live="polite" hidden></p>
+        </div>
+      </div>
+    </section>
+    <section id="apis-panel" role="tabpanel" aria-labelledby="apis-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>APIs do Fluig</h1><p>Chame os endpoints do Fluig à mão, como num cliente de requisições, com a sessão da conexão escolhida no Contexto (você nunca informa credencial). Ler é livre, em produção também. Uma chamada que escreve pede confirmação, e em produção só o terminal escreve, com a senha digitada. Tudo fica na aba Atividade.</p></div></div>
+      <div class="apis-layout">
+        <aside class="apis-mapa-box" aria-label="Mapa de endpoints">
+          <label class="apis-filtro">Endpoints<input id="apis-filtro" type="search" placeholder="Filtrar por nome, caminho ou grupo" autocomplete="off" spellcheck="false"></label>
+          <ul id="apis-mapa" class="apis-lista"></ul>
+          <p id="apis-vazio" class="empty-state" hidden>Nenhum endpoint combina com o filtro. Você ainda pode digitar um caminho à direita.</p>
+          <details class="sql-box" open>
+            <summary>Chamadas recentes</summary>
+            <ul id="apis-historico" class="apis-lista"></ul>
+            <p id="apis-historico-vazio" class="directory-note">Nada ainda. O histórico fica só neste navegador e não guarda corpo nem cabeçalhos.</p>
+            <button id="apis-historico-limpar" type="button" class="button-small" hidden>Limpar histórico</button>
+          </details>
+        </aside>
+        <div class="apis-trabalho">
+          <p class="apis-conexao"><span class="eyebrow">CONEXÃO</span> <span id="apis-servidor" class="badge">Escolha uma Conexão Fluig no Contexto</span> <span id="apis-efeito" class="badge" data-tone="good">Só lê</span></p>
+          <p id="apis-entrada" class="directory-note" hidden></p>
+          <div class="apis-linha">
+            <select id="apis-metodo" aria-label="Método"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select>
+            <input id="apis-caminho" type="text" placeholder="/process-management/api/v2/requests" aria-label="Caminho no servidor" spellcheck="false" autocomplete="off" autocapitalize="off">
+            <button id="apis-enviar" type="button" class="button-primary" disabled title="Enviar (Enter no caminho ou Ctrl+Enter no corpo)">Enviar</button>
+          </div>
+          <div id="apis-editor-abas" role="tablist" class="apis-abas" aria-label="Partes da requisição">
+            <button type="button" role="tab" data-aba="query" aria-selected="true">Parâmetros</button>
+            <button type="button" role="tab" data-aba="cabecalhos" aria-selected="false">Cabeçalhos</button>
+            <button type="button" role="tab" data-aba="corpo" aria-selected="false">Corpo</button>
+          </div>
+          <div id="apis-aba-query"><ul id="apis-query" class="apis-kvs"></ul><button id="apis-add-query" type="button" class="button-small">Adicionar parâmetro</button></div>
+          <div id="apis-aba-cabecalhos" hidden><ul id="apis-cabecalhos" class="apis-kvs"></ul><button id="apis-add-cabecalho" type="button" class="button-small">Adicionar cabeçalho</button><p class="directory-note">O Cookie da sessão é do fluigctl; o Content-Type sai sozinho conforme o corpo.</p></div>
+          <div id="apis-aba-corpo" hidden><textarea id="apis-corpo" rows="10" spellcheck="false" aria-label="Corpo da requisição" placeholder="JSON ou XML (não vale para GET)"></textarea><button id="apis-formatar" type="button" class="button-small">Formatar JSON</button></div>
+          <p><button id="apis-copiar-comando" type="button" class="button-small">Copiar como comando fluigctl</button></p>
+          <p id="apis-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha um endpoint ao lado ou digite um caminho.</p>
+          <div id="apis-resposta" hidden>
+            <div id="apis-resposta-topo" class="apis-topo"></div>
+            <div id="apis-abas" role="tablist" class="apis-abas" aria-label="Partes da resposta">
+              <button type="button" role="tab" data-aba="corpo" aria-selected="true">Corpo</button>
+              <button type="button" role="tab" data-aba="cabecalhos" aria-selected="false">Cabeçalhos</button>
+              <button type="button" role="tab" data-aba="requisicao" aria-selected="false">Requisição enviada</button>
+              <span class="apis-acoes"><button id="apis-copiar-resposta" type="button" class="button-small">Copiar</button><button id="apis-baixar-resposta" type="button" class="button-small">Baixar</button></span>
+            </div>
+            <div id="apis-resposta-corpo"></div>
+          </div>
         </div>
       </div>
     </section>

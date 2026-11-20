@@ -2,6 +2,8 @@ import { appendFileSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, r
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { efeitoDosOperandos } from './fluig/api-catalogo.js';
+
 /**
  * O diário de execução: uma linha por comando do `fluigctl`, de quem for (agente, pessoa ou a tela), para que a pessoa veja e analise o
  * que está sendo feito. Fica por usuário, em `$XDG_STATE_HOME/fluigctl/atividade/diario.jsonl` (arquivo 0600, pasta 0700).
@@ -47,10 +49,10 @@ export function detectarAtor(ambiente: NodeJS.ProcessEnv = process.env, stdinEhT
   return stdinEhTerminal ? 'humano' : 'agente';
 }
 
-const SENSIVEIS = new Set(['query', 'campo', 'field', 'param', 'comentario', 'comment', 'motivo', 'password', 'senha', 'token', 'secret', 'valor', 'value', 'description', 'title', 'observacao', 'nota', 'sql']);
+const SENSIVEIS = new Set(['query', 'campo', 'field', 'param', 'comentario', 'comment', 'motivo', 'password', 'senha', 'token', 'secret', 'valor', 'value', 'body', 'header', 'description', 'title', 'observacao', 'nota', 'sql']);
 /** Opções cujo valor é um nome ou um número, e por isso aparece no diário. */
 const COM_VALOR = new Set(['server', 's', 'rm', 'from', 'to', 'process', 'status', 'solicitante', 'versao', 'desde', 'ate', 'limite', 'limit', 'since', 'file', 'xlsx', 'dir', 'forms', 'lane', 'persistence-type', 'dataset-name', 'document-id', 'parent-id', 'coligada', 'application', 'para', 'de', 'sep', 'parada-ha', 'principal', 'after', 'before', 'tipo']);
-const COM_SUBCOMANDO = new Set(['server', 'rm', 'sentence', 'db', 'sql', 'skill', 'diagram', 'form', 'group', 'process', 'dataset', 'request', 'logs', 'push', 'pull', 'script', 'mechanism', 'propose', 'proposals', 'questions', 'inbox', 'policy']);
+const COM_SUBCOMANDO = new Set(['server', 'rm', 'sentence', 'db', 'sql', 'skill', 'diagram', 'form', 'group', 'process', 'dataset', 'request', 'logs', 'push', 'pull', 'script', 'mechanism', 'propose', 'proposals', 'questions', 'inbox', 'policy', 'api']);
 
 const ESCRITA_NO_SERVIDOR = [/^push /, /^process release/, /^request (move|cancel|start)/, /^logs install/, /^sql install/, /^group (add|add-member)/];
 const ESCRITA_EM_CONFIG = [/^policy$/, /^server (add|rm|set-prod|import)/, /^rm (add|rm|password|set-prod)/, /^skill (install|uninstall)/, /^request prazos (set|add|rm|remove|reset)/];
@@ -93,7 +95,7 @@ export function descreverComando(argv: readonly string[]): { comando: string; ef
   const servidor = valores.get('server') ?? valores.get('s') ?? valores.get('rm') ?? (valores.get('from') && valores.get('to') ? `${valores.get('from')}→${valores.get('to')}` : valores.get('from'));
   return {
     comando,
-    efeito: efeitoDoComando(comando),
+    efeito: comando === 'api call' ? efeitoDosOperandos(operandos) : efeitoDoComando(comando),
     simulacao: argv.includes('--dry-run'),
     ...(servidor ? { servidor } : {}),
     args: curto([...operandos.slice(0, 3), ...opcoes].join(' '), 300),
