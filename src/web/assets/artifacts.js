@@ -89,7 +89,7 @@ export function initArtifactPublisher({ api, askConfirmation, askOptions, notice
         fields: [
           { id: 'parentId', label: 'Pasta-mãe (documentId)', type: 'number', min: 1, value: plan.criacao.pasta },
           { id: 'datasetName', label: 'Dataset', type: 'text', maxlength: 128, value: plan.criacao.dataset },
-          { id: 'persistenceType', label: 'Persistência', type: 'select', value: plan.criacao.persistencia, options: [{ value: 'form', label: 'Formulário' }, { value: 'list', label: 'Lista' }] },
+          { id: 'persistenceType', label: 'Persistência', type: 'select', value: plan.criacao.persistencia, options: [{ value: 'list', label: 'Lista: com tabela no banco (recomendado)' }, { value: 'form', label: 'Formulário: SEM tabela no banco (consulta por documentid não funciona)' }] },
         ],
       });
       if (!values) {

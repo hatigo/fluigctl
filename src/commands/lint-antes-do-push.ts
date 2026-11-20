@@ -19,7 +19,7 @@ type Entrada = { arquivo: string; classe: Classe };
 
 const OPCOES = {
   server: { type: 'string', short: 's' }, workflow: { type: 'string' }, description: { type: 'string' }, 'document-id': { type: 'string' },
-  'parent-id': { type: 'string' }, 'dataset-name': { type: 'string' }, 'persistence-type': { type: 'string' }, 'description-field': { type: 'string' },
+  'parent-id': { type: 'string' }, 'dataset-name': { type: 'string' }, 'persistence-type': { type: 'string' }, 'sem-tabela': { type: 'boolean' }, 'description-field': { type: 'string' },
   principal: { type: 'string' }, 'save-export': { type: 'string' }, base: { type: 'string' }, 'save-xml': { type: 'string' }, name: { type: 'string' },
   'dry-run': { type: 'boolean' }, create: { type: 'boolean' }, 'no-release': { type: 'boolean' }, 'new-version': { type: 'boolean' }, 'keep-version': { type: 'boolean' },
 } as const;

@@ -41,7 +41,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
         form: (async (o: { dryRun?: boolean; create?: boolean; parentId?: number; datasetName?: string; persistenceType?: string }) => {
           publicacoes.push(`form ${o.dryRun ? 'dry' : 'real'}${o.create ? `+create@${o.parentId}` : ''}`);
           if (!o.create) throw new ErroFluigctl('o formulário "formNovo" não existe neste servidor. Para criá-lo: --create', 6);
-          return { nome: 'formNovo', acao: 'create', anexos: 1, eventos: 0, avisos: [], criacao: { pasta: o.parentId, dataset: o.datasetName ?? 'dsformNovo', persistencia: o.persistenceType ?? 'form' } };
+          return { nome: 'formNovo', acao: 'create', anexos: 1, eventos: 0, avisos: [], criacao: { pasta: o.parentId, dataset: o.datasetName ?? 'dsformNovo', persistencia: o.persistenceType ?? 'list' } };
         }) as never,
         process: (async (o: { processId: string; dryRun?: boolean }) => { publicacoes.push(`process ${o.dryRun ? 'dry' : 'real'} ${o.processId}`); return { alterados: ['p.servicetask1'], iguais: [], semScriptLocal: [], semEventoNoServidor: [], publicado: true, liberado: true, processId: o.processId }; }) as never,
       },

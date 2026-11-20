@@ -446,6 +446,7 @@ close).
 ```sh
 fluigctl form bootstrap --server <servidor>
 fluigctl form open forms/formNovo --server <servidor>   # habilita datasets reais
+fluigctl form check --server <servidor>                 # só leitura: formulários do servidor sem tabela no banco (COD_LISTA 0)
 ```
 
 Quando o cache existe (populado por `form bootstrap --server <alias>`), o
@@ -818,8 +819,16 @@ Criar artefato novo é sempre explícito:
 ```sh
 fluigctl push dataset datasets/dsNovo.js --server cetenco-hml --create --description "Novo"
 fluigctl push form forms/formNovo --server cetenco-hml \
-  --create --parent-id 5 --dataset-name dsformNovo --persistence-type form
+  --create --parent-id 5 --dataset-name dsformNovo
 ```
+
+Um formulário novo nasce com persistência **`list`** (com tabela no banco), e `--persistence-type` é opcional. O motivo: com `form` o
+formulário fica sem tabela (`COD_LISTA 0`, nenhuma `ML001xxx`), o dataset dele não expõe `documentid`, `tableid` e `id`, e a consulta por
+`documentid` e `tablename` é ignorada e devolve as linhas de todas as solicitações (foi assim que o reembolso da Cetenco, em produção, mandou
+um e-mail com os itens de todas as solicitações). A persistência só se escolhe na criação. Por isso `--persistence-type form` é **recusado**,
+até no `--dry-run`, a menos que você confirme com `--sem-tabela`. O `--dry-run` mostra a persistência que será usada. Depois de criar de
+verdade, o fluigctl lê o `metaListId` do documento novo (a mesma listagem do push, sem permissão nova) e **falha** se vier `0`; se o
+servidor não informar, avisa que não conferiu. Para achar formulários já criados sem tabela em um servidor: `fluigctl form check --server <nome>` (só leitura).
 
 ### 3. Produção
 
@@ -921,9 +930,10 @@ descritor vazio renomeava o formulário e apagava o descritor (o 392 do HML usa
 `--description-field`. O dry-run mostra o nome e o descritor que vão.
 
 Com duas correspondências, o push para e lista os candidatos. Sem nenhuma,
-pede `--create` com `--parent-id`, `--dataset-name` e `--persistence-type` —
-nada disso é adivinhado, porque `persistenceType` não existe na operação de
-atualização e um erro na criação não tem conserto por essa via.
+pede `--create` (a pasta-mãe, o nome do dataset e a persistência `list` valem por
+padrão quando não há dúvida; `--parent-id` e `--dataset-name` mandam sobre eles) —
+a pasta e a persistência não se corrigem depois, porque `persistenceType` não
+existe na operação de atualização e um erro na criação não tem conserto por essa via.
 
 ### Versão
 
@@ -1565,7 +1575,7 @@ simulada antes, e em produção pede a senha digitada.
   senão mantém a ativa); formulário que **não existe** no servidor é criado numa pasta que **você escolhe**, sempre:
   a simulação pede a pasta e mostra a árvore de pastas do servidor para navegar (só lê, vale em produção sem senha); com a pasta escolhida ela mostra
   onde seria criado (pasta, dataset e tipo; nada disso se corrige depois por atualização). Na mesma caixa você pode dar o **nome do dataset**
-  (vazio = `ds<nome>`) e escolher o **tipo** (formulário, o padrão do Studio, ou lista, que ainda não foi testado num servidor real e a simulação avisa).
+  (vazio = `ds<nome>`) e escolher o **tipo**: **lista** (com tabela no banco, o padrão) ou formulário (**sem** tabela: a consulta por `documentid` não funciona; só vale se você escolher de propósito). A lista ainda não foi validada em criação real por esta tela e a simulação avisa; depois de criar, o fluigctl confere que o formulário ficou com tabela e falha se não ficou.
   **Widget e layout** sobem como `.war` (a instalação é assíncrona).
   O que a simulação não resolve (formulário publicado ilegível, para escolher a versão) segue pelo terminal, com o comando na lista.
   Se o diagrama aponta para um formulário que só existe em outro servidor (o id do formulário muda de ambiente), o item falha com a
@@ -1946,7 +1956,7 @@ formulário no destino, o push recusa.
 
 ```sh
 fluigctl push form forms/formTesteFluigctl --server cetenco-hml \
-  --create --parent-id <pasta> --dataset-name dsformTesteFluigctl --persistence-type form
+  --create --parent-id <pasta> --dataset-name dsformTesteFluigctl
 ```
 
 Ponha o documentId devolvido no `cardIndex` do `BpmnProcess` (no Studio:

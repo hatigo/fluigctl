@@ -115,13 +115,19 @@ exercised in a real browser.
 `persistenceType` and the parent folder cannot be changed after the form is
 created. Without flags, `push form --create` takes the folder where all of the
 server's forms are (it refuses when they are in more than one and lists them),
-the dataset `ds<nome>` and the persistence Studio uses (`form`), and prints
-what it took. Read it in the dry-run:
+the dataset `ds<nome>` and the persistence `list` (a table in the database), and
+prints what it took. Read it in the dry-run. **Never create a form with
+`--persistence-type form`**: it has no table (`COD_LISTA 0`), so queries by
+`documentid` and `tablename` are ignored and return every request's rows (a real
+production incident). The command refuses `form` unless `--sem-tabela` is given;
+do not add that flag on your own. After a real `--create` it reads the new
+document's `metaListId` and fails if it is 0. `fluigctl form check --server <nome>`
+(read-only) lists the forms already created without a table:
 
 ```sh
 fluigctl push form forms/formNovo --server <servidor> --create --dry-run
 fluigctl push form forms/formNovo --server <servidor> --create \
-  [--parent-id <pasta>] [--dataset-name dsformNovo] [--persistence-type form]
+  [--parent-id <pasta>] [--dataset-name dsformNovo]
 ```
 
 A new process links to it by name: `fluigctl diagram new <processId> --name

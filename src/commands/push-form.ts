@@ -19,9 +19,15 @@ import { camposDoHtml } from './changed.js';
  * REST diz o inverso. Como aqui falamos SOAP, seguimos a documentação SOAP.
  * Conferido no localdev (2026-10-07) para o 0: o formulário criado fica como o
  * que o Studio cria (metaListId 0, tipo 4) e serve de formulário de processo,
- * com dataset e validateForm funcionando. O 1 (lista) não foi testado. Escolher
- * errado não é corrigível por update — `persistenceType` não existe na operação
- * de atualização.
+ * com dataset e validateForm funcionando — mas SEM tabela no banco (COD_LISTA 0,
+ * nenhuma ML001xxx). Sem tabela o dataset do formulário não expõe documentid,
+ * tableid e id, e consulta por documentid/tablename é ignorada e devolve as linhas
+ * de todas as solicitações (incidente de produção na Cetenco, 2026-11). Por isso o
+ * padrão é `list` (com tabela) e `form` só passa com --sem-tabela. Escolher errado
+ * não é corrigível por update — `persistenceType` não existe na operação de
+ * atualização. O `list` foi medido uma vez no homolog da Cetenco (metaListId 86 no
+ * README), mas o fluigctl só o dá como certo por criação conferida: depois de criar,
+ * `conferirTabela` lê o metaListId do documento novo e falha se vier 0.
  */
 const PERSISTENCE_TYPE = { form: 0, list: 1 } as const;
 
@@ -33,7 +39,10 @@ export interface OpcoesPushForm {
   create?: boolean;
   parentId?: number;
   datasetName?: string;
+  /** Padrão `list` (formulário com tabela no banco). */
   persistenceType?: 'form' | 'list';
+  /** Confirma criar com persistência `form` (sem tabela no banco). Sem isso, `form` é recusado. */
+  semTabela?: boolean;
   descriptionField?: string;
   /**
    * Descrição (nome) do formulário no servidor. Num update, sem ela vale a que o
@@ -61,6 +70,11 @@ export interface ResultadoPushForm {
   descritorEnviado?: string;
   /** Numa criação: onde e como o formulário é (ou seria) criado. */
   criacao?: { pasta: number; dataset: string; persistencia: 'form' | 'list' };
+  /**
+   * Numa criação de verdade: o que o servidor devolveu para o documento novo. `metaListId` é o id da tabela do formulário (0 = sem
+   * tabela); `conferido` é false quando o servidor não listou o documento ou não informou o id (então há um aviso).
+   */
+  tabela?: { metaListId?: number; conferido: boolean };
   /** Num update: os campos do HTML local que o formulário publicado não tem. */
   camposNovos?: string[];
   /** Num update: o arquivo principal como está publicado (bytes crus), para revisar a mudança. */
@@ -161,17 +175,33 @@ export async function pushForm(opcoes: OpcoesPushForm): Promise<ResultadoPushFor
         6,
       );
     }
+    const persistencia = opcoes.persistenceType ?? 'list';
+    if (persistencia === 'form' && !opcoes.semTabela) {
+      throw new ErroFluigctl(
+        `--persistence-type form recusado: o formulário ficaria sem tabela no banco (COD_LISTA 0) e as consultas por documentid e ` +
+          `tablename deixariam de funcionar — o dataset do formulário devolveria as linhas de todas as solicitações. A persistência ` +
+          `só se escolhe na criação e não se corrige por atualização. Use o padrão (list, com tabela) ou, se é isso mesmo que se ` +
+          `quer, confirme com --sem-tabela.`,
+        2,
+      );
+    }
     criacao = {
       pasta: opcoes.parentId ?? pastaDosFormularios(catalogo, fonte.nome),
       dataset,
-      persistencia: opcoes.persistenceType ?? 'form',
+      persistencia,
     };
     const assumidos = [
       opcoes.parentId === undefined ? `pasta ${criacao.pasta} (a dos formulários do servidor)` : '',
       opcoes.datasetName === undefined ? `dataset ${dataset}` : '',
-      opcoes.persistenceType === undefined ? 'persistência form (a do Studio)' : '',
+      opcoes.persistenceType === undefined ? 'persistência list (com tabela no banco)' : '',
     ].filter(Boolean);
     if (assumidos.length) decisao.avisos.push(`sem flag, vale: ${assumidos.join(', ')}`);
+    if (persistencia === 'form') {
+      decisao.avisos.push(
+        'ATENÇÃO: persistência form (--sem-tabela): o formulário fica SEM tabela no banco; consulta por documentid e tablename não funciona ' +
+          'e não há como corrigir depois por atualização.',
+      );
+    }
   }
 
   // Nome e campo descritor num update: os do servidor, a menos que o usuário peça outro. O web
@@ -309,5 +339,38 @@ export async function pushForm(opcoes: OpcoesPushForm): Promise<ResultadoPushFor
     persistenceType: PERSISTENCE_TYPE[criacao!.persistencia],
   }).catch(traduzir);
 
-  return { ...base, acao: 'create', documentId, criacao: criacao! };
+  const tabela = await conferirTabela(cliente, documentId, criacao!.persistencia, base.avisos);
+  return { ...base, acao: 'create', documentId, criacao: criacao!, tabela };
+}
+
+/**
+ * Depois de criar com `list`, confere no servidor (o mesmo getCardIndexesWithoutApprover do push, sem permissão nova) que o documento
+ * ficou com tabela: metaListId 0 é o formulário sem tabela, e falha com o documentId para quem for refazer. Se o servidor não listar o
+ * documento ou não informar o id, não dá para afirmar nada: avisa em vez de dar por conferido.
+ */
+async function conferirTabela(
+  cliente: { listForms(): Promise<{ documentId: number; metaListId?: number }[]> },
+  documentId: number,
+  persistencia: 'form' | 'list',
+  avisos: string[],
+): Promise<{ metaListId?: number; conferido: boolean }> {
+  // Com --sem-tabela o formulário nasce sem tabela de propósito: não há o que conferir (o aviso já foi dado).
+  if (persistencia === 'form') return { conferido: false };
+  let metaListId: number | undefined;
+  try {
+    metaListId = (await cliente.listForms()).find((f) => f.documentId === documentId)?.metaListId;
+  } catch { /* a conferência é uma leitura: se falhar, vira aviso abaixo */ }
+  if (metaListId === undefined) {
+    avisos.push(`não deu para conferir no servidor se o formulário ${documentId} ficou com tabela (o servidor não informou o metaListId): confira com fluigctl form check`);
+    return { conferido: false };
+  }
+  if (metaListId === 0) {
+    throw new ErroFluigctl(
+      `o formulário foi criado (documentId ${documentId}), mas SEM tabela no banco: o servidor devolveu metaListId 0 apesar de ` +
+        `--persistence-type list. Consultas por documentid e tablename não vão funcionar nele. A persistência não se corrige por ` +
+        `atualização: apague o formulário ${documentId} no servidor e crie de novo.`,
+      7,
+    );
+  }
+  return { metaListId, conferido: true };
 }

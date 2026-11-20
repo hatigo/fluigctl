@@ -24,6 +24,7 @@ import { pushDataset } from './commands/push-dataset.js';
 import { pushDiagram } from './commands/push-diagram.js';
 import { eventIdDoArquivo, pushEvent } from './commands/push-event.js';
 import { pushForm } from './commands/push-form.js';
+import { formCheck, textoDoFormCheck } from './commands/form-check.js';
 import { mecanismoIdDoArquivo, pushMechanism } from './commands/push-mechanism.js';
 import { pushProcess } from './commands/push-process.js';
 import { pushWcm } from './commands/push-wcm.js';
@@ -132,6 +133,9 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       name="form"); tipos text, textarea, number, date, email, select e radio, com as
       opções no tipo: decisao!:radio(aprovado=Aprovar|reprovado=Reprovar):Decisão;
       o ! marca obrigatório e gera events/validateForm.js; publica-se com push form --create
+  fluigctl form check --server <nome> [--json]
+      só leitura: lista os formulários do servidor sem tabela no banco (metaListId/COD_LISTA 0), onde consulta por
+      documentid e tablename não funciona; criados com persistência form, só se corrigem recriando o formulário
   fluigctl form bootstrap --server <nome>
       baixa uma vez o Style Guide do servidor para o cache local (~/.local/state/fluigctl/form/styleguide);
       o form open lê tudo daí, sem depender do servidor aberto
@@ -229,7 +233,9 @@ ${USO_PULL_ALL}
   fluigctl push dataset <arquivo.js> --server <nome> [--create] [--description D] [--dry-run]
   fluigctl push form <pasta/> --server <nome> [--document-id N] [--principal A] [--description D]
                               (--keep-version | --new-version) [--dry-run]
-                              [--create [--parent-id N] [--dataset-name D] [--persistence-type form|list]]
+                              [--create [--parent-id N] [--dataset-name D] [--persistence-type list|form --sem-tabela]]
+      --create cria com persistência list (tabela no banco), o padrão; form (sem tabela) só passa com --sem-tabela. Depois
+      de criar, confere no servidor que o formulário ficou com tabela e falha se não ficou
   fluigctl push process <processId> --server <nome> [--workflow <pasta>] [--dry-run]
                               [--no-release] [--save-export <arquivo.xml>] [--base <export.xml>]
       publica os scripts de workflow/scripts/ num processo que já existe — pelo nome do
@@ -548,6 +554,7 @@ async function comandoPush(argv: string[]): Promise<void> {
       'parent-id': { type: 'string' },
       'dataset-name': { type: 'string' },
       'persistence-type': { type: 'string' },
+      'sem-tabela': { type: 'boolean', default: false },
       'description-field': { type: 'string' },
       principal: { type: 'string' },
       'new-version': { type: 'boolean', default: false },
@@ -609,6 +616,7 @@ type ValoresPush = {
   'parent-id'?: string | undefined;
   'dataset-name'?: string | undefined;
   'persistence-type'?: string | undefined;
+  'sem-tabela'?: boolean | undefined;
   'description-field'?: string | undefined;
   principal?: string | undefined;
   'new-version'?: boolean | undefined;
@@ -663,6 +671,7 @@ async function pushFormCli(values: ValoresPush, positionals: string[]): Promise<
     ...(parentId === undefined ? {} : { parentId }),
     ...(values['dataset-name'] === undefined ? {} : { datasetName: values['dataset-name'] }),
     ...(tipoPersistencia === undefined ? {} : { persistenceType: tipoPersistencia }),
+    ...(values['sem-tabela'] ? { semTabela: true } : {}),
     ...(values['description-field'] === undefined
       ? {}
       : { descriptionField: values['description-field'] }),
@@ -696,8 +705,9 @@ async function pushFormCli(values: ValoresPush, positionals: string[]): Promise<
   console.log(
     r.acao === 'update'
       ? `${r.nome} atualizado em ${alvo}, documentId ${r.documentId} — ${detalhe}.`
-      : `${r.nome} criado em ${alvo} com documentId ${r.documentId}, na pasta ${r.criacao!.pasta}, dataset ${r.criacao!.dataset} — ${detalhe}.`,
+      : `${r.nome} criado em ${alvo} com documentId ${r.documentId}, na pasta ${r.criacao!.pasta}, dataset ${r.criacao!.dataset}, persistência ${r.criacao!.persistencia} — ${detalhe}.`,
   );
+  if (r.acao === 'create' && r.tabela?.conferido) console.log(`conferido no servidor: o formulário ${r.documentId} tem tabela (metaListId ${r.tabela.metaListId}).`);
 }
 
 async function pushProcessCli(argv: string[]): Promise<void> {
@@ -1409,6 +1419,7 @@ async function comandoForm(argv: string[]): Promise<void> {
   const sub = argv[0];
   const uso =
     'uso: fluigctl form new <nome> --field <campo[!][:tipo[:Rótulo]]>... [--title T] [--forms <pasta>]\n' +
+    '     fluigctl form check --server <nome> [--json]\n' +
     '     fluigctl form bootstrap --server <nome>\n' +
     '     fluigctl form open <pasta-ou-html> [--no-open] [--foreground] [--server <nome>]\n' +
     '                          [--modo ADD|MOD|VIEW] [--atividade <n>] [--usuario <login>]\n' +
@@ -1430,6 +1441,16 @@ async function comandoForm(argv: string[]): Promise<void> {
     if (valor.length === 0) throw new ErroFluigctl('--usuario: informe um login não vazio', 2);
     return valor;
   };
+
+  if (sub === 'check') {
+    const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string' } } });
+    if (!values.server || positionals.length > 0) throw new ErroFluigctl(uso, 2);
+    const servidor = resolveServer(loadConfig(), values.server);
+    const resultado = await formCheck(servidor, resolvePassword(servidor));
+    if (saidaJson()) emitirJson({ servidor: values.server, total: resultado.total, semTabela: resultado.semTabela, semInformacao: resultado.semInformacao });
+    else console.log(textoDoFormCheck(resultado, values.server));
+    return;
+  }
 
   if (sub === 'bootstrap') {
     const { values } = parseArgs({ args: argv.slice(1), options: { server: { type: 'string' } } });

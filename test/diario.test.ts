@@ -32,7 +32,7 @@ test('efeito: escrever no servidor, no projeto, na configuração, abrir sessão
   for (const c of ['server add', 'server rm', 'rm password', 'skill install', 'request prazos set']) assert.equal(efeitoDoComando(c), 'config', c);
   for (const c of ['pull dataset', 'pull all', 'dataset new', 'form new', 'diagram add', 'diagram undo', 'sentence pull', 'form bootstrap']) assert.equal(efeitoDoComando(c), 'arquivos', c);
   for (const c of ['ui', 'diagram open', 'form close', 'server ui']) assert.equal(efeitoDoComando(c), 'sessao', c);
-  for (const c of ['request diagnose', 'request stuck', 'request find', 'logs summary', 'sql run', 'lint', 'status', 'server ls', 'db fluig table', 'dataset run', 'diagram check', 'request prazos list', 'promote']) assert.equal(efeitoDoComando(c), 'leitura', c);
+  for (const c of ['request diagnose', 'request stuck', 'request find', 'logs summary', 'sql run', 'lint', 'status', 'server ls', 'db fluig table', 'dataset run', 'diagram check', 'request prazos list', 'promote', 'form check']) assert.equal(efeitoDoComando(c), 'leitura', c);
 });
 
 test('descrever: as palavras do comando, operandos curtos, o servidor e a simulação', () => {

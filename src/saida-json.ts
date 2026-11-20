@@ -8,7 +8,7 @@ const estado = { json: false };
 /** Comandos (as palavras do comando, como o diário as descreve) que usam a saída JSON geral. */
 export const COMANDOS_COM_JSON_GERAL = new Set([
   'server ls', 'server test', 'rm ls', 'rm test', 'skill', 'skill ls', 'changed', 'request prazos', 'policy',
-  'sentence ls', 'group ls', 'group show', 'process versions',
+  'sentence ls', 'group ls', 'group show', 'process versions', 'form check',
 ]);
 
 export const saidaJson = (): boolean => estado.json;

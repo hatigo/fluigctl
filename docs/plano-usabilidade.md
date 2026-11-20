@@ -100,4 +100,4 @@ pessoa escolhe, navegando nas pastas do servidor) e **5** (revisão, abaixo).
 
 - Alertas agendados (precisa decidir o canal de saída).
 - Distribuição do fluigctl para outras pessoas (pacote, README de instalação, versão).
-- O tipo lista de formulário novo (`persistenceType` lista) existe na tela mas nunca foi testado num servidor real.
+- O tipo lista de formulário novo (`persistenceType` lista) existe na tela mas nunca foi testado num servidor real. Desde 2026-11 é o padrão do `push form --create` (e `form` exige `--sem-tabela`, porque sem tabela as consultas por `documentid` voltam as linhas de todas as solicitações). Depois de criar, o fluigctl confere o `metaListId` do documento novo, mas essa conferência também só foi testada contra um Fluig de mentira: falta uma criação real, em servidor de teste escolhido pela pessoa, para dar o `list` como validado.

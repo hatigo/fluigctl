@@ -148,8 +148,8 @@ export function decideForm(entrada: EntradaDecisao): DecisaoForm {
 
   throw new ErroFluigctl(
     `o formulário "${nome}" não existe neste servidor. ` +
-      `Para criá-lo: --create --parent-id <pasta> --dataset-name <ds> ` +
-      `--persistence-type form|list`,
+      `Para criá-lo: --create [--parent-id <pasta>] [--dataset-name <ds>] ` +
+      `(a persistência é list, com tabela no banco; form exige --sem-tabela)`,
     6,
   );
 }

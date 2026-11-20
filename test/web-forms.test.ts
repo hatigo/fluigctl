@@ -19,7 +19,7 @@ async function fixture(t: test.TestContext, prod = false) {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.versionOption === undefined ? {} : { versionOption: options.versionOption }), pasta: options.pasta });
     if (!options.create && missing) throw new Error('o formulário "formTeste" não existe neste servidor.');
     if (options.create) {
-      const criacao = { pasta: options.parentId ?? 5, dataset: options.datasetName ?? 'dsformTeste', persistencia: options.persistenceType ?? 'form' as const };
+      const criacao = { pasta: options.parentId ?? 5, dataset: options.datasetName ?? 'dsformTeste', persistencia: options.persistenceType ?? 'list' as const };
       if (options.dryRun) return { nome: 'formTeste', acao: 'create' as const, anexos: 1, eventos: 0, avisos: [], criacao };
       creates++;
       return { nome: 'formTeste', acao: 'create' as const, documentId: 99, anexos: 1, eventos: 0, avisos: [], criacao };

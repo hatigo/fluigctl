@@ -16,6 +16,11 @@ export interface FormNoServidor {
   pasta?: number;
   /** O arquivo principal (HTML) do formulário publicado. */
   arquivoPrincipal?: string;
+  /**
+   * Id da meta-lista (a tabela ML001<id> do formulário no banco). 0 é um formulário criado com persistência "form": sem tabela, e as
+   * consultas por documentid/tablename deixam de funcionar. Ausente quando o servidor não informou.
+   */
+  metaListId?: number;
 }
 
 export interface ParametrosUpdate {
@@ -104,6 +109,7 @@ export async function cardIndexClient(
         ...(Number.isInteger(Number((f as { parentDocumentId?: unknown }).parentDocumentId)) && (f as { parentDocumentId?: unknown }).parentDocumentId != null
           ? { pasta: Number((f as { parentDocumentId?: unknown }).parentDocumentId) }
           : {}),
+        ...((f as { metaListId?: unknown }).metaListId != null && Number.isInteger(Number((f as { metaListId?: unknown }).metaListId)) ? { metaListId: Number((f as { metaListId?: unknown }).metaListId) } : {}),
         ...(typeof (f as { phisicalFile?: unknown }).phisicalFile === 'string' ? { arquivoPrincipal: String((f as { phisicalFile?: unknown }).phisicalFile) } : {}),
         // Tag vazia chega como null (o formulário não tem descritor); só a tag ausente é "não sei".
         ...(Object.prototype.hasOwnProperty.call(f, 'cardDescription')

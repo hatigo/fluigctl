@@ -20,7 +20,7 @@ test('form creation reviews parent folder, dataset and persistence before creati
   const publish = async (options: { dryRun?: boolean; create?: boolean; parentId?: number; datasetName?: string; persistenceType?: string }) => {
     calls.push({ ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }), ...(options.create === undefined ? {} : { create: options.create }), ...(options.parentId === undefined ? {} : { parentId: options.parentId }), ...(options.datasetName === undefined ? {} : { datasetName: options.datasetName }), ...(options.persistenceType === undefined ? {} : { persistenceType: options.persistenceType }) });
     if (!options.create) throw new Error('o formulário "formNovo" não existe neste servidor.');
-    const criacao = { pasta: options.parentId ?? 5, dataset: options.datasetName ?? 'dsformNovo', persistencia: (options.persistenceType ?? 'form') as 'form' | 'list' };
+    const criacao = { pasta: options.parentId ?? 5, dataset: options.datasetName ?? 'dsformNovo', persistencia: (options.persistenceType ?? 'list') as 'form' | 'list' };
     if (options.dryRun) return { nome: 'formNovo', acao: 'create' as const, anexos: 1, eventos: 0, avisos: [], criacao };
     creates++;
     return { nome: 'formNovo', acao: 'create' as const, documentId: 99, anexos: 1, eventos: 0, avisos: [], criacao };

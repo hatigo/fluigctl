@@ -275,10 +275,13 @@ async function criarFormulario(pasta: string, push: typeof pushForm, base: { ser
   if (c.pasta === undefined) throw new PedePasta();
   const destino = await (c.pastas.ler ?? lerPastaFluig)(c.servidor, c.senha, c.pasta);
   if (!destino) throw new ErroFluigctl(`a pasta ${c.pasta} não existe neste servidor ou não é uma pasta: escolha outra`, 6);
-  const opcoes = { ...base, pasta, create: true, parentId: destino.id, ...(c.novo.dataset ? { datasetName: c.novo.dataset } : {}), ...(c.novo.persistencia ? { persistenceType: c.novo.persistencia } : {}) };
+  const opcoes = { ...base, pasta, create: true, parentId: destino.id, ...(c.novo.dataset ? { datasetName: c.novo.dataset } : {}), ...(c.novo.persistencia ? { persistenceType: c.novo.persistencia } : {}), ...(c.novo.persistencia === 'form' ? { semTabela: true } : {}) };
   const previa = await push({ ...opcoes, dryRun: true });
   const onde = `pasta "${destino.nome}" (${destino.id})${previa.criacao ? `, dataset ${previa.criacao.dataset}, persistência ${previa.criacao.persistencia}` : ''}`;
-  const aviso = previa.criacao?.persistencia === 'list' ? ' · atenção: o tipo lista ainda não foi testado num servidor real, confira o resultado' : '';
+  // A escolha de "form" na tela é a confirmação explícita de criar sem tabela (--sem-tabela); o padrão é lista, com tabela no banco.
+  const aviso = previa.criacao?.persistencia === 'list'
+    ? ' · atenção: o tipo lista ainda não foi testado num servidor real; depois de criar, o fluigctl confere que o formulário ficou com tabela e falha se não ficou'
+    : previa.criacao?.persistencia === 'form' ? ' · atenção: formulário SEM tabela no banco: consulta por documentid e tablename não funciona e não se corrige depois por atualização' : '';
   if (c.simular) return `seria CRIADO (formulário novo; pasta, dataset e tipo não se corrigem depois por atualização): ${onde} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · ${previa.avisos.join('; ')}` : ''}${aviso}`;
   await push({ ...opcoes, dryRun: false });
   return `criado: ${onde}`;

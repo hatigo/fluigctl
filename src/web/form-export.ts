@@ -119,7 +119,7 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
           if (!/não existe neste servidor/i.test(clean(project.root, error))) return fail(422, `A preparação do formulário foi recusada: ${clean(project.root, error)}`);
           action = 'create';
           try {
-            result = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: folder, create: true, ...(input.parentId === undefined ? {} : { parentId: input.parentId }), ...(input.datasetName === undefined ? {} : { datasetName: input.datasetName }), ...(input.persistenceType === undefined ? {} : { persistenceType: input.persistenceType }), dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
+            result = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: folder, create: true, ...(input.parentId === undefined ? {} : { parentId: input.parentId }), ...(input.datasetName === undefined ? {} : { datasetName: input.datasetName }), ...(input.persistenceType === undefined ? {} : { persistenceType: input.persistenceType }), ...(input.persistenceType === 'form' ? { semTabela: true } : {}), dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
           } catch (createError) {
             if (createError instanceof ProjectError) throw createError;
             return fail(422, `A criação do formulário foi recusada: ${clean(project.root, createError)}`);
@@ -162,7 +162,7 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
             const criacao = snapshot.criacao!;
             let current: ResultadoPushForm;
             try {
-              current = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: snapshot.folder, create: true, parentId: criacao.pasta, datasetName: criacao.dataset, persistenceType: criacao.persistencia, dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
+              current = await requestRaw(() => publish({ server: access.server, senha: access.password, pasta: snapshot.folder, create: true, parentId: criacao.pasta, datasetName: criacao.dataset, persistenceType: criacao.persistencia, ...(criacao.persistencia === 'form' ? { semTabela: true } : {}), dryRun: true, prompt: async () => { throw new Error('produção'); } }), signal);
             } catch (error) {
               if (error instanceof ProjectError) throw error;
               return fail(409, `A revisão de criação do formulário não pôde ser refeita: ${clean(project.root, error)}`);
@@ -170,7 +170,7 @@ export function formExports(settings: ReturnType<typeof serverSettings>, options
             if (current.acao !== 'create' || !current.criacao || current.criacao.pasta !== criacao.pasta || current.criacao.dataset !== criacao.dataset || current.criacao.persistencia !== criacao.persistencia) return fail(409, 'O alvo de criação do formulário mudou desde a revisão. Nada foi enviado; prepare novamente.');
             validate();
             dispatched = true;
-            const published = await request(() => publish({ server: access.server, senha: access.password, pasta: snapshot.folder, create: true, parentId: criacao.pasta, datasetName: criacao.dataset, persistenceType: criacao.persistencia, dryRun: false, prompt: async () => { throw new Error('produção'); } }), signal);
+            const published = await request(() => publish({ server: access.server, senha: access.password, pasta: snapshot.folder, create: true, parentId: criacao.pasta, datasetName: criacao.dataset, persistenceType: criacao.persistencia, ...(criacao.persistencia === 'form' ? { semTabela: true } : {}), dryRun: false, prompt: async () => { throw new Error('produção'); } }), signal);
             if (published.acao !== 'create' || published.documentId === undefined) throw new Error('verification failed');
             result.documentId = published.documentId;
             result.state = 'verified'; result.message = 'Formulário criado. A versão anterior não existe; esta publicação não cria backup privado local.';

@@ -492,8 +492,8 @@ export function initDiag({ $, api, context }) {
     const dataset = el('input'), tipo = el('select');
     dataset.type = 'text'; dataset.maxLength = 100; dataset.autocomplete = 'off'; dataset.spellcheck = false; dataset.placeholder = 'vazio = ds<nome do formulário>'; dataset.setAttribute('aria-label', 'Nome do dataset do formulário'); dataset.className = 'mud-novo-dataset';
     tipo.setAttribute('aria-label', 'Tipo do formulário'); tipo.className = 'mud-novo-tipo';
-    tipo.append(new Option('Formulário (padrão do Studio)', 'form'), new Option('Lista (ainda não testado num servidor real)', 'list'));
-    dataset.value = opcoesDoNovo[itemId]?.dataset || ''; tipo.value = opcoesDoNovo[itemId]?.persistencia || 'form';
+    tipo.append(new Option('Lista: com tabela no banco (recomendado)', 'list'), new Option('Formulário: SEM tabela no banco (consulta por documentid não funciona)', 'form'));
+    dataset.value = opcoesDoNovo[itemId]?.dataset || ''; tipo.value = opcoesDoNovo[itemId]?.persistencia || 'list';
     const rotulo = (texto, campo) => { const l = el('label', '', texto); l.append(campo); return l; };
     const opcoes = el('div', 'mud-novo-opcoes');
     opcoes.append(rotulo('Nome do dataset ', dataset), rotulo('Tipo ', tipo));
@@ -519,7 +519,7 @@ export function initDiag({ $, api, context }) {
       pastasEscolhidas[itemId] = { id: atual.id, nome: atual.nome };
       const novo = {};
       if (dataset.value.trim()) novo.dataset = dataset.value.trim();
-      if (tipo.value !== 'form') novo.persistencia = tipo.value;
+      if (tipo.value !== 'list') novo.persistencia = tipo.value;
       if (Object.keys(novo).length) opcoesDoNovo[itemId] = novo; else delete opcoesDoNovo[itemId];
       void simularMudancas();
     });
