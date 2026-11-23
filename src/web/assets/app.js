@@ -4,6 +4,7 @@ import { initSql } from '/sql.js';
 import { initDiag } from '/diag.js';
 import { initAtividade } from '/atividade.js';
 import { initAlteracoes } from '/alteracoes.js';
+import { initProcessos } from '/processos.js';
 import { initPendentes } from '/pendentes.js';
 import { initApis } from '/apis.js';
 import { initParaAgente } from '/para-agente.js';
@@ -33,7 +34,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let alteracoesArea = null, rmArea = null, sqlArea = null, diagArea = null, atividadeArea = null, pendentesArea = null, apisArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
+  let processosArea = null, alteracoesArea = null, rmArea = null, sqlArea = null, diagArea = null, atividadeArea = null, pendentesArea = null, apisArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -278,7 +279,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     try {
       response = await fetch(path, {
         method: options.method || 'GET', keepalive: options.keepalive || false,
-        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|alteracoes|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|apis|diag|propostas|tarefas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
+        headers: { authorization: `Bearer ${token}`, ...(workspace && /^\/api\/(?:project|alteracoes|processos|tree|file|diagram|source|artifacts|forms|diagrams|wcm|catalog|exports|imports|rm\/sentences|rm\/sql|fluig\/sql|apis|diag|propostas|tarefas)(?:[/?]|$)/.test(path) ? { 'x-fluigctl-context': workspace.revision } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}) }, cache: 'no-store',
         body: options.body ? JSON.stringify(options.body) : undefined,
         signal: AbortSignal.timeout(options.timeout || 8000),
       });
@@ -586,6 +587,14 @@ import { initArtifactPublisher } from '/artifacts.js';
     if (result.truncated) note(list, 'Listagem limitada. Há mais itens nesta pasta do que o limite da interface permite exibir.');
   }
 
+  /** A raiz do explorador: as pastas do disco, ou só os arquivos do processo escolhido nas abas. */
+  async function mostrarRaiz(generation) {
+    await processosArea.carregar();
+    if (generation !== treeGeneration) return;
+    if (processosArea.ativo()) processosArea.listar($('files'));
+    else await loadDirectory('', $('files'), generation);
+  }
+
   async function refresh() {
     const generation = ++treeGeneration;
     $('refresh').disabled = true;
@@ -596,7 +605,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     note($('files'), 'Carregando…');
     notice('Atualizando arquivos…');
     try {
-      await loadDirectory('', $('files'), generation);
+      await mostrarRaiz(generation);
       if (generation === treeGeneration) notice('Projeto local · código editável localmente e editor de diagramas disponível.');
     } catch (error) {
       if (generation !== treeGeneration) return;
@@ -612,7 +621,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   async function atualizarArvoreEmSilencio() {
     if (!workspace || $('refresh').disabled) return;
     const generation = ++treeGeneration;
-    try { await loadDirectory('', $('files'), generation); } catch { /* a próxima consulta tenta de novo */ }
+    try { await mostrarRaiz(generation); } catch { /* a próxima consulta tenta de novo */ }
   }
 
   $('diagram-fullscreen').addEventListener('click', () => {
@@ -1815,6 +1824,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       rm: rmArea?.summary() || { active: true },
     };
   }
+  processosArea = initProcessos({ $, api, abrir: (path) => void openFile(path), selectedPath: () => selected, trocou: () => void refresh() });
   alteracoesArea = initAlteracoes({ $, api, sourceArea: () => sourceArea, selectedPath: () => selected, atualizarArvore: () => void atualizarArvoreEmSilencio(), reler: (path) => openFile(path, { reload: true }), abrir: (path) => void openFile(path), aviso: notice });
   sourceArea = initSourceEditor({
     $, api, askConfirmation, notice,

@@ -1068,6 +1068,9 @@ erro, então `> arquivo.csv` guarda só os dados). `--xlsx arquivo.xlsx` grava u
 A tela separa o que é do Fluig do que é do RM:
 
 - **Arquivos** (Desenvolver): explorador, edição local explícita de código, diagramas e comparação/publicação de datasets (Fluig), incluindo criação de um dataset ausente com descrição opcional.
+  Uma barra de abas no topo separa por processo: **Todos** é o explorador de pastas de sempre, e cada processo mostra só o seu diagrama
+  (`workflow/diagrams/<nome>.process`) e os seus scripts (`workflow/scripts/<nome>.*.js`). É só um jeito de olhar, nada muda no disco;
+  scripts sem diagrama viram uma aba própria, e o formulário não entra (o `.process` guarda só o número dele no servidor).
 - **Integrações** (a tela *Consultas RM*): escolha um RM cadastrado, consulte o catálogo de sentenças (prefixo, coligada, aplicação),
   abra uma sentença do RM ou um arquivo de `sentencas/` do projeto, compare os dois e publique.
 - **Conexões**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,

@@ -137,6 +137,13 @@ a { color: var(--accent); }
 #workspace { min-height: 0; min-width: 0; overflow: auto; }
 #project-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .project-toolbar { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.proc-tabs { display: flex; gap: 2px; flex-shrink: 0; overflow-x: auto; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.proc-tabs[hidden] { display: none; }
+.proc-tab { flex: 0 0 auto; min-height: 34px; padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.proc-tab[aria-selected="true"] { color: var(--accent-text); border-bottom-color: var(--accent); font-weight: 650; }
+.proc-resumo { padding: 4px 8px 8px; font-size: 12px; overflow-wrap: anywhere; }
+.proc-grupo { padding: 8px 8px 2px; color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; list-style: none; }
+.proc-aviso { padding: 8px; color: var(--muted); font-size: 11px; list-style: none; }
 .project-toolbar-note { color: var(--muted); font-size: 11px; }
 #sidebar-toggle { color: var(--accent-text); }
 #project-panel[data-sidebar="closed"] .project-layout { grid-template-columns: minmax(0, 1fr); }
