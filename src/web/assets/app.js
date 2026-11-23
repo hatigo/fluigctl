@@ -396,7 +396,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     updateArtifactAction();
     $('form-preview-open').hidden = !isFormHtml(doc.path);
     catalogActivity(catalogBusy);
-    for (const button of $('files').querySelectorAll('[data-file]')) {
+    for (const button of document.querySelectorAll('#files [data-file], #proc-painel [data-file]')) {
       button.setAttribute('aria-current', String(button.dataset.file === doc.path));
     }
   }
@@ -414,10 +414,10 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('artifact-status').textContent = '';
     artifactArea?.dismissReview();
     updateArtifactAction();
-    $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
+    $('file-info').textContent = 'Selecione um arquivo no explorador (ou no painel do processo) para começar.';
     void diagArea?.conferirArquivo('');
     $('pedir-revisao').hidden = true;
-    showFileState('empty', 'Nenhum arquivo aberto', 'Selecione um arquivo no explorador para começar.');
+    showFileState('empty', 'Nenhum arquivo aberto', 'Selecione um arquivo no explorador (ou no painel do processo) para começar.');
     catalogActivity(catalogBusy);
   }
 
@@ -477,7 +477,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     $('reload-file').disabled = true;
     $('reload-file').textContent = 'Lendo…';
     busyIndicator($('reload-file'), true);
-    for (const button of $('files').querySelectorAll('[data-file]')) {
+    for (const button of document.querySelectorAll('#files [data-file], #proc-painel [data-file]')) {
       button.setAttribute('aria-current', button.dataset.file === path ? 'true' : 'false');
     }
     notice('Lendo arquivo…');
@@ -589,10 +589,19 @@ import { initArtifactPublisher } from '/artifacts.js';
 
   /** A raiz do explorador: as pastas do disco, ou só os arquivos do processo escolhido nas abas. */
   async function mostrarRaiz(generation) {
-    await processosArea.carregar();
+    // A árvore não espera a lista de processos: sem uma aba de processo guardada, as duas leituras andam juntas.
+    const processos = processosArea.carregar();
+    if (!processosArea.ativaGuardada()) { await Promise.all([processos, loadDirectory('', $('files'), generation)]); }
+    else await processos;
     if (generation !== treeGeneration) return;
-    if (processosArea.ativo()) processosArea.listar($('files'));
-    else await loadDirectory('', $('files'), generation);
+    // Numa aba de processo, a área principal mostra o painel do processo e o explorador de pastas fica escondido; em Todos, é a árvore de sempre.
+    const emProcesso = processosArea.ativo();
+    $('project-panel').dataset.processo = emProcesso ? 'ativo' : '';
+    if (emProcesso) processosArea.desenhar();
+    else {
+      $('proc-painel').hidden = true;
+      if (processosArea.ativaGuardada() || $('files').children.length === 0) await loadDirectory('', $('files'), generation);
+    }
   }
 
   async function refresh() {
@@ -1170,7 +1179,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       expandedPaths.clear(); clearEditor(); sourceArea?.closeAll();
       $('content').textContent = ''; $('file-name').textContent = 'Nenhum arquivo aberto';
       $('file-path').hidden = true; $('compare-dataset').hidden = true; $('export-dataset').hidden = true; $('reload-file').disabled = true;
-      $('file-info').textContent = 'Selecione um arquivo no explorador para começar.';
+      $('file-info').textContent = 'Selecione um arquivo no explorador (ou no painel do processo) para começar.';
       showFileState('empty', 'Explore seu projeto', 'Projeto ativo alterado. O servidor anterior foi desmarcado por segurança.');
       setTask('file');
     }
@@ -1824,7 +1833,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       rm: rmArea?.summary() || { active: true },
     };
   }
-  processosArea = initProcessos({ $, api, conexao: () => workspace?.server, abrir: (path) => void openFile(path), selectedPath: () => selected, trocou: () => void refresh(), publicar: (filtro) => { diagArea?.filtrarMudancas(filtro); showArea('mudancas'); } });
+  processosArea = initProcessos({ $, api, conexao: () => workspace?.server, abrir: (path) => void openFile(path), selectedPath: () => selected, trocou: () => void refresh(), redesenhar: () => { if (processosArea.ativo()) processosArea.desenhar(); }, publicar: (filtro) => { diagArea?.filtrarMudancas(filtro); showArea('mudancas'); } });
   alteracoesArea = initAlteracoes({ $, api, sourceArea: () => sourceArea, selectedPath: () => selected, atualizarArvore: () => void atualizarArvoreEmSilencio(), reler: (path) => openFile(path, { reload: true }), abrir: (path) => void openFile(path), aviso: notice });
   sourceArea = initSourceEditor({
     $, api, askConfirmation, notice,

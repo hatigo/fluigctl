@@ -82,6 +82,7 @@
           <details class="explorer-help"><summary>O que aparece aqui?</summary><p>Pastas ocultas, dependências, saídas de build, links e nomes conhecidos de credenciais são protegidos. Arquivos de código abrem em modo somente leitura; use Editar para alterações locais explícitas. Ações de publicação aparecem ao abrir artefatos compatíveis.</p></details>
         </aside>
         <section class="viewer" aria-label="Área de trabalho">
+          <section id="proc-painel" class="proc-painel" aria-label="Painel do processo" hidden></section>
           <div id="work-task" class="work-task" data-task="file">
             <section id="task-file" class="task-panel" aria-label="Arquivo ou diagrama">
               <div id="document-tabs" class="document-tabs" role="tablist" aria-label="Arquivos abertos" hidden></div>
@@ -89,7 +90,7 @@
                 <div class="file-heading"><span class="eyebrow">PROJETO</span><h2 id="file-name">Nenhum arquivo aberto</h2><p id="file-path" class="file-path" hidden></p></div>
                 <div class="viewer-actions"><button id="pedir-revisao" class="button-small" type="button" hidden title="Deixa uma mensagem para o agente revisar este arquivo">Pedir revisão ao agente…</button><button id="compare-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" hidden>Comparar com servidor</button><button id="export-dataset" class="button-small" type="button" aria-expanded="false" aria-controls="dataset-review" title="Preparar revisão de publicação do dataset" hidden>Publicar no Fluig…</button><button id="form-preview-open" class="button-small" type="button" hidden title="Abrir o preview do formulário, com Inspecionar e Editar propriedades">Visualizar</button><button id="artifact-publish" class="button-small" type="button" hidden>Publicar no Fluig…</button><span id="mode" class="badge">Visualizando · Editar para alterar</span><button id="source-edit" class="button-small" type="button" hidden>Editar</button><button id="source-save" class="button-small" type="button" hidden>Salvar</button><button id="source-done" class="button-small" type="button" title="Concluir edição" hidden>Concluir</button><button id="reload-file" class="button-small" type="button" disabled>Reler arquivo</button></div>
               </div>
-              <p id="file-info" class="file-meta">Selecione um arquivo no explorador para começar.</p>
+              <p id="file-info" class="file-meta">Selecione um arquivo no explorador (ou no painel do processo) para começar.</p>
               <details id="file-lint" class="file-lint" hidden><summary id="file-lint-resumo"></summary><ul id="file-lint-lista" aria-label="O que a conferência de código achou neste arquivo"></ul></details>
               <p id="artifact-status" class="feedback" role="status" aria-live="polite" tabindex="-1" hidden></p>
               <section id="artifact-review" class="artifact-review" aria-labelledby="artifact-review-title" hidden>

@@ -1068,8 +1068,9 @@ erro, então `> arquivo.csv` guarda só os dados). `--xlsx arquivo.xlsx` grava u
 A tela separa o que é do Fluig do que é do RM:
 
 - **Arquivos** (Desenvolver): explorador, edição local explícita de código, diagramas e comparação/publicação de datasets (Fluig), incluindo criação de um dataset ausente com descrição opcional.
-  Uma barra de abas no topo separa por processo: **Todos** é o explorador de pastas de sempre, e cada processo mostra o que é dele, sem
-  mexer em nada no disco: o **diagrama** (`workflow/diagrams/<nome>.process`), o **formulário** que o diagrama aponta, os **scripts**
+  Uma barra de abas no topo separa por processo: **Todos** é o explorador de pastas de sempre; cada aba de processo troca a área principal
+  por um **painel do processo** (e esconde o explorador de pastas, que volta em Todos), com o arquivo aberto logo abaixo dele. O painel
+  não mexe em nada no disco e mostra o que é do processo: o **diagrama** (`workflow/diagrams/<nome>.process`), o **formulário** que o diagrama aponta, os **scripts**
   (`workflow/scripts/<nome>.*.js`) e os **datasets e mecanismos** que o código do processo e do formulário chamam ("Usados por este
   processo", com a contagem de chamadas; log e comentário não contam). Cada arquivo mostra o estado no git (alterado, novo, removido) e a
   aba mostra quantos mudaram. O formulário vem do vínculo do diagrama (`cardIndex`): um **nome** vale direto (pasta `forms/<nome>`); um
