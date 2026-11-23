@@ -450,8 +450,20 @@ export function initDiag({ $, api, context }) {
     clear($('mud-resultados')); $('mud-resultados').hidden = true;
     $('mud-simular').disabled = escolhidosDeMudancas().length === 0;
   }
+  $('mud-filtro-limpar').addEventListener('click', () => { filtroDeMudancas = null; mostrarFiltroDeMudancas(); void verMudancas(); });
   function autoVerMudancas() { if (currentKind === 'mudancas' && !$('mudancas-panel').hidden && catalog && contextServer() && !mudancas) void verMudancas(); }
   let leituraDeMudancas = 0;
+  // O filtro de um processo (vem da aba Arquivos): ids "tipo:caminho" relativos ao projeto; os do git são relativos à raiz do repositório.
+  let filtroDeMudancas = null;
+  const semBarra = (t) => t.replace(/\/+$/, '');
+  function casaComOFiltro(id, lista) {
+    const i = id.indexOf(':'), tipo = id.slice(0, i), alvo = semBarra(id.slice(i + 1));
+    return lista.some((f) => { const j = f.indexOf(':'); if (f.slice(0, j) !== tipo) return false; const fa = semBarra(f.slice(j + 1)); return alvo === fa || alvo.endsWith(`/${fa}`) || fa.endsWith(`/${alvo}`); });
+  }
+  function mostrarFiltroDeMudancas() {
+    $('mud-filtro').hidden = !filtroDeMudancas;
+    if (filtroDeMudancas) $('mud-filtro-texto').textContent = `Só o processo ${filtroDeMudancas.rotulo}: o que é dele vem marcado; o que ele apenas usa aparece sem marca.`;
+  }
   async function verMudancas() {
     // Duas leituras ao mesmo tempo (abrir a tela e trocar de conexão) listavam cada item duas vezes: só a última vale.
     const minha = ++leituraDeMudancas;
@@ -462,9 +474,13 @@ export function initDiag({ $, api, context }) {
       mudancas = r;
       const lista = $('mud-lista');
       if (!r.itens.length) { $('mud-nota').hidden = false; $('mud-nota').textContent = r.desde ? `Nada mudou desde ${r.desde}.` : 'Nada sem commit neste projeto.'; status(ateAs(), 'success'); return; }
-      for (const item of r.itens) {
+      const itensDaTela = filtroDeMudancas ? r.itens.filter((i) => casaComOFiltro(i.id, [...filtroDeMudancas.proprios, ...filtroDeMudancas.usados])) : r.itens;
+      mostrarFiltroDeMudancas(itensDaTela.length);
+      if (filtroDeMudancas && !itensDaTela.length) { $('mud-nota').hidden = false; $('mud-nota').textContent = `Nada mudou no git que seja do processo ${filtroDeMudancas.rotulo}. Use "Mostrar tudo" para ver as outras mudanças.`; status(ateAs(), 'success'); return; }
+      for (const item of itensDaTela) {
         const li = el('li', 'mud-item'); li.dataset.suportado = String(item.suportado);
-        const caixa = el('input'); caixa.type = 'checkbox'; caixa.value = item.id; caixa.disabled = !item.suportado; caixa.checked = item.suportado;
+        // Com o filtro de um processo, o que ele só usa (um dataset compartilhado, por exemplo) aparece, mas fica desmarcado.
+        const caixa = el('input'); caixa.type = 'checkbox'; caixa.value = item.id; caixa.disabled = !item.suportado; caixa.checked = item.suportado && (!filtroDeMudancas || casaComOFiltro(item.id, filtroDeMudancas.proprios));
         caixa.addEventListener('change', invalidarPlanoDeMudancas);
         const rotulo = el('label'); rotulo.append(el('strong', '', item.rotulo), el('span', 'mud-tipo', item.tipo));
         li.append(caixa, rotulo);
@@ -927,6 +943,8 @@ export function initDiag({ $, api, context }) {
 
   return {
     conferirArquivo,
+    /** Vindo de um processo na aba Arquivos: Publicar mudanças passa a mostrar só o que é dele (e relê o git ao abrir). */
+    filtrarMudancas(filtro) { filtroDeMudancas = filtro; limparMudancas(); mostrarFiltroDeMudancas(); },
     /** Abre uma das áreas (qualidade, suporte ou servidor) na ferramenta em que você parou. */
     show(area) { showKind(ultimaDaArea[area] || FERRAMENTAS[area][0]); },
     hide() { stopFollow(); pararAtualizacao(); },

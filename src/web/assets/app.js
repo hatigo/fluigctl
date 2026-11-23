@@ -1120,7 +1120,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     if (!previous) rmArea?.carregarServidores();
     sqlArea?.contextChanged();
     apisArea?.contextChanged();
-    if (previous && (previous.server !== next.server || previous.project.id !== next.project.id)) { diagArea?.contextChanged(); pendentesArea?.contextChanged(); }
+    if (previous && (previous.server !== next.server || previous.project.id !== next.project.id)) { diagArea?.contextChanged(); pendentesArea?.contextChanged(); processosArea?.contextChanged(); }
     if (previous && previous.revision !== next.revision) closeFormPreview();
     if (previous && previous.revision !== next.revision) {
       importArea?.contextChanged();
@@ -1824,7 +1824,7 @@ import { initArtifactPublisher } from '/artifacts.js';
       rm: rmArea?.summary() || { active: true },
     };
   }
-  processosArea = initProcessos({ $, api, abrir: (path) => void openFile(path), selectedPath: () => selected, trocou: () => void refresh() });
+  processosArea = initProcessos({ $, api, conexao: () => workspace?.server, abrir: (path) => void openFile(path), selectedPath: () => selected, trocou: () => void refresh(), publicar: (filtro) => { diagArea?.filtrarMudancas(filtro); showArea('mudancas'); } });
   alteracoesArea = initAlteracoes({ $, api, sourceArea: () => sourceArea, selectedPath: () => selected, atualizarArvore: () => void atualizarArvoreEmSilencio(), reler: (path) => openFile(path, { reload: true }), abrir: (path) => void openFile(path), aviso: notice });
   sourceArea = initSourceEditor({
     $, api, askConfirmation, notice,

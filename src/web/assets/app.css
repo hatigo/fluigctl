@@ -141,6 +141,13 @@ a { color: var(--accent); }
 .proc-tabs[hidden] { display: none; }
 .proc-tab { flex: 0 0 auto; min-height: 34px; padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .proc-tab[aria-selected="true"] { color: var(--accent-text); border-bottom-color: var(--accent); font-weight: 650; }
+.proc-tab-mudados { display: inline-block; margin-left: 6px; min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--warn-line); color: var(--ink); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.file-estado { margin-left: auto; padding-left: 8px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--accent-text); }
+.file-estado[data-estado="D"] { color: var(--danger); }
+.proc-acoes { list-style: none; margin: 0 0 4px; padding: 0 8px; }
+.proc-acoes .pend-botoes { margin: 0 0 6px; }
+.proc-conferencia { margin: 4px 0 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 11px; overflow-wrap: anywhere; }
+.proc-conferencia ul { margin: 4px 0 0; padding-left: 16px; max-height: 200px; overflow: auto; }
 .proc-resumo { padding: 4px 8px 8px; font-size: 12px; overflow-wrap: anywhere; }
 .proc-grupo { padding: 8px 8px 2px; color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; list-style: none; }
 .proc-aviso { padding: 8px; color: var(--muted); font-size: 11px; list-style: none; }

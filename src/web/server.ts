@@ -1,5 +1,5 @@
 import { alteracoes } from './alteracoes.js';
-import { processosDoProjeto } from './processos.js';
+import { processosDaTela, processosDoProjeto, type ProcessosWebOptions } from './processos.js';
 import { tarefasDaTela } from './tarefas.js';
 import { perguntasDaTela } from './perguntas.js';
 import { propostasDaTela } from './propostas.js';
@@ -112,7 +112,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; mudancas?: MudancasOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions; apis?: ApiExplorerOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; processos?: ProcessosWebOptions; mudancas?: MudancasOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions; apis?: ApiExplorerOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -129,6 +129,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
   const perguntasWeb = perguntasDaTela();
   const tarefasWeb = tarefasDaTela();
+  const processosWeb = processosDaTela(settings, options.processos);
   const propostasWeb = propostasDaTela({ executar: (project, body) => mudancasWeb.executar(project, body) }, { acao: (body) => acoesSolicitacao.acao(body) });
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
   const mudancasWeb = mudancasDoProjeto(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.mudancas });
@@ -297,6 +298,15 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/perguntas/listar') return reply(res, 200, perguntasWeb.listar(await corpo()));
         if (url.pathname === '/api/perguntas/responder') return reply(res, 200, perguntasWeb.responder(await corpo()));
         if (url.pathname === '/api/perguntas/dispensar') return reply(res, 200, perguntasWeb.dispensar(await corpo()));
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/processos/')) {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const contextHeader = req.headers['x-fluigctl-context'];
+        const corpo = () => jsonBody(req, 4 * 1024);
+        if (url.pathname === '/api/processos/listar') { const b = await corpo(); return reply(res, 200, await context.run(contextHeader, ({ project }) => processosWeb.listar(project, b))); }
+        if (url.pathname === '/api/processos/conferir') { const b = await corpo(); return reply(res, 200, await context.run(contextHeader, ({ project }) => processosWeb.conferir(project, b))); }
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/propostas/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });

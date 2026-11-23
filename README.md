@@ -1068,9 +1068,18 @@ erro, então `> arquivo.csv` guarda só os dados). `--xlsx arquivo.xlsx` grava u
 A tela separa o que é do Fluig do que é do RM:
 
 - **Arquivos** (Desenvolver): explorador, edição local explícita de código, diagramas e comparação/publicação de datasets (Fluig), incluindo criação de um dataset ausente com descrição opcional.
-  Uma barra de abas no topo separa por processo: **Todos** é o explorador de pastas de sempre, e cada processo mostra só o seu diagrama
-  (`workflow/diagrams/<nome>.process`) e os seus scripts (`workflow/scripts/<nome>.*.js`). É só um jeito de olhar, nada muda no disco;
-  scripts sem diagrama viram uma aba própria, e o formulário não entra (o `.process` guarda só o número dele no servidor).
+  Uma barra de abas no topo separa por processo: **Todos** é o explorador de pastas de sempre, e cada processo mostra o que é dele, sem
+  mexer em nada no disco: o **diagrama** (`workflow/diagrams/<nome>.process`), o **formulário** que o diagrama aponta, os **scripts**
+  (`workflow/scripts/<nome>.*.js`) e os **datasets e mecanismos** que o código do processo e do formulário chamam ("Usados por este
+  processo", com a contagem de chamadas; log e comentário não contam). Cada arquivo mostra o estado no git (alterado, novo, removido) e a
+  aba mostra quantos mudaram. O formulário vem do vínculo do diagrama (`cardIndex`): um **nome** vale direto (pasta `forms/<nome>`); um
+  **número** é o do servidor, e a tela o traduz pela lista de formulários da conexão escolhida no Contexto (só leitura, livre em produção);
+  sem conexão, a aba diz qual é o número e pede a conexão. Em cada aba: **Conferir código** roda a conferência só nos scripts e no
+  formulário daquele processo; **Publicar mudanças** abre a tela de publicação só com o que é do processo (diagrama, scripts e formulário
+  já marcados; os datasets e mecanismos que ele só usa aparecem sem marca, porque podem ser de outros processos), com **Mostrar tudo**
+  para voltar. Scripts sem diagrama viram uma aba própria. Limites: o "usado" olha o código direto do processo e do formulário (não
+  segue um dataset que chama outro), e um nome montado por concatenação ou guardado em variável não é visto; a pasta do formulário tem
+  de ter o mesmo nome do formulário no servidor.
 - **Integrações** (a tela *Consultas RM*): escolha um RM cadastrado, consulte o catálogo de sentenças (prefixo, coligada, aplicação),
   abra uma sentença do RM ou um arquivo de `sentencas/` do projeto, compare os dois e publique.
 - **Conexões**: dois cadastros independentes, **Servidores Fluig** e **Servidores RM**, cada um com listar,

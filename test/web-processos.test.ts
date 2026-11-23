@@ -70,5 +70,5 @@ test('abas por processo: o prefixo mais longo vence e scripts sem diagrama viram
 
 test('abas por processo: projeto sem workflow devolve lista vazia', async (t) => {
   const r = await consultar(t, (root) => escrever(root, 'datasets/dsA.js', 'x'));
-  assert.deepEqual(r, { processos: [], truncado: false });
+  assert.deepEqual([r.processos, r.truncado], [[], false]);
 });

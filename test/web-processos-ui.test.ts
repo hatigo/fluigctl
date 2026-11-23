@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,4 +49,46 @@ test('Arquivos por processo: abas no topo filtram o explorador, "Todos" volta à
 
   await b.click('#proc-tabs [data-processo=""]');
   await b.waitFor('[...document.querySelectorAll("#files button")].some(x=>x.textContent.includes("datasets"))');
+});
+
+test('Arquivos por processo: formulário do diagrama, usados, estado no git, conferir e o salto para Publicar mudanças', { skip: process.env['FLUIGCTL_WEB_BROWSER'] !== '1', timeout: 150_000 }, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'proc-ui2-')), root = join(home, 'project');
+  const w = (caminho: string, texto: string) => { mkdirSync(join(root, caminho, '..'), { recursive: true }); writeFileSync(join(root, caminho), texto); };
+  w('workflow/diagrams/alfa.process', '<bpmn2:BpmnProcess id="alfa" name="Processo alfa" cardIndex="formAlfa"/>\n');
+  w('workflow/scripts/alfa.servicetask3.js', 'var d = DatasetFactory.getDataset("dsUsado", null, null, null);\n');
+  w('forms/formAlfa/formAlfa.html', '<html></html>');
+  w('datasets/dsUsado.js', 'function createDataset() {}\n');
+  const git = (...a: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'ignore' });
+  git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+  writeFileSync(join(root, 'workflow/scripts/alfa.servicetask3.js'), 'var d = DatasetFactory.getDataset("dsUsado", null, null, null);\nvar x = 1;\n');
+  const app = await startWebApp(root, {
+    servers: { configFile: join(home, 'servers.json'), probe: async () => ({ pingOk: true, companyId: 1, userCode: 'u', divergencias: [] }) },
+    sqlHistory: { directory: join(home, 'hist') }, history: { directory: join(home, 'operations') },
+  });
+  const b = await webBrowser(t, home, app.url);
+  t.after(async () => { await app.close(); rmSync(home, { recursive: true, force: true }); });
+
+  await b.waitFor('document.querySelectorAll("#proc-tabs .proc-tab").length === 2');
+  assert.equal(await b.evaluate<string>('document.querySelector("#proc-tabs [data-processo=alfa] .proc-tab-mudados").textContent'), '1', 'a aba mostra quantos arquivos mudaram no git');
+  await b.click('#proc-tabs [data-processo="alfa"]');
+  await b.waitFor('document.querySelector(\'#files [data-file="forms/formAlfa/formAlfa.html"]\')');
+  assert.equal(await b.evaluate<string>('[...document.querySelectorAll("#files .proc-grupo")].map(x=>x.textContent).join("|")'), 'Diagrama|Formulário · formAlfa|Scripts|Usados por este processo');
+  assert.equal(await b.evaluate<string>('document.querySelector(\'#files [data-file="workflow/scripts/alfa.servicetask3.js"] .file-estado\').textContent'), 'alterado');
+  assert.match(await b.evaluate<string>('document.querySelector(\'#files [data-file="datasets/dsUsado.js"]\').textContent'), /dsUsado · dataset · 1×/);
+
+  // Abrir um arquivo "usado" abre o dataset de verdade.
+  await b.click('#files [data-file="datasets/dsUsado.js"]');
+  await b.waitFor('document.getElementById("content").textContent.includes("createDataset")');
+
+  // Conferir roda só nos arquivos do processo.
+  await b.evaluate('[...document.querySelectorAll("#files .proc-acoes button")].find(x=>x.textContent==="Conferir código").click()');
+  await b.waitFor('/arquivo\\(s\\)/.test(document.querySelector("#files .proc-conferencia").textContent)');
+
+  // Publicar mudanças abre a tela de publicação já filtrada pelo processo.
+  await b.evaluate('[...document.querySelectorAll("#files .proc-acoes button")].find(x=>x.textContent.startsWith("Publicar mudanças")).click()');
+  await b.waitFor('!document.getElementById("mudancas-panel").hidden');
+  assert.equal(await b.evaluate('document.getElementById("mud-filtro").hidden'), false);
+  assert.match(await b.evaluate<string>('document.getElementById("mud-filtro-texto").textContent'), /Só o processo alfa/);
+  await b.click('#mud-filtro-limpar');
+  await b.waitFor('document.getElementById("mud-filtro").hidden');
 });
