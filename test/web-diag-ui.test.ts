@@ -506,7 +506,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');
   });
 
-  await t.test('rodar dataset: parâmetros, saída inteira em tabela; em produção, o do projeto pede a senha e o interno roda livre', async () => {
+  await t.test('rodar dataset: parâmetros, saída inteira em tabela; em produção, o do projeto e o interno rodam sem senha', async () => {
     await abre('dataset');
     await b.waitFor('document.querySelectorAll("#ds-lista option").length === 2');
     assert.equal(await b.evaluate('document.getElementById("ds-rodar").disabled'), false);
@@ -520,7 +520,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(await texto('#ds-tabela tbody tr td:nth-child(2)'), 'Nada foi escrito (modo VERIFICAR).');
     assert.match(await texto('#ds-resumo'), /^2 linha\(s\) de dsDoProjeto\.$/);
     assert.equal(await b.evaluate('document.getElementById("ds-saidas").hidden'), false);
-    // Produção: o dataset do projeto pode escrever, então pede a senha; um interno do Fluig roda livre.
+    // Produção: ler é livre, dataset interno ou do projeto, sem senha.
     await b.waitFor('!document.getElementById("catalog-server").disabled');
     await escolhe('catalog-server', 'producao');
     await b.waitFor('document.getElementById("context-environment").textContent === "PRODUÇÃO"');
@@ -532,20 +532,8 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
     assert.equal(datasetsRodados.length, 1, 'o interno rodou sem senha');
     await b.fill('ds-nome', 'dsDoProjeto');
     await b.click('#ds-rodar');
-    await b.waitFor('!document.getElementById("ds-senha-rotulo").hidden');
-    assert.match(await texto('#ds-nota'), /é do projeto e pode escrever: digite a senha/);
-    assert.equal(datasetsRodados.length, 1, 'sem a senha, o dataset do projeto não rodou');
-    await b.fill('ds-senha', 'errada');
-    await b.click('#ds-rodar');
-    await b.waitFor('/A senha digitada não confere/.test(document.getElementById("diag-status").textContent)');
-    assert.equal(await b.evaluate('document.getElementById("ds-senha").value'), '', 'a senha some do campo');
-    assert.equal(datasetsRodados.length, 1);
-    await b.click('#ds-rodar');
-    await b.waitFor('!document.getElementById("ds-senha-rotulo").hidden');
-    await b.fill('ds-senha', 'fake');
-    await b.click('#ds-rodar');
-    await b.waitFor('document.querySelectorAll("#ds-tabela tbody tr").length === 2 && /PRODUÇÃO/.test(document.getElementById("ds-resumo").textContent)');
-    assert.equal(datasetsRodados.length, 2);
+    await b.waitFor('/dsDoProjeto/.test(document.getElementById("ds-resumo").textContent) && /PRODUÇÃO/.test(document.getElementById("ds-resumo").textContent)');
+    assert.equal(datasetsRodados.length, 2, 'o dataset do projeto também rodou, sem senha');
     await b.waitFor('!document.getElementById("catalog-server").disabled');
     await escolhe('catalog-server', 'hml');
     await b.waitFor('document.getElementById("context-environment").textContent !== "PRODUÇÃO"');

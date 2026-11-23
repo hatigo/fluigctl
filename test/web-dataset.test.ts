@@ -10,7 +10,7 @@ import { startWebApp } from '../src/web/server.js';
 
 const SENHA = 'senha-do-ambiente';
 
-async function fixture(t: test.TestContext, o: { agora?: () => number; customizados?: () => Promise<string[]>; rodar?: (o: OpcoesDatasetRun, nome: string) => Promise<ResultadoRun> } = {}) {
+async function fixture(t: test.TestContext, o: { customizados?: () => Promise<string[]>; rodar?: (o: OpcoesDatasetRun, nome: string) => Promise<ResultadoRun> } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'web-ds-')), root = join(home, 'project'), config = join(home, 'config');
   mkdirSync(root, { recursive: true });
   const rodados: Array<{ nome: string; o: OpcoesDatasetRun }> = [];
@@ -19,7 +19,6 @@ async function fixture(t: test.TestContext, o: { agora?: () => number; customiza
     rm: { servers: { directory: config } },
     sqlHistory: { directory: join(home, 'hist') },
     datasetWeb: {
-      ...(o.agora ? { agora: o.agora } : {}),
       customizados: o.customizados ?? (async () => ['dsDoProjeto', 'dsOutro']),
       rodar: o.rodar ?? (async (opcoes, nome) => { rodados.push({ nome, o: opcoes }); return { colunas: ['A', 'B'], linhas: [{ A: 1, B: null }, { A: 'x', B: { k: 2 } }], avisos: [] }; }),
     },
@@ -79,36 +78,17 @@ test('erros do dataset: não existe é 404, script que falhou é 502 com a mensa
   assert.ok(!(await outro.text()).includes('segredo interno'));
 });
 
-test('produção: dataset interno do Fluig roda livre; dataset do projeto pede a senha digitada, que confere com a do ambiente', async (t) => {
-  const h = await fixture(t);
+test('produção: ler é livre, dataset interno ou do projeto, sem senha e sem consultar a lista do servidor', async (t) => {
+  const h = await fixture(t, { customizados: async () => { throw new Error('não deveria consultar'); } });
   await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
   const roda = (nome: string, extra: object = {}) => h.post('/api/diag/dataset', { server: 'producao', revision: lista.revision, nome, ...extra }, ctx);
-  const livre = await roda('colleague');
-  assert.equal(livre.status, 200);
-  const rl = await livre.json();
-  assert.deepEqual([rl.producao, rl.doProjeto], [true, false]);
-  const semSenha = await roda('dsDoProjeto');
-  assert.equal(semSenha.status, 428);
-  assert.match((await semSenha.json()).error, /é do projeto e pode escrever: digite a senha/);
-  const errada = await roda('dsDoProjeto', { senha: 'errada' });
-  assert.equal(errada.status, 403);
-  assert.ok(!JSON.stringify(await errada.json()).includes('errada'));
-  assert.equal(h.rodados.length, 1, 'só o interno rodou');
-  const certa = await roda('dsDoProjeto', { senha: SENHA });
-  assert.equal(certa.status, 200);
-  const rc = await certa.json();
-  assert.deepEqual([rc.doProjeto, JSON.stringify(rc).includes(SENHA)], [true, false]);
+  for (const nome of ['colleague', 'dsDoProjeto']) {
+    const r = await roda(nome);
+    assert.equal(r.status, 200, nome);
+    const corpo = await r.json();
+    assert.equal(corpo.producao, true);
+    assert.ok(!JSON.stringify(corpo).includes(SENHA));
+  }
   assert.equal(h.rodados.length, 2);
-});
-
-test('produção: sem a lista de datasets do servidor, trata como do projeto (lado seguro); cinco erros travam por um minuto', async (t) => {
-  let agora = Date.UTC(2026, 10, 12, 12, 0, 0);
-  const h = await fixture(t, { agora: () => agora, customizados: async () => { throw new Error('rede'); } });
-  await h.cadastrar('hml'); const lista = await h.cadastrar('producao', true); const ctx = await h.contexto();
-  const roda = (senha?: string) => h.post('/api/diag/dataset', { server: 'producao', revision: lista.revision, nome: 'colleague', ...(senha === undefined ? {} : { senha }) }, ctx);
-  assert.equal((await roda()).status, 428, 'sem a lista, pede a senha');
-  for (let i = 0; i < 5; i++) assert.equal((await roda(`x${i}`)).status, 403);
-  assert.equal((await roda(SENHA)).status, 429, 'travado, mesmo com a certa');
-  agora += 60_001;
-  assert.equal((await roda(SENHA)).status, 200);
+  assert.equal((await roda('colleague', { senha: SENHA })).status, 400, 'a tela não manda mais senha para ler');
 });

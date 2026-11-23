@@ -398,18 +398,16 @@ export function initDiag({ $, api, context }) {
     const nome = $('ds-nome').value.trim();
     if (!nome) { status('Informe o nome do dataset.', 'error'); return; }
     $('ds-rodar').disabled = true; status('Rodando o dataset…', 'busy'); limparSaidaDoDataset();
-    const senha = $('ds-senha').value;
     const corpo = {
       server: contextServer(), revision: catalog.revision, nome, limite: Number($('ds-limite').value) || 200,
       parametros: lerLinhas($('ds-params')).map((p) => ({ nome: p.nome, valor: p.valor })),
       filtros: lerLinhas($('ds-filtros')).map((f) => ({ campo: f.nome, op: f.op, valor: f.valor })),
       ...(divide($('ds-campos').value).length ? { campos: divide($('ds-campos').value) } : {}),
       ...(divide($('ds-ordem').value).length ? { ordem: divide($('ds-ordem').value) } : {}),
-      ...(senha ? { senha } : {}),
     };
     try {
       const r = await post('/api/diag/dataset', corpo);
-      $('ds-senha').value = ''; $('ds-senha-rotulo').hidden = true; ultimoDataset = r;
+      ultimoDataset = r;
       const tabela = $('ds-tabela'), cab = el('thead'), tr = el('tr');
       for (const c of r.colunas) tr.append(el('th', '', c));
       cab.append(tr); tabela.append(cab);
@@ -421,14 +419,11 @@ export function initDiag({ $, api, context }) {
       $('ds-saidas').hidden = !r.linhas.length;
       status(ateAs(), 'success');
     } catch (error) {
-      $('ds-senha').value = '';
-      if (error.status === 428) { $('ds-senha-rotulo').hidden = false; $('ds-senha').focus(); $('ds-nota').hidden = false; $('ds-nota').textContent = error.message; status('Este dataset pede a senha em produção.', 'info'); }
-      else status(error.message, 'error');
+      status(error.message, 'error');
     } finally { syncControls(); }
   }
   $('ds-rodar').addEventListener('click', () => void rodarDataset());
   $('ds-nome').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void rodarDataset(); } });
-  $('ds-nome').addEventListener('input', () => { $('ds-senha-rotulo').hidden = true; });
   $('ds-xlsx').addEventListener('click', () => {
     if (!ultimoDataset) return;
     const linhas = ultimoDataset.linhas.map((l) => Object.fromEntries(ultimoDataset.colunas.map((c, i) => [c, l[i]])));
@@ -937,7 +932,7 @@ export function initDiag({ $, api, context }) {
     hide() { stopFollow(); pararAtualizacao(); },
     /** A Conexão Fluig do Contexto mudou: o que foi lido do servidor anterior sai da tela. */
     contextChanged() {
-      limparMudancas(); limparDetalhe(); limparSaidaDoDataset(); $('ds-senha').value = ''; $('ds-senha-rotulo').hidden = true; clear($('ds-lista')); listaCarregadaPara = '';
+      limparMudancas(); limparDetalhe(); limparSaidaDoDataset(); clear($('ds-lista')); listaCarregadaPara = '';
       stopFollow(); pararAtualizacao(); anterior = null; diffFila = null; filaChave = ''; abertosFila.clear(); position = null; entries = []; renderLog();
       clearIntegracoes(); clear($('diag-saude-list')); saude = null; $('diag-saude-xlsx').hidden = true; $('diag-saude-summary').hidden = true; $('diag-saude-note').hidden = true; clear($('diag-fila-list')); fila = null; $('diag-fila-xlsx').hidden = true; achadas = null; $('diag-busca-xlsx').hidden = true; $('diag-fila-summary').hidden = true; $('diag-fila-note').hidden = true; $('diag-sol-out').textContent = ''; for (const id of ['diag-sol-codigo', 'diag-sol-tempo', 'diag-sol-campos', 'diag-sol-rat']) $(id).hidden = true; $('diag-sol-note').hidden = true; $('diag-log-note').hidden = true;
       clear($('diag-busca-list')); $('diag-busca-summary').hidden = true; $('diag-busca-note').hidden = true;

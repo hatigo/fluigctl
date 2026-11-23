@@ -110,7 +110,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
 | `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
-| as ferramentas de leitura na tela (Qualidade: `lint` e `usages`; Solicitações: `request stuck`, `health`, `find` e `diagnose`; Servidor: `compare`, `logs`, `logs summary` e `dataset run`; só leitura, em produção também, exceto o `dataset run` de dataset do projeto, que pede a senha) | pronto; testadas no navegador (layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
+| as ferramentas de leitura na tela (Qualidade: `lint` e `usages`; Solicitações: `request stuck`, `health`, `find` e `diagnose`; Servidor: `compare`, `logs`, `logs summary` e `dataset run`; só leitura, em produção também) | pronto; testadas no navegador (layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
 | `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
 | `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
 | `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
@@ -1594,10 +1594,9 @@ simulada antes, e em produção pede a senha digitada.
 - **Rodar dataset** (em Servidor) é o `fluigctl dataset run` na tela: o nome (com a lista dos datasets do projeto no servidor para
   completar), os **parâmetros** (constraints que o dataset recebe, como o `documentid`), filtros por coluna, campos, ordem e limite, e
   a saída **inteira** numa tabela (sem cortar a mensagem), que dá para baixar em xlsx ou copiar como JSON. **O fluigctl só consulta,
-  mas o script do dataset roda: um dataset que escreve, escreve.** Por isso, em **produção**, um dataset **do projeto** (da lista de
-  customizados do servidor) pede a **senha digitada** (conferida com a do ambiente; cinco erros travam por um minuto), enquanto um
-  dataset **interno do Fluig** (só leitura) roda livre. Se a tela não consegue a lista do servidor, ela trata o dataset como do
-  projeto e pede a senha. Em servidor que não é de produção, roda direto.
+  mas o script do dataset roda: um dataset que escreve, escreve.** Rodar é leitura, e leitura é livre: **não pede
+  senha, em produção também** (o CLI também não pede). Cuidado com datasets que escrevem, como o de faturamento manual: quem os roda
+  em produção escreve.
 
 - **Publicar mudanças** (em Servidor) é o `fluigctl changed` com `push` na tela. Lista o que o git diz que mudou (sem commit, ou
   desde um commit ou branch), **um artefato por linha**, já na ordem certa: dataset, formulário, mecanismo, evento global, scripts do
