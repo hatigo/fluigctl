@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { lerDiario } from '../src/diario.js';
 import { ErroFluigctl } from '../src/errors.js';
-import { criarProposta, digitalDoItem, lerProposta } from '../src/propostas.js';
+import { registrarEspera, criarProposta, digitalDoItem, lerProposta } from '../src/propostas.js';
 import { listarTarefas } from '../src/tarefas.js';
 import { startWebApp } from '../src/web/server.js';
 
@@ -190,9 +190,27 @@ test('propostas na tela: pedir ajuste fecha a proposta com o comentário, exige 
   const caixa = listarTarefas().filter((x) => x.estado === 'nova' && x.texto.includes(p.id));
   assert.equal(caixa.length, 1);
   assert.match(caixa[0]!.texto, /Use --keep-version/);
+  assert.equal(lerProposta(p.id)!.tarefaDoAjuste, caixa[0]!.id, 'a proposta guarda qual mensagem levou o pedido (a tela mostra se o agente leu)');
   assert.equal((await h.post('/api/propostas/executar', { id: p.id, server: 'hml', revision: lista.revision, simular: false }, ctx)).status, 409, 'ajuste não se executa');
   assert.deepEqual(h.chamadas, [], 'nada foi enviado');
   const diario = lerDiario({ limite: 1000 }).entradas.filter((e) => e.ator === 'tela');
   assert.ok(diario.some((e) => e.comando === 'Proposta · pedir ajuste' && e.args === p.id));
   assert.equal((await h.post('/api/propostas/ajustar', { id: 'x', comentario: 'y' })).status, 400);
+});
+
+test('propostas na tela: a lista diz se o agente está esperando a decisão, e limpar tira só as decididas', async (t) => {
+  const h = await fixture(t);
+  await h.cadastrar('hml');
+  const a = h.proporDataset(), b = h.proporDataset();
+  const lista = async () => (await (await h.post('/api/propostas/listar', {}, await h.contexto())).json()).propostas as Array<{ id: string; estado: string; agenteEsperando?: boolean }>;
+  assert.equal((await lista()).find((x) => x.id === a.id)!.agenteEsperando, false);
+  registrarEspera(a.id);
+  const vista = await lista();
+  assert.equal(vista.find((x) => x.id === a.id)!.agenteEsperando, true);
+  assert.equal(vista.find((x) => x.id === b.id)!.agenteEsperando, false, 'só a que alguém espera');
+  await h.post('/api/propostas/recusar', { id: b.id });
+  assert.equal(((await lista()).find((x) => x.id === b.id) as { agenteEsperando?: boolean }).agenteEsperando, undefined, 'decidida não tem espera');
+  assert.equal((await h.post('/api/propostas/limpar', { x: 1 })).status, 400);
+  assert.deepEqual(await (await h.post('/api/propostas/limpar', {})).json(), { removidas: 1 });
+  assert.deepEqual((await lista()).map((x) => x.id), [a.id], 'a pendente continua');
 });

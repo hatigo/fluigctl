@@ -305,6 +305,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const contextHeader = req.headers['x-fluigctl-context'];
         const corpo = () => jsonBody(req, 16 * 1024);
         if (url.pathname === '/api/propostas/listar') { const b = await corpo(); return reply(res, 200, await context.run(contextHeader, async ({ project }) => propostasWeb.listar(b, project))); }
+        if (url.pathname === '/api/propostas/limpar') return reply(res, 200, propostasWeb.limpar(await corpo()));
         if (url.pathname === '/api/propostas/recusar') return reply(res, 200, propostasWeb.recusar(await corpo()));
         if (url.pathname === '/api/propostas/ajustar') return reply(res, 200, propostasWeb.ajustar(await corpo()));
         if (url.pathname === '/api/propostas/executar') return reply(res, 200, await context.run(contextHeader, async ({ project }) => propostasWeb.executar(project, await corpo())));

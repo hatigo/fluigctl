@@ -5,7 +5,8 @@ import { parseArgs } from 'node:util';
 import { loadConfig, resolveServer } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { detectarAtor } from '../diario.js';
-import { criarProposta, digitalDoItem, lerProposta, listarPropostas, type PedidoDePublicacao, type PedidoDeSolicitacao, type Proposta } from '../propostas.js';
+import { criarProposta, digitalDoItem, lerProposta, limparEspera, listarPropostas, registrarEspera, type PedidoDePublicacao, type PedidoDeSolicitacao, type Proposta } from '../propostas.js';
+import { lerTarefa, marcarLida } from '../tarefas.js';
 import { arquivoDaPolitica, gravarPolitica, lerPolitica } from '../politica.js';
 import { itemDe } from '../web/mudancas.js';
 import { changedArtifacts } from './changed.js';
@@ -17,7 +18,7 @@ export const USO_PROPOSE = `  fluigctl propose push <dataset|form|process|diagra
       produção, pede a senha digitada. É o caminho de um agente em produção (e em qualquer servidor, se a política for "todas"). Guarda uma impressão
       digital dos arquivos: se eles mudarem depois de propor, a aprovação é recusada e é preciso propor de novo. Nada é enviado ao servidor
   fluigctl proposals [--todas] [--json] | show <id> | wait <id> [--timeout 600]
-      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada ou falhou)
+      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada, falhou ou pediu ajuste; o texto do ajuste sai na tela). Rode o wait em segundo plano logo depois de propor: é assim que um pedido de ajuste da pessoa chega até você
   fluigctl policy [--aprovacao producao|todas|nenhuma] [--json]
       a política da pessoa para o que um agente faz sozinho. "producao" (padrão): em servidor de produção o agente só propõe e a pessoa
       aprova na tela com a senha digitada; nos outros escreve como sempre. "todas": o agente propõe em qualquer servidor. "nenhuma": sem
@@ -34,7 +35,7 @@ function inteiro(v: string | undefined, nome: string): number | undefined {
 }
 
 function mostrar(p: Proposta): string {
-  return [`Proposta ${p.id} · ${p.estado} · ${p.titulo}`, `  criada ${new Date(p.criadaEm).toLocaleString('pt-BR')} por ${p.ator} · servidor ${p.servidor}`, ...(p.resultado ? [`  ${p.estado === 'recusada' ? 'motivo' : p.estado === 'ajuste' ? 'ajuste pedido' : 'resultado'}: ${p.resultado}`] : [])].join('\n');
+  return [`Proposta ${p.id} · ${p.estado} · ${p.titulo}`, `  criada ${new Date(p.criadaEm).toLocaleString('pt-BR')} por ${p.ator} · servidor ${p.servidor}`, ...(p.resultado ? [`  ${p.estado === 'recusada' ? 'motivo' : p.estado === 'ajuste' ? 'ajuste pedido' : 'resultado'}: ${p.resultado}`] : []), ...(p.estado === 'ajuste' ? ['  próximo passo: a pessoa não recusou, pediu uma mudança. Ajuste os arquivos e proponha de novo (fluigctl propose ...), depois espere com fluigctl proposals wait <novo id>.'] : [])].join('\n');
 }
 
 function proporPublicacao(argv: string[], cwd: string): Proposta {
@@ -80,7 +81,7 @@ export function comandoPropose(argv: string[], cwd: string = process.cwd()): voi
   else if (argv[0] === 'request') p = proporSolicitacao(argv.slice(1), cwd);
   else throw new ErroFluigctl(`uso: fluigctl propose push|request ...\n\n${USO_PROPOSE}`, 2);
   if (json) { console.log(JSON.stringify(p, null, 2)); return; }
-  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa: fluigctl ui → Pendentes (mostra o que muda, simula e, em produção, pede a senha digitada).\nAcompanhe com: fluigctl proposals show ${p.id}   ou   fluigctl proposals wait ${p.id}\nNada foi enviado ao servidor.`);
+  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa: fluigctl ui → Pendentes (mostra o que muda, simula e, em produção, pede a senha digitada).\nPara saber a decisão (e receber um pedido de ajuste na hora), deixe rodando em SEGUNDO PLANO: fluigctl proposals wait ${p.id} --timeout 3600\n(ele termina quando a pessoa aprova, recusa ou pede ajuste, e acorda você com o texto; sem isso, a mensagem só chega se a pessoa a levar até você). Para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
 }
 
 export async function comandoProposals(argv: string[], deps: { esperar?: (ms: number) => Promise<void> } = {}): Promise<void> {
@@ -95,9 +96,14 @@ export async function comandoProposals(argv: string[], deps: { esperar?: (ms: nu
       if (!Number.isInteger(limite) || limite < 1 || limite > 86_400) throw new ErroFluigctl('--timeout vai de 1 a 86400 segundos', 2);
       const espera = deps.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
       const fim = Date.now() + limite * 1000;
-      while (p.estado === 'pendente' && Date.now() < fim) { await espera(2000); p = lerProposta(id) ?? p; }
+      // Enquanto espera, avisa que está vivo: a tela mostra que o pedido de ajuste chega na hora, e some sozinho se este processo morrer.
+      try {
+        while (p.estado === 'pendente' && Date.now() < fim) { registrarEspera(id); await espera(2000); p = lerProposta(id) ?? p; }
+      } finally { limparEspera(id); }
       if (p.estado === 'pendente') throw new ErroFluigctl(`a proposta ${id} ainda está pendente depois de ${limite}s: a pessoa não decidiu`, 6);
     }
+    // Ler o pedido de ajuste é recebê-lo: a mensagem que ele deixou na caixa de entrada passa a constar como lida.
+    if (p.estado === 'ajuste' && p.tarefaDoAjuste && lerTarefa(p.tarefaDoAjuste)) { try { marcarLida(p.tarefaDoAjuste); } catch { /* só um aviso para a tela */ } }
     if (values.json) console.log(JSON.stringify(p, null, 2)); else console.log(mostrar(p));
     if (sub === 'wait' && p.estado !== 'executada') process.exitCode = 1;
     return;

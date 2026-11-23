@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { raizDoRepositorio } from '../commands/changed.js';
 import { registrar as registrarNoDiario } from '../diario.js';
 import { criarTarefa } from '../tarefas.js';
-import { decidirProposta, digitalDoItem, lerProposta, listarPropostas, type PedidoDePublicacao, type PedidoDeSolicitacao, type Proposta } from '../propostas.js';
+import { agenteEsperando, arquivarDecididas, decidirProposta, digitalDoItem, lerProposta, listarPropostas, vincularTarefaDoAjuste, type PedidoDePublicacao, type PedidoDeSolicitacao, type Proposta } from '../propostas.js';
 import { ProjectError, type openProject } from './project.js';
 
 /**
@@ -44,7 +44,9 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
      */
     listar(body: unknown, project?: Projeto) {
       so(body, []);
-      const propostas = listarPropostas().map((p) => {
+      const propostas = listarPropostas().map((q) => {
+        // O agente que espera a decisão avisa; a tela mostra se um pedido de ajuste chega na hora ou se é preciso levá-lo.
+        const p = q.estado === 'pendente' ? { ...q, agenteEsperando: agenteEsperando(q.id) } : q;
         if (!project || p.estado !== 'pendente' || p.tipo !== 'publicar' || resolve(p.projeto) !== resolve(project.root)) return p;
         try {
           const raiz = raizDoRepositorio(project.root);
@@ -52,6 +54,13 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
         } catch { return p; }
       });
       return { propostas };
+    },
+
+    /** Tira da lista as já decididas (ficam guardadas fora da tela). As pendentes não mexem. */
+    limpar(body: unknown) {
+      so(body, []);
+      const n = arquivarDecididas();
+      return { removidas: n };
     },
 
     recusar(body: unknown) {
@@ -75,7 +84,8 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
       // Só mudar o estado da proposta não chega ao agente que não está em `proposals wait`: o pedido também vai para a caixa de entrada
       // (fluigctl inbox, o hook e o contexto), com o número da proposta, para ele propor de novo já ajustado.
       try {
-        criarTarefa({ tipo: 'nota', texto: `Ajuste pedido na proposta ${p.id} (${p.titulo.slice(0, 150)}): ${comentario} — leia fluigctl proposals show ${p.id}, ajuste e proponha de novo.`, contexto: { projeto: p.projeto, servidor: p.servidor } });
+        const t = criarTarefa({ tipo: 'nota', texto: `Ajuste pedido na proposta ${p.id} (${p.titulo.slice(0, 150)}): ${comentario} — leia fluigctl proposals show ${p.id}, ajuste e proponha de novo.`, contexto: { projeto: p.projeto, servidor: p.servidor } });
+        vincularTarefaDoAjuste(p.id, t.id);
       } catch { /* a caixa de entrada é um reforço: o pedido já está na proposta */ }
       return { proposta: nova };
     },

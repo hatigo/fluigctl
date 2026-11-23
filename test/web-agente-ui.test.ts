@@ -73,7 +73,8 @@ test('Mensagem para o agente no navegador: pedir revisão de um arquivo, nota so
   await b.click('#agente-enviar');
   await b.waitFor(`document.querySelectorAll("#pend-tarefas .pend-card").length === 2`);
   const nota = listarTarefas().find((x) => x.tipo === 'nota')!;
-  await b.evaluate(`document.querySelector(${JSON.stringify(cardDe(nota.id) + ' button')}).click()`);
+  assert.equal(await b.evaluate(`[...document.querySelectorAll(${JSON.stringify(cardDe(nota.id) + ' button')})].map(x=>x.textContent).join('|')`), 'Copiar para o agente|Cancelar', 'enquanto ele não leu: dá para levar o texto até ele ou cancelar');
+  await b.evaluate(`[...document.querySelectorAll(${JSON.stringify(cardDe(nota.id) + ' button')})].find(x=>x.textContent==='Cancelar').click()`);
   await b.waitFor(`document.querySelector(${JSON.stringify(cardDe(nota.id))})?.dataset.estado === "cancelada"`);
   assert.equal(listarTarefas().find((x) => x.id === nota.id)!.estado, 'cancelada');
   assert.equal(await b.evaluate('document.getElementById("pend-novas").textContent'), '', 'mensagens para o agente não contam como pendência sua');

@@ -9,8 +9,8 @@
  * textContent.
  */
 export function initPendentes({ $, api, conexao, projeto }) {
-  const ABERTA_MS = 4000, FECHADA_MS = 10_000;
-  let propostas = [], perguntas = [], tarefas = [], timer = null, aberta = false, lendo = false, catalogo = null;
+  const ABERTA_MS = 4000, FECHADA_MS = 10_000, VISIVEIS = 5;
+  let propostas = [], perguntas = [], tarefas = [], timer = null, aberta = false, lendo = false, catalogo = null, todasDecididas = false, confirmandoLimpeza = false;
   const simulado = new Map(); // id -> { ok, texto, producao } da última simulação desta tela
 
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
@@ -46,11 +46,33 @@ export function initPendentes({ $, api, conexao, projeto }) {
     }
     return p.titulo;
   }
-  /** Para onde vai o pedido de ajuste: a pessoa vê se o agente já leu a mensagem que ele gerou. */
+  /** A mensagem que o pedido de ajuste deixou na caixa de entrada do agente (a proposta guarda o id; as antigas, só o texto). */
+  const tarefaDoAjuste = (p) => tarefas.find((x) => x.id === p.tarefaDoAjuste) || tarefas.find((x) => x.texto.includes(`proposta ${p.id}`));
+  /** Onde o pedido de ajuste está: a pessoa vê se o agente já recebeu, ou se é ela quem precisa levar o texto até ele. */
   const entregaDoAjuste = (p) => {
-    const t = tarefas.find((x) => x.texto.includes(`proposta ${p.id}`));
-    return t ? ({ nova: 'Enviado ao agente · ele ainda não leu', lida: 'O agente leu e está ajustando', concluida: `O agente respondeu${t.resultado ? `: ${t.resultado}` : ''}`, cancelada: 'Mensagem cancelada' }[t.estado] || '') : '';
+    const t = tarefaDoAjuste(p);
+    if (!t) return { texto: '', pendente: false };
+    return {
+      nova: { texto: 'Ainda não chegou ao agente. Ele só vê quando espera a decisão ou abre a caixa de entrada: copie o pedido e cole no terminal dele.', pendente: true },
+      lida: { texto: 'O agente recebeu e está ajustando.', pendente: false },
+      concluida: { texto: `O agente respondeu${t.resultado ? `: ${t.resultado}` : '.'}`, pendente: false },
+      cancelada: { texto: 'Mensagem cancelada.', pendente: false },
+    }[t.estado] || { texto: '', pendente: false };
   };
+  /** O texto pronto para colar no terminal do agente: não depende de ele estar esperando nem de hook nenhum. */
+  const textoParaOAgente = (p) => `Na proposta ${p.id} (${p.titulo}) a pessoa pediu um ajuste, sem recusar: "${p.resultado || ''}". Rode "fluigctl proposals show ${p.id}", ajuste o que for preciso e proponha de novo com "fluigctl propose ..."; depois deixe "fluigctl proposals wait <novo id> --timeout 3600" rodando em segundo plano.`;
+  async function copiar(texto, botao) {
+    const original = botao.textContent;
+    try { await navigator.clipboard.writeText(texto); botao.textContent = 'Copiado'; }
+    catch {
+      const area = el('textarea'); area.value = texto; area.setAttribute('readonly', ''); area.style.position = 'fixed'; area.style.opacity = '0';
+      document.body.append(area); area.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; }
+      area.remove(); botao.textContent = ok ? 'Copiado' : 'Não deu para copiar';
+    }
+    setTimeout(() => { botao.textContent = original; }, 2000);
+  }
+  const botaoCopiar = (texto) => { const b = el('button', 'button-small', 'Copiar para o agente'); b.type = 'button'; b.addEventListener('click', () => void copiar(texto(), b)); return b; };
 
   function card(p) {
     const li = el('li', 'pend-card'); li.dataset.estado = p.estado; li.dataset.id = p.id;
@@ -64,6 +86,11 @@ export function initPendentes({ $, api, conexao, projeto }) {
     meta.append(el('span', '', `${QUEM[p.ator] || p.ator} · ${quando(p.criadaEm)}`), el('span', 'badge', p.servidor));
     if (ehProducao(p.servidor)) { const prod = el('span', 'badge', 'PRODUÇÃO'); prod.dataset.tone = 'warning'; meta.append(prod); }
     li.append(meta);
+    if (p.estado === 'pendente') {
+      const vivo = !!p.agenteEsperando;
+      const presenca = el('p', 'pend-presenca', vivo ? 'O agente está esperando sua decisão e recebe a resposta na hora.' : 'O agente não está esperando agora. Se você pedir ajuste, o texto fica na caixa dele e você pode copiá-lo para colar no terminal.');
+      presenca.dataset.vivo = String(vivo); li.append(presenca);
+    }
     if (p.tipo === 'publicar' && (p.pedido?.itens || []).length > 1) {
       const d = el('details', 'pend-itens'); d.append(el('summary', '', `Ver os ${p.pedido.itens.length} itens`));
       const ul = el('ul'); for (const id of p.pedido.itens) { const x = nomeDoItem(id); const i = el('li'); i.append(el('span', 'pend-item-tipo', x.tipo), document.createTextNode(` ${x.caminho}`)); ul.append(i); }
@@ -71,8 +98,11 @@ export function initPendentes({ $, api, conexao, projeto }) {
     }
     if (p.estado !== 'pendente') {
       if (p.resultado) li.append(el(p.estado === 'falhou' ? 'div' : 'p', p.estado === 'falhou' ? 'atv-erro' : 'pend-resultado', `${p.estado === 'recusada' ? 'Motivo' : p.estado === 'ajuste' ? 'Ajuste pedido' : 'Resultado'}: ${p.resultado}`));
-      const entrega = p.estado === 'ajuste' ? entregaDoAjuste(p) : '';
-      if (entrega) { const e = el('p', 'pend-entrega', entrega); li.append(e); }
+      if (p.estado === 'ajuste') {
+        const entrega = entregaDoAjuste(p);
+        if (entrega.texto) li.append(el('p', 'pend-entrega', entrega.texto));
+        if (entrega.pendente) { const linha = el('p', 'pend-botoes'); linha.append(botaoCopiar(() => textoParaOAgente(p))); li.append(linha); }
+      }
       return li;
     }
     // Publicar só vale no projeto em que foi proposto e na conexão proposta; as duas coisas têm de bater para liberar os botões.
@@ -92,13 +122,17 @@ export function initPendentes({ $, api, conexao, projeto }) {
     const comentarioRotulo = el('label', 'pend-comentario', 'O que ajustar? (o agente recebe este texto; ao recusar, vira o motivo)');
     const comentario = el('input'); comentario.id = `pend-comentario-${p.id}`; comentario.type = 'text'; comentario.maxLength = 500; comentario.autocomplete = 'off'; comentarioRotulo.append(comentario);
     const botoes = el('p', 'pend-botoes');
-    const simular = el('button', 'button-small', 'Simular agora'), aprovar = el('button', 'button-small button-primary', 'Aprovar e executar'), ajuste = el('button', 'button-small', 'Pedir ajuste'), recusar = el('button', 'button-small sup-perigo', 'Recusar');
+    const simular = el('button', 'button-small button-primary', 'Simular agora'), aprovar = el('button', 'button-small button-primary', 'Aprovar e executar'), ajuste = el('button', 'button-small', 'Pedir ajuste ao agente'), recusar = el('button', 'button-small sup-perigo', 'Recusar');
     for (const b of [simular, aprovar, ajuste, recusar]) b.type = 'button';
-    simular.disabled = !aqui; aprovar.disabled = true;
+    simular.disabled = !aqui; aprovar.disabled = true; aprovar.hidden = true;
     const passos = el('ol', 'pend-passos');
     const passo1 = el('li', '', 'Simular: ver o que mudaria, sem enviar nada'), passo2 = el('li', '', 'Aprovar e executar');
     passos.append(passo1, passo2); li.append(passos);
-    const marcarPassos = (feito) => { passo1.dataset.estado = feito ? 'feito' : aqui ? 'agora' : 'espera'; passo2.dataset.estado = feito ? 'agora' : 'espera'; };
+    // Um passo de cada vez: antes da simulação só ela aparece (em destaque); depois dela OK aparece Aprovar e a simulação vira "de novo".
+    const marcarPassos = (feito) => {
+      passo1.dataset.estado = feito ? 'feito' : aqui ? 'agora' : 'espera'; passo2.dataset.estado = feito ? 'agora' : 'espera';
+      aprovar.hidden = !feito; simular.textContent = feito ? 'Simular de novo' : 'Simular agora'; simular.classList.toggle('button-primary', !feito);
+    };
     marcarPassos(!!simulado.get(p.id)?.ok);
     const anterior = simulado.get(p.id);
     if (anterior) { saida.hidden = false; saida.textContent = anterior.texto; aprovar.disabled = !aqui || !anterior.ok; senhaRotulo.hidden = !(anterior.ok && anterior.producao); }
@@ -138,8 +172,11 @@ export function initPendentes({ $, api, conexao, projeto }) {
       try { await api('/api/propostas/ajustar', { method: 'POST', body: { id: p.id, comentario: comentario.value.trim() } }); simulado.delete(p.id); await ler(true); }
       catch (erro) { mostra(erro.message, 'error'); ajuste.disabled = false; }
     });
-    botoes.append(simular, aprovar, ajuste, recusar);
-    li.append(saida, senhaRotulo, comentarioRotulo, botoes, msg);
+    botoes.append(simular, aprovar);
+    const naoCerto = el('details', 'pend-naocerto'); naoCerto.append(el('summary', '', 'Não está certo?'));
+    naoCerto.append(el('p', 'directory-note', 'Pedir ajuste devolve ao agente com o seu texto, para ele propor de novo. Recusar encerra esta proposta.'), comentarioRotulo);
+    const botoes2 = el('p', 'pend-botoes'); botoes2.append(ajuste, recusar); naoCerto.append(botoes2);
+    li.append(saida, senhaRotulo, botoes, naoCerto, msg);
     return li;
   }
 
@@ -207,6 +244,9 @@ export function initPendentes({ $, api, conexao, projeto }) {
     li.append(meta);
     if (t.resultado) li.append(el('p', 'directory-note', `Resposta do agente: ${t.resultado}`));
     if (t.estado === 'nova') {
+      li.append(el('p', 'pend-entrega', 'O agente ainda não leu. Copie e cole no terminal dele, ou ele vê ao abrir a caixa de entrada.'));
+      const copia = botaoCopiar(() => `A pessoa deixou uma mensagem para você na caixa do fluigctl (${t.id}): "${t.texto}". Rode "fluigctl inbox show ${t.id}" para ver os detalhes e, ao terminar, "fluigctl inbox done ${t.id} --resultado ...".`);
+      li.append(copia);
       const cancelar = el('button', 'button-small', 'Cancelar'); cancelar.type = 'button';
       cancelar.addEventListener('click', async () => { cancelar.disabled = true; try { await api('/api/tarefas/cancelar', { method: 'POST', body: { id: t.id } }); await ler(true); } catch { cancelar.disabled = false; await ler(true); } });
       li.append(cancelar);
@@ -226,12 +266,21 @@ export function initPendentes({ $, api, conexao, projeto }) {
     $('pend-vazio').hidden = todos.length > 0;
     // Redesenhar enquanto a pessoa digita (senha, comentário ou resposta) apagaria o que ela digitou.
     if (forcar || !emUso()) {
-      const nos = []; let grupo = null;
+      const nos = []; let grupo = null, decididas = 0;
+      const totalDecididas = todos.length - pendentes;
       for (const i of todos) {
         const g = i.x.estado === 'pendente' ? 'Aguardando você' : 'Já decididas';
         if (g !== grupo) { grupo = g; const h = el('li', 'pend-grupo', g); h.setAttribute('role', 'presentation'); nos.push(h); }
+        // O histórico mostra só as mais recentes: o resto fica atrás de um botão, e "Limpar" tira da lista.
+        if (g === 'Já decididas' && !todasDecididas && ++decididas > VISIVEIS) continue;
         nos.push(i.tipo === 'proposta' ? card(i.x) : cardDePergunta(i.x));
       }
+      if (totalDecididas > VISIVEIS) {
+        const mais = el('li', 'pend-mais'), b = el('button', 'button-small', todasDecididas ? 'Mostrar só as mais recentes' : `Mostrar as outras ${totalDecididas - VISIVEIS} decididas`);
+        b.type = 'button'; b.addEventListener('click', () => { todasDecididas = !todasDecididas; render(true); });
+        mais.append(b); nos.push(mais);
+      }
+      const limpar = $('pend-limpar'); limpar.hidden = totalDecididas === 0; if (!confirmandoLimpeza) limpar.textContent = 'Limpar decididas';
       $('pend-lista').replaceChildren(...nos);
     }
     const menu = $('pend-novas');
@@ -257,6 +306,18 @@ export function initPendentes({ $, api, conexao, projeto }) {
     timer = setTimeout(async () => { if (document.visibilityState === 'visible') await ler(); agendar(); }, aberta ? ABERTA_MS : FECHADA_MS);
   }
 
+  // Limpar tira as decididas da lista (ficam guardadas fora da tela); pede um segundo clique para confirmar.
+  $('pend-limpar').addEventListener('click', async () => {
+    const b = $('pend-limpar');
+    if (!confirmandoLimpeza) {
+      confirmandoLimpeza = true; b.textContent = 'Confirmar: tirar as decididas da lista';
+      setTimeout(() => { if (confirmandoLimpeza) { confirmandoLimpeza = false; b.textContent = 'Limpar decididas'; } }, 5000);
+      return;
+    }
+    confirmandoLimpeza = false; b.disabled = true;
+    try { await api('/api/propostas/limpar', { method: 'POST', body: {} }); } catch { /* a lista segue como estava */ }
+    b.disabled = false; await ler(true);
+  });
   $('pend-nova-mensagem').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'nota', ...(conexao() ? { servidor: conexao() } : {}) } })));
   void ler(); agendar();
   return {

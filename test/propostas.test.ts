@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { comandoProposals } from '../src/commands/propose.js';
-import { criarProposta, decidirProposta, digitalDoItem, lerProposta, listarPropostas, pastaDasPropostas } from '../src/propostas.js';
+import { agenteEsperando, arquivarDecididas, criarProposta, decidirProposta, digitalDoItem, ESPERA_VALE_MS, lerProposta, limparEspera, listarPropostas, pastaDasPropostas, registrarEspera, vincularTarefaDoAjuste } from '../src/propostas.js';
+import { criarTarefa, lerTarefa } from '../src/tarefas.js';
 import { gravarPolitica, lerPolitica } from '../src/politica.js';
 
 function estadoNovo(t: test.TestContext): string {
@@ -195,4 +196,43 @@ test('proposals: lista, mostra, espera a decisão e sai com o código certo', as
   assert.equal(voltas, 2);
   assert.match(logs.join('\n'), /executada/);
   for (const ruim of [['wait'], ['show'], ['wait', terceira.id, '--timeout', '0'], ['banana']]) await assert.rejects(comandoProposals(ruim), /uso|--timeout/, ruim.join(' '));
+});
+
+test('espera do agente: o wait avisa que está vivo enquanto espera, o sinal envelhece e some, e arquivar tira só as decididas', async (t) => {
+  estadoNovo(t);
+  const p = criarProposta(dados());
+  assert.equal(agenteEsperando(p.id), false, 'ninguém esperando');
+  registrarEspera(p.id);
+  assert.equal(agenteEsperando(p.id), true);
+  assert.equal(agenteEsperando(p.id, Date.now() + ESPERA_VALE_MS + 1000), false, 'um sinal velho não conta');
+  limparEspera(p.id);
+  assert.equal(agenteEsperando(p.id), false);
+  assert.equal(agenteEsperando('../x'), false, 'id fora do formato não vira caminho');
+
+  // Dentro do wait o sinal existe; ao terminar (decidida) ele é removido.
+  let visto = false;
+  const original = console.log; console.log = () => {};
+  try { await comandoProposals(['wait', p.id], { esperar: async () => { visto = agenteEsperando(p.id); decidirProposta(p.id, 'executada', 'ok'); } }); } finally { console.log = original; process.exitCode = 0; }
+  assert.equal(visto, true, 'enquanto espera, avisa');
+  assert.equal(agenteEsperando(p.id), false, 'ao terminar, o sinal some');
+
+  const pendente = criarProposta(dados({ titulo: 'pendente' })); const recusada = criarProposta(dados({ titulo: 'recusada' }));
+  decidirProposta(recusada.id, 'recusada', 'não');
+  assert.equal(arquivarDecididas(), 2, 'a executada e a recusada saem');
+  assert.deepEqual(listarPropostas().map((x) => x.id), [pendente.id], 'a pendente fica');
+});
+
+test('pedido de ajuste: ler a proposta (show ou wait) marca a mensagem da caixa de entrada como lida, e só ela', async (t) => {
+  estadoNovo(t);
+  const p = criarProposta(dados());
+  const t1 = criarTarefa({ tipo: 'nota', texto: `Ajuste pedido na proposta ${p.id}: faça x`, contexto: { projeto: '/p' } });
+  const outra = criarTarefa({ tipo: 'nota', texto: 'outra mensagem', contexto: { projeto: '/p' } });
+  vincularTarefaDoAjuste(p.id, t1.id);
+  decidirProposta(p.id, 'ajuste', 'faça x');
+  assert.equal(lerProposta(p.id)!.tarefaDoAjuste, t1.id, 'o vínculo sobrevive à decisão');
+  const original = console.log; const saida: string[] = []; console.log = (m: string) => { saida.push(String(m)); };
+  try { await comandoProposals(['show', p.id]); } finally { console.log = original; }
+  assert.match(saida.join('\n'), /próximo passo: .*proponha de novo/s, 'o agente lê o que fazer em seguida');
+  assert.equal(lerTarefa(t1.id)!.estado, 'lida');
+  assert.equal(lerTarefa(outra.id)!.estado, 'nova', 'outras mensagens não são tocadas');
 });

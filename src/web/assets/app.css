@@ -784,14 +784,20 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .pend-comentario { display: block; margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 12px; max-width: 560px; color: var(--muted); }
 .pend-comentario input { margin-top: 4px; width: 100%; }
 .pend-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
-.pend-botoes button:nth-child(3) { margin-left: auto; }
 .pend-aviso { margin-top: 8px; }
+.pend-presenca { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.pend-presenca::before { content: "\25CB  "; }
+.pend-presenca[data-vivo="true"] { color: var(--good); font-weight: 600; }
+.pend-presenca[data-vivo="true"]::before { content: "\25CF  "; }
+.pend-naocerto { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; }
+.pend-naocerto summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.pend-naocerto[open] summary { margin-bottom: 6px; }
+.pend-mais { list-style: none; margin: 6px 0 0; }
 .pend-resultado { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--line-strong); background: var(--surface); border-radius: 0 6px 6px 0; font-size: 13px; overflow-wrap: anywhere; }
 .pend-entrega { margin: 6px 0 0; font-size: 12px; color: var(--accent-text); font-weight: 600; }
 .pend-opcoes { margin-top: 10px; }
 @media (max-width: 600px) {
   .pend-botoes button { flex: 1 1 calc(50% - 8px); }
-  .pend-botoes button:nth-child(3) { margin-left: 0; }
 }
 
 /* Mensagem para o agente. */

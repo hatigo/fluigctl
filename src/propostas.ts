@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, fsyncSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, fsyncSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 
@@ -37,6 +37,8 @@ export interface Proposta {
   digitais: Record<string, string>;
   estado: EstadoDaProposta;
   decididaEm?: string;
+  /** A mensagem que o pedido de ajuste deixou na caixa de entrada do agente (para a tela saber se ele já leu). */
+  tarefaDoAjuste?: string;
   /** O que aconteceu, em uma ou poucas linhas (ou o motivo da recusa). */
   resultado?: string;
 }
@@ -100,6 +102,38 @@ export function decidirProposta(id: string, estado: Exclude<EstadoDaProposta, 'p
   const nova: Proposta = { ...p, estado, decididaEm: new Date().toISOString(), resultado: resultado.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, ' ').slice(0, 600) };
   gravar(nova);
   return nova;
+}
+
+/** Liga a proposta à mensagem que o pedido de ajuste deixou para o agente; vale mesmo com a proposta já decidida. */
+export function vincularTarefaDoAjuste(id: string, tarefaId: string): void {
+  const p = lerProposta(id);
+  if (p) gravar({ ...p, tarefaDoAjuste: tarefaId });
+}
+
+/**
+ * O agente que espera a decisão (`proposals wait`) avisa que está vivo tocando `<id>.espera` a cada poucos segundos; a tela lê isso para
+ * dizer se o pedido de ajuste vai chegar na hora ou se é preciso levá-lo ao agente. Some sozinho: um arquivo velho não conta.
+ */
+export const ESPERA_VALE_MS = 8000;
+const esperaDe = (id: string): string => join(pastaDasPropostas(), `${id}.espera`);
+export function registrarEspera(id: string): void {
+  if (!ID.test(id)) return;
+  try { garantirPasta(); writeFileSync(esperaDe(id), String(Date.now()), { mode: 0o600 }); } catch { /* a espera funciona sem o sinal */ }
+}
+export function limparEspera(id: string): void { try { unlinkSync(esperaDe(id)); } catch { /* já não existe */ } }
+export function agenteEsperando(id: string, agora: number = Date.now()): boolean {
+  if (!ID.test(id)) return false;
+  try { return agora - statSync(esperaDe(id)).mtimeMs < ESPERA_VALE_MS; } catch { return false; }
+}
+
+/** Tira da lista as propostas já decididas (ficam guardadas como `.removida`, fora da tela). Devolve quantas. */
+export function arquivarDecididas(): number {
+  let n = 0;
+  for (const p of listarPropostas()) {
+    if (p.estado === 'pendente') continue;
+    try { renameSync(caminhoDe(p.id), `${caminhoDe(p.id)}.removida`); n++; } catch { /* melhor esforço */ }
+  }
+  return n;
 }
 
 /**

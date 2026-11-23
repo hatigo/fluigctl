@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { criarProposta, digitalDoItem } from '../src/propostas.js';
+import { criarProposta, digitalDoItem, lerProposta } from '../src/propostas.js';
+import { marcarLida } from '../src/tarefas.js';
 import { startWebApp } from '../src/web/server.js';
 import { webBrowser } from './helpers/web-browser.js';
 
@@ -51,10 +52,14 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   await escolhe('hml');
   await b.waitFor(`!document.querySelector(${JSON.stringify(card(aprovada.id) + ' .pend-botoes button')}).disabled`);
   const botoes = (id: string) => b.evaluate<string>(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(card(id) + ' .pend-botoes button')})].map(x=>[x.textContent,x.disabled]))`);
-  assert.deepEqual(JSON.parse(await botoes(aprovada.id)), [['Simular agora', false], ['Aprovar e executar', true], ['Pedir ajuste', false], ['Recusar', false]], 'só se aprova depois de simular');
+  assert.deepEqual(JSON.parse(await botoes(aprovada.id)), [['Simular agora', false], ['Aprovar e executar', true], ['Pedir ajuste ao agente', false], ['Recusar', false]], 'só se aprova depois de simular');
+  assert.equal(await b.evaluate(`document.querySelectorAll(${JSON.stringify(card(aprovada.id) + ' .pend-botoes button')})[1].hidden`), true, 'Aprovar nem aparece antes da simulação');
+  assert.match(await texto(`${card(aprovada.id)} .pend-presenca`), /^O agente não está esperando agora/);
   await b.click(`${card(aprovada.id)} .pend-botoes button`);
   await b.waitFor(`!document.querySelector(${JSON.stringify(card(aprovada.id) + ' .pend-saida')}).hidden`);
   assert.match(await texto(`${card(aprovada.id)} .pend-saida`), /^dsA: seria atualizado · 30 bytes/);
+  assert.equal(await b.evaluate(`document.querySelectorAll(${JSON.stringify(card(aprovada.id) + ' .pend-botoes button')})[1].hidden`), false, 'depois de simular, Aprovar aparece');
+  assert.equal(await texto(`${card(aprovada.id)} .pend-botoes button`), 'Simular de novo');
   assert.deepEqual(chamadas, ['dataset dry'], 'simular não escreve');
   assert.deepEqual(JSON.parse(await botoes(aprovada.id)).map((x: [string, boolean]) => x[1]), [false, false, false, false]);
   // Aprovar executa e fecha a proposta; o menu passa a mostrar só a que sobrou.
@@ -98,7 +103,7 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   const ajustavel = propor('hml', 'Publicar dataset dsA em hml (ajustável)');
   await b.waitFor(`!!document.querySelector(${JSON.stringify(card(ajustavel.id))})`);
   const antes = chamadas.length;
-  const pedir = `[...document.querySelectorAll(${JSON.stringify(card(ajustavel.id) + ' .pend-botoes button')})].find(x=>x.textContent==="Pedir ajuste").click()`;
+  const pedir = `[...document.querySelectorAll(${JSON.stringify(card(ajustavel.id) + ' .pend-botoes button')})].find(x=>x.textContent==="Pedir ajuste ao agente").click()`;
   await b.evaluate(pedir);
   await b.waitFor(`/Diga o que ajustar/.test(document.querySelector(${JSON.stringify(card(ajustavel.id) + ' .feedback')}).textContent)`);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(card(ajustavel.id))}).dataset.estado`), 'pendente', 'sem comentário nada é decidido');
@@ -108,7 +113,13 @@ test('Pendentes no navegador: simular, aprovar, recusar e produção pedindo a s
   assert.match(await texto(card(ajustavel.id)), /Ajuste pedido: Use --keep-version e não inclua o formulário/);
   assert.equal(chamadas.length, antes, 'pedir ajuste não envia nada');
   // O pedido chega também à caixa de entrada do agente, e a tela mostra se ele já leu.
-  await b.waitFor(`/Enviado ao agente · ele ainda não leu/.test(document.querySelector(${JSON.stringify(card(ajustavel.id))}).textContent)`);
+  await b.waitFor(`/Ainda não chegou ao agente/.test(document.querySelector(${JSON.stringify(card(ajustavel.id))}).textContent)`);
+  assert.equal(await texto(`${card(ajustavel.id)} .pend-botoes button`), 'Copiar para o agente', 'enquanto ele não leu, a pessoa pode levar o texto até ele');
+  assert.ok(lerProposta(ajustavel.id)?.tarefaDoAjuste, 'a proposta guarda qual mensagem levou o pedido');
+  // O agente lê (proposals show/wait marcam a mensagem como lida): a tela passa a dizer que ele recebeu e o botão some.
+  marcarLida(lerProposta(ajustavel.id)!.tarefaDoAjuste!);
+  await b.waitFor(`/O agente recebeu e está ajustando/.test(document.querySelector(${JSON.stringify(card(ajustavel.id))}).textContent)`);
+  assert.equal(await b.evaluate(`document.querySelectorAll(${JSON.stringify(card(ajustavel.id) + ' .pend-botoes button')}).length`), 0);
   // Recusar com o comentário: ele vira o motivo.
   const aRecusar = propor('hml', 'Publicar dataset dsA em hml (a recusar)');
   await b.waitFor(`!!document.querySelector(${JSON.stringify(card(aRecusar.id))})`);

@@ -1546,8 +1546,16 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
   editá-los. A barreira que não depende de cooperação continua sendo a de produção, que exige a senha digitada num terminal de verdade ou na tela.
   Um agente é reconhecido por não ter terminal ou por estar no Claude Code (veja o diário).
 - **Pedir ajuste:** além de aprovar e recusar, você pode **devolver** a proposta com um comentário ("use `--keep-version`", "não publique o formulário
-  junto"). O texto vai para o agente, que o lê em `fluigctl proposals wait <id>` (a proposta fecha como "ajuste pedido") e propõe de novo. Ao
-  **recusar**, o mesmo campo vira o motivo.
+  junto"); ao **recusar**, o mesmo campo vira o motivo. Os dois ficam em **Não está certo?**, recolhido: o caminho normal é só Simular e Aprovar.
+- **Como o pedido chega ao agente.** Um agente de terminal não recebe nada sozinho: ele só vê o que está esperando ou o que você leva até ele.
+  Por isso o desenho tem três partes. (1) Depois de propor, o agente deixa `fluigctl proposals wait <id> --timeout 3600` rodando **em segundo
+  plano**; o comando termina quando você aprova, recusa ou pede ajuste, e isso **acorda o agente** com o texto. Enquanto espera, ele avisa que
+  está vivo, e o cartão mostra **"O agente está esperando sua decisão"** (ou diz que não está). (2) O pedido também fica na caixa de entrada
+  (`fluigctl inbox`), e o cartão diz em que pé está: *ainda não chegou ao agente*, *o agente recebeu e está ajustando* ou a resposta dele; a
+  mensagem passa a "lida" quando o agente lê a proposta (`proposals show` ou `wait`). (3) Se ainda não chegou, o cartão tem **Copiar para o
+  agente**: um texto pronto (a proposta, o pedido e o que fazer) para colar no terminal dele. Não precisa de hook nem de configuração.
+- **Lista enxuta:** as decididas mostram as 5 mais recentes (as outras ficam atrás de um botão) e **Limpar decididas** tira todas da lista
+  (ficam guardadas fora da tela; as pendentes não mexem).
 - Formulário **novo** (que pede a pasta de destino) e outras escolhas interativas continuam em **Publicar mudanças**.
 
 ### Perguntas: o agente pergunta, você responde na tela (`fluigctl ask`)
