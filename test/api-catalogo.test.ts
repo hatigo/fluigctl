@@ -11,7 +11,8 @@ test('o mapa de APIs: ids únicos, caminho absoluto e fonte declarada', () => {
   for (const e of CATALOGO_DE_APIS) {
     assert.ok(e.caminho.startsWith('/'), e.id);
     assert.ok(['fluigctl', 'documentacao'].includes(e.fonte), e.id);
-    assert.ok(e.descricao.length > 10, e.id);
+    // As entradas oficiais trazem o resumo do Fluig, que pode ser curto ("Find roles"): o que importa é ter descrição.
+    assert.ok(e.descricao.trim().length >= 5, e.id);
     // O que escreve avisa; o que só lê não traz aviso de produção.
     if (e.efeito === 'escrita') assert.ok(e.aviso || /Escreve/.test(e.descricao), e.id);
   }
@@ -53,4 +54,33 @@ test('preencherCaminho exige todos os parâmetros e recusa os que não existem',
   assert.throws(() => preencherCaminho('/p/{id}/start', []), /falta o parâmetro \{id\}/);
   assert.throws(() => preencherCaminho('/p', [['x', '1']]), /--param x não existe/);
   assert.equal(preencherCaminho('/p/{id}', [['id', '../x']]), '/p/..%2Fx', 'o valor não vira segmento de caminho');
+});
+
+test('o mapa inclui a documentação oficial do Fluig, sem repetir as entradas à mão', () => {
+  const oficiais = CATALOGO_DE_APIS.filter((e) => e.id.includes('-') && e.fonte === 'documentacao' && /^\/[a-z-]+\/api\//.test(e.caminho));
+  assert.ok(oficiais.length > 250, `só ${oficiais.length} oficiais`);
+  for (const g of ['Process Management', 'Content Management', 'Administrator', 'Dataset', 'ECM Form Management', 'Social', 'Page Management']) assert.ok(CATALOGO_DE_APIS.some((e) => e.grupo === g), g);
+  const chave = (e: { metodo: string; caminho: string }): string => `${e.metodo} ${e.caminho.replace(/\{[^}]+\}/g, '{}')}`;
+  const vistos = CATALOGO_DE_APIS.map(chave);
+  assert.equal(new Set(vistos).size, vistos.length, 'método e caminho repetidos no mapa');
+  // Só GET lê, entre as oficiais; o resto escreve e avisa que produção é do terminal.
+  for (const e of CATALOGO_DE_APIS.filter((x) => x.fonte === 'documentacao' && x.grupo !== 'Solicitações')) assert.equal(e.efeito, e.metodo === 'GET' ? 'leitura' : 'escrita', e.id);
+});
+
+test('PATCH e DELETE de uma rota oficial escrevem; uma chamada que casa com duas entradas vale a que escreve', () => {
+  assert.equal(efeitoDaRequisicao('PATCH', '/admin/api/v1/users/maria'), 'escrita');
+  assert.equal(efeitoDaRequisicao('DELETE', '/admin/api/v1/users/maria/groups/g1'), 'escrita');
+  assert.equal(efeitoDaRequisicao('GET', '/admin/api/v1/users/maria'), 'leitura');
+  const e = acharEntrada('POST', '/process-management/api/v2/processes/compras/start');
+  assert.equal(e?.id, 'solicitacao-abrir', 'a entrada à mão (testada) vale sobre a oficial do mesmo método e caminho');
+});
+
+test('o mapa inclui a API pública antiga, sob /api/public, e a entrada à mão vale sobre ela', () => {
+  const antigas = CATALOGO_DE_APIS.filter((e) => e.grupo.startsWith('API pública antiga'));
+  assert.ok(antigas.length > 450, `só ${antigas.length} da API antiga`);
+  for (const e of antigas) { assert.ok(e.caminho.startsWith('/api/public/'), e.id); assert.equal(e.efeito, e.metodo === 'GET' ? 'leitura' : 'escrita', e.id); }
+  // A consulta de dataset está no mapa à mão (lê, testada): a oficial antiga do mesmo método e caminho não a substitui.
+  assert.equal(acharEntrada('POST', '/api/public/ecm/dataset/datasets')?.id, 'dataset-consultar');
+  assert.equal(efeitoDaRequisicao('POST', '/api/public/ecm/dataset/search'), 'escrita', 'POST fora do mapa à mão escreve, o lado seguro');
+  assert.equal(efeitoDaRequisicao('GET', '/api/public/ecm/dataset/availableDatasets'), 'leitura');
 });

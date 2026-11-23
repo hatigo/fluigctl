@@ -1207,9 +1207,24 @@ fluigctl api call dataset-consultar --server cetenco-hml --body-file consulta.js
 fluigctl api call solicitacao-abrir --param processId=compras --server cetenco-hml --body-file abrir.json --dry-run
 ```
 
-- O mapa traz o que o próprio fluigctl chama (sessão, consulta e código de dataset, solicitações, documento ativo, eventos
-  globais, mecanismos) e o que vem da documentação pública do Fluig (processos, tarefas), marcado "da documentação": esse
-  não foi exercitado aqui, então confira a resposta na sua versão. Os serviços SOAP entram só pelo contrato (`?wsdl`).
+- O mapa tem três origens, em ordem de confiança (quando duas descrevem o mesmo método e caminho, vale a primeira):
+  1. as entradas **à mão**: o que o próprio fluigctl chama (sessão, consulta e código de dataset, solicitações, documento ativo,
+     eventos globais, mecanismos, widgets), testadas;
+  2. a **documentação oficial atual** (`https://api.fluig.com/latest`, os `swagger.json` de cada grupo): mais de 270 operações
+     de 11 grupos (Process Management, Content Management, Page Management, ECM Form Management, Form Management, Dataset,
+     Integration, Administrator, Social, Environment e Use Policy);
+  3. a **documentação antiga** (`https://api.fluig.com/old/`), a API REST pública sob `/api/public`: mais de 560 operações de 65
+     recursos (grupos "API pública antiga · NomeDoRecurso"). As páginas listam o caminho sem o prefixo `/api/public`; o prefixo é
+     nosso, deduzido dos exemplos da própria documentação e da consulta de dataset, que o fluigctl já usa nesse caminho.
+  As entradas das duas documentações estão marcadas "da documentação": **nenhuma foi exercitada contra um servidor**, então
+  confira a resposta na sua versão (a antiga pode ter endpoints que a sua versão do Fluig já removeu; os exemplos de corpo dela
+  trazem erros, como vírgula faltando, e servem de ponto de partida). Nelas o efeito vem só do método: `GET` lê, o resto escreve
+  (o que a documentação chama de consulta mas manda por `POST` também conta como escrita: o lado seguro). Grupos que a documentação
+  ainda não publica (Scheduling, Segurança, Report e outros) ficam de fora. Os serviços SOAP entram só pelo contrato (`?wsdl`).
+- Os mapas das documentações são gerados: `scripts/gerar-catalogo-oficial.ts` lê os `swagger.json` baixados e escreve
+  `src/fluig/api-catalogo-oficial.ts`; `scripts/gerar-catalogo-antigo.ts` lê os `resource_*.html` e escreve
+  `src/fluig/api-catalogo-antigo.ts`. Os dois arquivos gerados não se editam à mão: rode o gerador de novo quando a
+  documentação mudar.
 - Qualquer outro caminho serve: `api call <MÉTODO> <caminho>`. O caminho é o do servidor, começa em `/`, e a chamada só
   vai para o endereço da conexão (endereço completo, `//`, `..` e cabeçalho `Cookie` são recusados).
 - **Leitura é livre**, em produção também: `GET`/`HEAD`/`OPTIONS` e as consultas que o mapa marca como leitura (a consulta

@@ -9,6 +9,9 @@
  * `fonte`: "fluigctl" são os endpoints que o próprio fluigctl chama (e testa); "documentacao" vêm da documentação pública do
  * Fluig e não foram exercitados aqui: a versão do servidor pode variar, então confira a resposta.
  */
+import { CATALOGO_ANTIGO } from './api-catalogo-antigo.js';
+import { CATALOGO_OFICIAL } from './api-catalogo-oficial.js';
+
 export type EfeitoDaApi = 'leitura' | 'escrita';
 
 export interface ParametroDaApi {
@@ -21,7 +24,7 @@ export interface EntradaDaApi {
   id: string;
   grupo: string;
   nome: string;
-  metodo: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Com `{nome}` onde a pessoa preenche; o que vem depois do `?` não entra (vai em `query`). */
   caminho: string;
   descricao: string;
@@ -44,7 +47,7 @@ const wsdl = (servico: string, descricao: string): EntradaDaApi => ({
   efeito: 'leitura', fonte: 'fluigctl', query: [{ nome: 'wsdl', descricao: 'Sem valor: pede o contrato (WSDL).', exemplo: '' }],
 });
 
-export const CATALOGO_DE_APIS: readonly EntradaDaApi[] = [
+const MAPA_MANUAL: readonly EntradaDaApi[] = [
   // Sessão
   { id: 'sessao-ping', grupo: 'Sessão', nome: 'Ping', metodo: 'POST', caminho: '/portal/p/api/servlet/ping', descricao: 'Confere se a sessão está de pé: responde pong.', efeito: 'leitura', fonte: 'fluigctl' },
   { id: 'sessao-usuario-por-login', grupo: 'Sessão', nome: 'Usuário por login', metodo: 'GET', caminho: '/portal/api/rest/wcmservice/rest/user/findUserByLogin', descricao: 'O usuário (tenantId e userCode) de um login.', efeito: 'leitura', fonte: 'fluigctl', query: [{ nome: 'login', descricao: 'O login do usuário.', exemplo: 'admin' }] },
@@ -93,6 +96,25 @@ export const CATALOGO_DE_APIS: readonly EntradaDaApi[] = [
   wsdl('ECMBusinessPeriodService', 'Períodos de negócio.'),
 ];
 
+const semNomes = (caminho: string): string => caminho.replace(/\{[^}]+\}/g, '{}');
+
+const chaveDe = (e: { metodo: string; caminho: string }): string => `${e.metodo} ${semNomes(e.caminho)}`;
+
+/** Junta as listas na ordem dada; quem repete o método e o caminho de uma anterior (ou de si mesma) fica de fora. */
+function juntar(...listas: ReadonlyArray<readonly EntradaDaApi[]>): readonly EntradaDaApi[] {
+  const vistas = new Set<string>();
+  const saida: EntradaDaApi[] = [];
+  for (const lista of listas) for (const e of lista) { const k = chaveDe(e); if (!vistas.has(k)) { vistas.add(k); saida.push(e); } }
+  return saida;
+}
+
+/**
+ * O mapa inteiro, em ordem de confiança: as entradas à mão (as que o fluigctl chama, testadas), as da documentação oficial atual
+ * (api-catalogo-oficial.ts, dos swagger.json do Fluig) e as da documentação antiga, a API pública sob /api/public
+ * (api-catalogo-antigo.ts). Quando duas descrevem o mesmo método e caminho, vale a primeira.
+ */
+export const CATALOGO_DE_APIS: readonly EntradaDaApi[] = juntar(MAPA_MANUAL, CATALOGO_OFICIAL, CATALOGO_ANTIGO);
+
 const regexDoCaminho = (caminho: string): RegExp =>
   new RegExp(`^${caminho.split(/\{[^}]+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')}/?$`);
 
@@ -102,10 +124,12 @@ export function entradaPorId(id: string): EntradaDaApi | undefined {
   return CATALOGO_DE_APIS.find((e) => e.id === id);
 }
 
-/** A entrada do mapa que casa com o método e o caminho (sem a query). */
+/** A entrada do mapa que casa com o método e o caminho (sem a query); se mais de uma casa, a que escreve. */
 export function acharEntrada(metodo: string, caminho: string): EntradaDaApi | undefined {
   const sem = caminho.split(/[?#]/, 1)[0] ?? '';
-  return CATALOGO_DE_APIS.find((e) => e.metodo === metodo.toUpperCase() && REGEX.get(e.id)!.test(sem));
+  const casam = CATALOGO_DE_APIS.filter((e) => e.metodo === metodo.toUpperCase() && REGEX.get(e.id)!.test(sem));
+  // Um caminho fixo e um com {parametro} podem casar com a mesma chamada: na dúvida vale a que escreve, o lado seguro.
+  return casam.find((e) => e.efeito === 'escrita') ?? casam[0];
 }
 
 /**
