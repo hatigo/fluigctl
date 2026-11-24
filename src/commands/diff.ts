@@ -65,7 +65,8 @@ export function fontesDoServidor(server: Server, senha: string): FontesDoServido
     mecanismos: umaVez(async () => new Map((await (await mechanismClient(url, server.companyId, server.username, senha)).listar()).map((m) => [m.mecanismoId, m.codigo]))),
     processos: umaVez(async () => (await motor()).listProcessIds()),
     exportar: async (id) => (await (await motor()).exportProcess(id)).toString('latin1'),
-    formularios: umaVez(() => cardIndexClient(url, server.companyId, server.username, senha, server.userCode)),
+    // O catálogo de formulários é lido uma vez: o pull form o lê a cada formulário, e são centenas numa varredura.
+    formularios: umaVez(async () => { const c = await cardIndexClient(url, server.companyId, server.username, senha, server.userCode); return { ...c, listForms: umaVez(() => c.listForms()) }; }),
     versao: async (documentId) => versaoAtiva(url, await cookie(), documentId),
   };
 }
@@ -77,6 +78,15 @@ export interface ResultadoDiff {
 }
 
 const posix = (p: string): string => p.split(sep).join('/');
+/** `n` por vez, com o resultado na ordem da entrada; `aoTerminar` conta o progresso. */
+async function emParalelo<T, R>(itens: readonly T[], n: number, f: (item: T) => Promise<R>, aoTerminar: (feitos: number) => void = () => {}): Promise<R[]> {
+  const saida: R[] = [];
+  let proximo = 0, feitos = 0;
+  await Promise.all(Array.from({ length: Math.min(n, itens.length) }, async () => {
+    while (proximo < itens.length) { const i = proximo++; saida[i] = await f(itens[i]!); aoTerminar(++feitos); }
+  }));
+  return saida;
+}
 const msg = (erro: unknown): string => (erro instanceof Error ? erro.message : String(erro)).replace(/\s*\n\s*/g, ' ');
 const ordem = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const binario = (b: Buffer): boolean => b.includes(0);
@@ -92,7 +102,8 @@ const iguaisComoTexto = (local: Buffer, servidor: string | Buffer): boolean =>
  * raiz, ou a pasta de convenção inteira de um tipo, também lista o que só existe no servidor. Cada artefato que não dá
  * para ler vira `erro` com o motivo, sem parar a varredura.
  */
-export async function compararComServidor(raiz: string, caminhos: readonly string[], fontes: FontesDoServidor, server: Server, senha: string): Promise<ResultadoDiff> {
+export async function compararComServidor(raiz: string, caminhos: readonly string[], fontes: FontesDoServidor, server: Server, senha: string, progresso: (mensagem: string) => void = () => {}): Promise<ResultadoDiff> {
+  const contar = (total: number, rotulo: string, cada: number) => (feitos: number): void => { if (feitos % cada === 0 && feitos < total) progresso(`${feitos}/${total} ${rotulo}`); };
   const abs = caminhos.length ? caminhos.map((c) => resolve(c)) : [raiz];
   for (const c of abs) if (!existsSync(c)) throw new ErroFluigctl(`${c} não existe`, 3);
   const rel = (a: string): string => posix(relative(raiz, a));
@@ -140,14 +151,10 @@ export async function compararComServidor(raiz: string, caminhos: readonly strin
     const doServidor = new Map([...(nomes ?? [])].map((n) => [n.toLowerCase(), n]));
     const nomeNoServidor = (nome: string): string | undefined => (nomes ? (nomes.has(nome) ? nome : doServidor.get(nome.toLowerCase())) : nome);
     // Quatro por vez, como o compare: o servidor atende poucas requisições ao mesmo tempo. As linhas saem na ordem dos arquivos.
-    const lidos: Array<{ codigo?: string; falha?: unknown }> = [];
-    let proximo = 0;
-    await Promise.all(Array.from({ length: Math.min(4, datasets.length) }, async () => {
-      while (proximo < datasets.length) {
-        const i = proximo++, n = nomeNoServidor(datasets[i]!.nome);
-        try { lidos[i] = n === undefined ? {} : await fontes.dataset(n).then((codigo) => (codigo === undefined ? {} : { codigo })); } catch (falha) { lidos[i] = { falha }; }
-      }
-    }));
+    const lidos = await emParalelo(datasets, 4, async (d): Promise<{ codigo?: string; falha?: unknown }> => {
+      const n = nomeNoServidor(d.nome);
+      try { return n === undefined ? {} : await fontes.dataset(n).then((codigo) => (codigo === undefined ? {} : { codigo })); } catch (falha) { return { falha }; }
+    }, contar(datasets.length, 'datasets', 50));
     const vistos = new Set<string>();
     datasets.forEach((d, i) => {
       const l = lidos[i]!, n = nomeNoServidor(d.nome);
@@ -177,7 +184,9 @@ export async function compararComServidor(raiz: string, caminhos: readonly strin
   }
 
   // Scripts de processo: um export por vez (dois ao mesmo tempo falham ou se misturam), comparados evento a evento.
+  let processosLidos = 0;
   for (const [prefixo, p] of [...processos].sort(([a], [b]) => ordem(a, b))) {
+    if (++processosLidos % 10 === 0 && processosLidos < processos.size) progresso(`${processosLidos}/${processos.size} processos`);
     try {
       if (!(await fontes.processos()).includes(p.processId)) {
         for (const arquivo of p.scripts.values()) itens.push({ tipo: 'process', nome: p.processId, arquivo, status: 'so-local', motivo: 'o processo não existe no servidor' });
@@ -198,27 +207,36 @@ export async function compararComServidor(raiz: string, caminhos: readonly strin
   }
 
   // Formulários: a pasta inteira é a unidade, resolvida e comparada como o pull form faria (anexos pelo nome, eventos em events/).
+  // Quatro por vez: cada formulário é o catálogo (lido uma vez) e uma leitura por anexo.
   const resolvidos = new Set<number>();
-  for (const pasta of [...forms].sort(ordem)) {
+  const pastas = [...forms].sort(ordem);
+  if (pastas.length > 10) progresso(`lendo ${pastas.length} formulários (uma leitura por anexo)`);
+  type FormLido = { doServidor: Map<string, string | Buffer>; r: Awaited<ReturnType<typeof pullForm>> } | { falha: unknown };
+  const lidosForms = await emParalelo(pastas, 4, async (pasta): Promise<FormLido> => {
+    const doServidor = new Map<string, string | Buffer>();
+    try { return { doServidor, r: await pullForm({ server, senha, pasta: join(raiz, pasta), dryRun: true, doServidor, cliente: await fontes.formularios(), versao: fontes.versao }) }; } catch (falha) { return { falha }; }
+  }, contar(pastas.length, 'formulários', 25));
+  pastas.forEach((pasta, i) => {
     const nome = pasta.split('/').pop()!;
-    try {
-      const doServidor = new Map<string, string | Buffer>();
-      const r = await pullForm({ server, senha, pasta: join(raiz, pasta), dryRun: true, doServidor, cliente: await fontes.formularios(), versao: fontes.versao });
-      resolvidos.add(r.documentId);
-      const daRaiz = (c: string): string => rel(resolve(c));
-      for (const c of r.iguais) itens.push({ tipo: 'form', nome, arquivo: daRaiz(c), status: 'igual' });
-      for (const c of r.diferentes) comparar('form', nome, daRaiz(c), doServidor.get(c)!);
-      for (const c of r.novos) itens.push({ tipo: 'form', nome, arquivo: daRaiz(c), status: 'so-servidor' });
-      for (const c of r.soLocais) itens.push({ tipo: 'form', nome, arquivo: `${pasta}/${c}`, status: 'so-local', motivo: 'anexo que o formulário publicado não tem' });
-      const eventosDoServidor = new Set([...doServidor.keys()].map(daRaiz));
-      for (const e of arquivosSob(join(raiz, pasta, 'events')).map(rel)) {
-        if (!eventosDoServidor.has(e) && e.endsWith('.js')) itens.push({ tipo: 'form', nome, arquivo: e, status: 'so-local', motivo: 'evento que o formulário publicado não tem' });
-      }
-    } catch (e) {
+    const l = lidosForms[i]!;
+    if (!('r' in l)) {
+      const e = l.falha;
       if (e instanceof ErroFluigctl && e.codigo === 3) itens.push({ tipo: 'form', nome, arquivo: `${pasta}/`, status: 'so-local', motivo: msg(e) });
       else erro('form', nome, `${pasta}/`, e);
+      return;
     }
-  }
+    const { r, doServidor } = l;
+    resolvidos.add(r.documentId);
+    const daRaiz = (c: string): string => rel(resolve(c));
+    for (const c of r.iguais) itens.push({ tipo: 'form', nome, arquivo: daRaiz(c), status: 'igual' });
+    for (const c of r.diferentes) comparar('form', nome, daRaiz(c), doServidor.get(c)!);
+    for (const c of r.novos) itens.push({ tipo: 'form', nome, arquivo: daRaiz(c), status: 'so-servidor' });
+    for (const c of r.soLocais) itens.push({ tipo: 'form', nome, arquivo: `${pasta}/${c}`, status: 'so-local', motivo: 'anexo que o formulário publicado não tem' });
+    const eventosDoServidor = new Set([...doServidor.keys()].map(daRaiz));
+    for (const e of arquivosSob(join(raiz, pasta, 'events')).map(rel)) {
+      if (!eventosDoServidor.has(e) && e.endsWith('.js')) itens.push({ tipo: 'form', nome, arquivo: e, status: 'so-local', motivo: 'evento que o formulário publicado não tem' });
+    }
+  });
   if (varre.form) {
     try {
       for (const f of (await (await fontes.formularios()).listForms()).filter((f) => !resolvidos.has(f.documentId)).sort((a, b) => a.documentId - b.documentId)) {
@@ -256,7 +274,7 @@ export async function comandoDiff(argv: string[], fontes?: (server: Server, senh
     throw new ErroFluigctl(`nenhuma pasta de código em ${raiz} (${PASTAS_DE_CODIGO.join(', ')}): rode na raiz do projeto Fluig ou passe os caminhos`, 3);
   }
   const senha = resolvePassword(servidor);
-  const { itens, conteudos } = await compararComServidor(raiz, positionals, (fontes ?? fontesDoServidor)(servidor, senha), servidor, senha);
+  const { itens, conteudos } = await compararComServidor(raiz, positionals, (fontes ?? fontesDoServidor)(servidor, senha), servidor, senha, (m) => { console.error(`${values.server}: ${m}`); });
 
   const total = Object.fromEntries((Object.keys(ROTULO) as StatusDiff[]).map((s) => [s, itens.filter((i) => i.status === s).length])) as Record<StatusDiff, number>;
   const erros = total.erro;

@@ -1274,6 +1274,10 @@ o comando termina com código 7). Fim de linha, espaço no fim e o latin1 do Stu
   `push` sim: o arquivo cujo nome só difere na capitalização é comparado com o do servidor e sai com esse aviso.
 - `--patch` mostra a diferença de cada arquivo no estilo do git (`-` no servidor, `+` no local); o código mostrado pode
   ter dados sensíveis.
+- **Velocidade:** datasets e formulários são lidos quatro por vez, processos um por vez, e o progresso vai para o erro
+  padrão. No homolog do Sebrae AM o projeto inteiro (326 datasets, 41 processos, 191 formulários com 1256 arquivos)
+  levou 87 s; só a pasta `datasets/`, 9 s. Formulário com nome repetido no servidor sai como `erro` (o mesmo que o
+  `push form` recusaria): compare com `fluigctl pull form <pasta> --document-id N --dry-run`.
 
 ## Publicar ao salvar (`fluigctl watch`)
 
