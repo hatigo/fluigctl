@@ -86,6 +86,7 @@ import { lintAntesDoPush } from './commands/lint-antes-do-push.js';
 import { USO_PULL_ALL, comandoPullAll } from './commands/pull-all.js';
 import { USO_FILA, comandoFila } from './commands/request-fila.js';
 import { USO_FIND, comandoFind } from './commands/request-find.js';
+import { USO_TASK, comandoTask } from './commands/task.js';
 import { USO_PRAZOS, comandoPrazos } from './commands/prazos.js';
 import { USO_SAUDE, comandoSaude } from './commands/request-saude.js';
 import { USO_DIAGNOSE, comandoDiagnose } from './commands/request-diagnose.js';
@@ -212,6 +213,8 @@ ${USO_REPLACEMENT}
 ${USO_CLONE}
 
 ${USO_ANEXOS}
+
+${USO_TASK}
 
 ${USO_RM}
 
@@ -1834,6 +1837,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'process') return comandoProcess(argv.slice(1));
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));
+  if (comando === 'task') return comandoTask(argv.slice(1));
   if (comando === 'changed') return comandoChanged(argv.slice(1));
   if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'activity') return comandoActivity(argv.slice(1));
