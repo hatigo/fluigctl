@@ -47,12 +47,12 @@ export function detectarAtor(ambiente: NodeJS.ProcessEnv = process.env, stdinEhT
   return stdinEhTerminal ? 'humano' : 'agente';
 }
 
-const SENSIVEIS = new Set(['query', 'campo', 'field', 'param', 'comentario', 'comment', 'motivo', 'password', 'senha', 'token', 'secret', 'valor', 'value', 'description', 'title', 'observacao', 'nota', 'sql']);
+const SENSIVEIS = new Set(['query', 'campo', 'field', 'param', 'email', 'first-name', 'last-name', 'full-name', 'comentario', 'comment', 'motivo', 'password', 'senha', 'token', 'secret', 'valor', 'value', 'description', 'title', 'observacao', 'nota', 'sql']);
 /** Opções cujo valor é um nome ou um número, e por isso aparece no diário. */
-const COM_VALOR = new Set(['server', 's', 'rm', 'from', 'to', 'process', 'status', 'solicitante', 'versao', 'desde', 'ate', 'limite', 'limit', 'since', 'file', 'xlsx', 'dir', 'forms', 'lane', 'persistence-type', 'dataset-name', 'document-id', 'parent-id', 'coligada', 'application', 'para', 'de', 'sep', 'parada-ha', 'principal', 'after', 'before', 'tipo']);
-const COM_SUBCOMANDO = new Set(['server', 'rm', 'sentence', 'db', 'sql', 'skill', 'diagram', 'form', 'group', 'process', 'dataset', 'request', 'logs', 'push', 'pull', 'script', 'mechanism', 'propose', 'proposals', 'questions', 'inbox', 'policy']);
+const COM_VALOR = new Set(['server', 's', 'rm', 'from', 'to', 'process', 'status', 'solicitante', 'versao', 'desde', 'ate', 'limite', 'limit', 'since', 'file', 'xlsx', 'dir', 'forms', 'lane', 'persistence-type', 'dataset-name', 'document-id', 'parent-id', 'coligada', 'application', 'para', 'de', 'sep', 'parada-ha', 'principal', 'after', 'before', 'tipo', 'search', 'role', 'user', 'replaced-by', 'start', 'end', 'code']);
+const COM_SUBCOMANDO = new Set(['server', 'rm', 'sentence', 'db', 'sql', 'skill', 'diagram', 'form', 'group', 'process', 'dataset', 'request', 'logs', 'push', 'pull', 'script', 'mechanism', 'user', 'role', 'replacement', 'propose', 'proposals', 'questions', 'inbox', 'policy']);
 
-const ESCRITA_NO_SERVIDOR = [/^push /, /^process release/, /^request (move|cancel|start)/, /^logs install/, /^sql install/, /^group (add|add-member)/];
+const ESCRITA_NO_SERVIDOR = [/^push /, /^process release/, /^request (move|cancel|start)/, /^logs install/, /^sql install/, /^group (add|add-member|remove-member|update|delete)/, /^user (create|update|activate|deactivate|add-group|remove-group|add-role|remove-role)/, /^role (create|update|delete|add-user|remove-user)/, /^replacement (set|remove)/];
 const ESCRITA_EM_CONFIG = [/^policy$/, /^server (add|rm|set-prod|import)/, /^rm (add|rm|password|set-prod)/, /^skill (install|uninstall)/, /^request prazos (set|add|rm|remove|reset)/];
 const ESCRITA_EM_ARQUIVOS = [/^pull /, /^(dataset|form|script|mechanism|diagram) new/, /^diagram (add|timer|link|condition|assign|rename|remove|organize|straighten|undo|redo)/, /^sentence pull/, /^form bootstrap/];
 const SESSAO = [/^ui$/, /^diagram (open|close)/, /^form (open|close)/, /^server ui/];
