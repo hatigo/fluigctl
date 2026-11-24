@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { efeitoDosOperandos } from './fluig/api-catalogo.js';
+import { efeitoDosOperandosRm } from './rm/api-catalogo.js';
 
 /**
  * O diário de execução: uma linha por comando do `fluigctl`, de quem for (agente, pessoa ou a tela), para que a pessoa veja e analise o
@@ -95,7 +96,7 @@ export function descreverComando(argv: readonly string[]): { comando: string; ef
   const servidor = valores.get('server') ?? valores.get('s') ?? valores.get('rm') ?? (valores.get('from') && valores.get('to') ? `${valores.get('from')}→${valores.get('to')}` : valores.get('from'));
   return {
     comando,
-    efeito: comando === 'api call' ? efeitoDosOperandos(operandos) : efeitoDoComando(comando),
+    efeito: comando === 'api call' ? (valores.has('rm') ? efeitoDosOperandosRm(operandos) : efeitoDosOperandos(operandos)) : efeitoDoComando(comando),
     simulacao: argv.includes('--dry-run'),
     ...(servidor ? { servidor } : {}),
     args: curto([...operandos.slice(0, 3), ...opcoes].join(' '), 300),

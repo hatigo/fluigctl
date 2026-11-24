@@ -1641,7 +1641,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   initParaAgente({ $, api, aoEnviar: () => pendentesArea?.recarregar() });
   $('pedir-revisao').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'revisar', arquivo: selected, ...(workspace?.server ? { servidor: workspace.server } : {}) } })));
   apisArea = initApis({ $, api, askConfirmation, conexao: () => workspace?.server });
-  apisRmArea = initApis({ $, api, conexao: () => $('rmf-server').value, prefixo: 'apisrm', rota: '/api/rm/apis', servidores: () => api('/api/rm/servers'), comandoCli: false, rotuloConexao: 'Conexão RM' });
+  apisRmArea = initApis({ $, api, conexao: () => $('rmf-server').value, prefixo: 'apisrm', rota: '/api/rm/apis', servidores: () => api('/api/rm/servers'), opcaoCli: 'rm', rotuloConexao: 'Conexão RM' });
   $('rmf-server').addEventListener('change', () => apisRmArea?.contextChanged());
   pendentesArea = initPendentes({ $, api, conexao: () => workspace?.server, projeto: () => workspace?.project.path });
   atividadeArea = initAtividade({ $, api, ehProducao: (nome) => !!catalogServers?.servers.find((s) => s.name === nome)?.prod });

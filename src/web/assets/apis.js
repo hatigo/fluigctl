@@ -4,7 +4,7 @@
  * parâmetros, cabeçalhos, corpo) e a resposta. Ler é livre e escrever fora de produção também; em produção só o terminal escreve. Tudo vai ao DOM
  * por textContent. O histórico de chamadas (sem corpo e sem cabeçalhos) fica só neste navegador.
  */
-export function initApis({ $: $global, api, conexao, prefixo = 'apis', rota = '/api/apis', servidores = () => api('/api/servers'), comandoCli = true, rotuloConexao = 'Conexão Fluig' }) {
+export function initApis({ $: $global, api, conexao, prefixo = 'apis', rota = '/api/apis', servidores = () => api('/api/servers'), comandoCli = true, opcaoCli = 'server', rotuloConexao = 'Conexão Fluig' }) {
   const P = prefixo;
   const $ = (id) => $global(id.replace(/^apis-/, `${P}-`));
   const sel = (seletor) => seletor.replace(/#apis-/g, `#${P}-`);
@@ -82,7 +82,7 @@ export function initApis({ $: $global, api, conexao, prefixo = 'apis', rota = '/
     abaDoEditor(e.corpo ? 'corpo' : 'query');
     const nota = $('apis-entrada');
     nota.hidden = false;
-    nota.replaceChildren(el('strong', '', e.nome), document.createTextNode(` — ${e.descricao} `), el('em', '', e.fonte === 'fluigctl' ? 'Usado pelo fluigctl.' : 'Da documentação do Fluig: confira a resposta na sua versão.'));
+    nota.replaceChildren(el('strong', '', e.nome), document.createTextNode(` — ${e.descricao} `), el('em', '', e.fonte === 'fluigctl' ? 'Usado pelo fluigctl.' : e.fonte === 'testado' ? 'Conferido por leitura contra um servidor real.' : 'Da documentação: confira a resposta na sua versão.'));
     if (e.aviso) nota.append(document.createTextNode(` ${e.aviso}`));
     for (const b of $('apis-mapa').querySelectorAll('.apis-item')) b.setAttribute('aria-current', String(b.dataset.id === e.id));
     atualizarEfeito();
@@ -202,7 +202,7 @@ export function initApis({ $: $global, api, conexao, prefixo = 'apis', rota = '/
     let c; try { c = montarCorpoDaChamada(); } catch (erro) { status(erro.message, 'error'); return null; }
     const aspas = (t) => `'${t.replace(/'/g, `'\\''`)}'`;
     const qs = c.query.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-    const partes = ['fluigctl api call', c.metodo, aspas(c.caminho + (qs ? (c.caminho.includes('?') ? '&' : '?') + qs : '')), `--server ${servidor() || '<conexão>'}`];
+    const partes = ['fluigctl api call', c.metodo, aspas(c.caminho + (qs ? (c.caminho.includes('?') ? '&' : '?') + qs : '')), `--${opcaoCli} ${servidor() || '<conexão>'}`];
     for (const [k, v] of Object.entries(c.cabecalhos)) partes.push(`--header ${aspas(`${k}: ${v}`)}`);
     if (c.corpo !== undefined) partes.push(`--body ${aspas(c.corpo)}`);
     return partes.join(' ');

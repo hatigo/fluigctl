@@ -1255,10 +1255,25 @@ terminal. O histórico de chamadas fica só no navegador, sem corpo nem cabeçal
 A aba **APIs do RM** (também no menu Servidor) é o mesmo cliente para a API REST do RM, com a Conexão RM do Contexto. A
 base é a do `wsDataServer` sem o `/wsDataServer` final (a mesma da execução de consulta SQL) e a credencial é a do
 cadastro RM, enviada como Basic pelo servidor local. Ler é livre, em produção também; escrever fora de produção é
-livre. Em produção a tela **não escreve**, e ainda não há comando de terminal para o RM, então essa escrita fica
-sem caminho. O mapa traz a execução de consulta SQL (a única que o fluigctl exercita) e as convenções públicas do
-DataServer REST (`/rmsrestdataserver/rest/...`), marcadas como não exercitadas: o que o RM publica muda com a versão,
-e o caminho pode ser digitado à mão. O histórico do RM é separado do histórico do Fluig.
+livre. Em produção a tela **não escreve** e mostra o comando do terminal.
+
+No terminal é o mesmo `fluigctl api`, com `--rm <nome>` no lugar de `--server`:
+
+```sh
+fluigctl api list --rm                      # o mapa do RM (ids rm-...)
+fluigctl api show rm-dataserver-ler --rm
+fluigctl api call rm-consulta-executar --rm rm-hml --param codigo=COD --param coligada=1 --param aplicacao=T
+fluigctl api call GET '/rmsrestdataserver/rest/GlbConsSqlData/0$_$0$_$NUCSQL0002' --rm rm-hml
+fluigctl api call POST /rmsrestdataserver/rest/FinLanBO --rm rm-prod --body-file corpo.json   # produção: pede a senha digitada
+```
+
+Escrever em produção do RM pede a senha digitada, e um agente não escreve (propõe a chamada com `--dry-run` e a pessoa
+chama). O mapa tem três tipos de entrada: a execução de consulta SQL, que o fluigctl usa; a listagem e a leitura de um
+registro do DataServer REST, **conferidas por leitura num RM de homologação** (a resposta é `{ messages, length, data }`,
+a chave é o `id` da listagem, com os campos unidos por `$_$`, e a listagem não pagina: devolve a tabela inteira, cortada
+em 2 MB); e criar, atualizar e excluir, que seguem a convenção pública e **não foram exercitadas** (escrever num RM real
+para testar não é algo que o fluigctl faz sozinho). O que o RM publica muda com a versão, e o caminho pode ser digitado
+à mão. O histórico do RM é separado do histórico do Fluig.
 
 ## Conferir o código antes de publicar (`fluigctl lint`)
 

@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { configPath, loadConfig, resolveServer } from './config.js';
 import { ErroFluigctl } from './errors.js';
+import { loadRmConfig, resolveRm } from './rm/config.js';
 
 /**
  * A política da pessoa para o que um agente pode fazer sozinho, em `policy.json` ao lado do `servers.json`:
@@ -41,8 +42,10 @@ export function gravarPolitica(p: Politica, arquivo: string = arquivoDaPolitica(
   chmodSync(arquivo, 0o600);
 }
 
-/** O servidor cadastrado com esse nome é de produção? (Um nome que não existe não é: o comando falha por conta própria.) */
+/** O servidor Fluig ou o RM cadastrado com esse nome é de produção? (Um nome que não existe não é: o comando falha por conta própria.) */
 export function servidorEhProducao(nome: string | undefined): boolean {
   if (!nome) return false;
-  try { return !!resolveServer(loadConfig(), nome).prod; } catch { return false; }
+  // Um nome pode existir nos dois cadastros: basta um ser produção para o lado seguro valer.
+  try { if (resolveServer(loadConfig(), nome).prod) return true; } catch { /* talvez seja só um RM */ }
+  try { return !!resolveRm(loadRmConfig(), nome).prod; } catch { return false; }
 }

@@ -29,7 +29,7 @@ export interface EntradaDaApi {
   caminho: string;
   descricao: string;
   efeito: EfeitoDaApi;
-  fonte: 'fluigctl' | 'documentacao';
+  fonte: 'fluigctl' | 'documentacao' | 'testado';
   query?: ParametroDaApi[];
   /** Exemplo do corpo (JSON ou XML) para a pessoa editar. */
   corpo?: string;

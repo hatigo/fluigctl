@@ -20,9 +20,9 @@ const fail = (status: number, message: string): never => { throw new ProjectErro
 const CAMPOS = ['server', 'revision', 'metodo', 'caminho', 'query', 'cabecalhos', 'corpo'];
 
 /** O comando equivalente no terminal, sem corpo (que a pessoa guarda num arquivo): o que a tela manda para o terminal em produção. */
-export function comandoEquivalente(server: string, m: RequisicaoMontada): string {
+export function comandoEquivalente(server: string, m: RequisicaoMontada, opcao: 'server' | 'rm' = 'server'): string {
   const aspas = (t: string): string => `'${t.replace(/'/g, `'\\''`)}'`;
-  return `fluigctl api call ${m.metodo} ${aspas(m.alvo)} --server ${server}${m.corpo !== undefined ? ' --body-file corpo.txt' : ''}`;
+  return `fluigctl api call ${m.metodo} ${aspas(m.alvo)} --${opcao} ${server}${m.corpo !== undefined ? ' --body-file corpo.txt' : ''}`;
 }
 
 type Tempo = { tempoMs: number; sinal: AbortSignal };
@@ -57,12 +57,12 @@ export function apiExplorer(settings: ReturnType<typeof serverSettings>, options
   }, options);
 }
 
-/** A mesma aba para a API REST do RM, com a conexão RM do Contexto. Ainda não há comando de terminal para escrever: em produção a tela não escreve. */
+/** A mesma aba para a API REST do RM, com a conexão RM do Contexto. Em produção a tela não escreve: o terminal (`api call --rm`) pede a senha digitada. */
 export function apiExplorerRm(rms: ReturnType<typeof rmSettings>, options: ApiExplorerOptions & { executarRm?: (rm: ServidorRm, senha: string, montada: RequisicaoMontada, tempo: Tempo) => Promise<RespostaApi> } = {}) {
   const executar = options.executarRm ?? executarRequisicaoRm;
   return explorador({
-    rotulo: 'APIs RM', entradas: CATALOGO_DE_APIS_RM,
-    mensagemDeProducao: 'RM de produção: esta chamada escreve. A tela não escreve em produção e o terminal ainda não tem comando para isto.',
+    rotulo: 'APIs RM', entradas: CATALOGO_DE_APIS_RM, comando: (server, m) => comandoEquivalente(server, m, 'rm'),
+    mensagemDeProducao: 'RM de produção: esta chamada escreve. Faça pelo terminal, que pede a senha digitada. A tela não escreve neste destino.',
     recusouAutenticacao: 'O RM recusou a autenticação.',
     acesso(server, revision) {
       const access = rms.access(server, revision);

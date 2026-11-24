@@ -37,7 +37,7 @@ test('APIs do RM no navegador: escolher o endpoint, enviar com a conexão RM, es
   await b.waitFor(`!!document.querySelector(${JSON.stringify(entrada('rm-consulta-executar'))})`);
   assert.equal(await b.evaluate('document.getElementById("apisrm-enviar").disabled'), true, 'sem conexão RM, nada é enviado');
   assert.match(await texto('#apisrm-servidor'), /Escolha uma Conexão RM/);
-  assert.equal(await b.evaluate('document.getElementById("apisrm-copiar-comando").hidden'), true, 'não há comando de terminal para o RM');
+  assert.equal(await b.evaluate('document.getElementById("apisrm-copiar-comando").hidden'), false, 'o terminal tem o comando equivalente');
   assert.equal(await b.evaluate('document.querySelectorAll("#apisrm-mapa .apis-item").length > 0 && !document.querySelector("#apisrm-mapa [data-id=\\"dataset-consultar\\"]")'), true, 'só o mapa do RM');
 
   await b.waitFor('document.getElementById("rmf-server").options.length > 1');
@@ -63,5 +63,6 @@ test('APIs do RM no navegador: escolher o endpoint, enviar com a conexão RM, es
   await b.click('#apisrm-enviar');
   await b.waitFor('/RM de produção/.test(document.getElementById("apisrm-status").textContent)');
   assert.equal(enviadas.length, 1, 'nada saiu para produção');
+  assert.match(await texto('#apisrm-resposta-corpo'), /fluigctl api call POST '\/rmsrestdataserver\/rest\/FinLanBO' --rm rm-producao/);
   await b.screenshot('apis-do-rm');
 });

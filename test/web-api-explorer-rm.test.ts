@@ -87,6 +87,7 @@ test('escrever fora de produção sai; em produção a tela não escreve e nada 
   const prod = await (await h.post('/api/rm/apis/chamar', { server: 'rm-producao', revision: lista.revision, ...escrita }, await h.contexto())).json();
   assert.equal(prod.blocked, true);
   assert.match(prod.message, /produção/);
+  assert.match(prod.command, /^fluigctl api call POST '\/rmsrestdataserver\/rest\/FinLanBO' --rm rm-producao --body-file corpo\.txt$/);
   assert.equal(h.enviadas.length, antes, 'nada saiu para produção');
   // Ler em produção continua livre.
   const leitura = await (await h.post('/api/rm/apis/chamar', { server: 'rm-producao', revision: lista.revision, metodo: 'GET', caminho: '/rmsrestdataserver/rest/FinLanBO' }, await h.contexto())).json();
