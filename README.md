@@ -127,6 +127,8 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
 | `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
 | `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
+| `diff` (o local contra o publicado num servidor: datasets, eventos globais, mecanismos, formulários e scripts de processo, com `--patch`) | pronto; testado com servidor simulado |
+| `watch` (publica ao salvar: datasets, eventos globais, mecanismos, formulários e scripts de processo, um por vez, nunca em produção) | pronto; testado com servidor simulado e disco temporário, nunca publicou num servidor real |
 | `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor; também avisa antes de cada `push`) | pronto; conferido em 11 projetos reais |
 | `push dataset` | pronto |
 | `push form` | pronto |
@@ -1595,6 +1597,68 @@ latin1 do Studio não contam como diferença. `--show [tipo:]nome` mostra a dife
 - **Velocidade:** datasets e mecanismos vêm em poucos segundos (180 datasets, cerca de 5 s). Os processos
   são lidos um por vez, porque duas exportações ao mesmo tempo falham ou se misturam; 16 processos levam
   cerca de 10 s por servidor.
+
+## O local contra o servidor (`fluigctl diff`)
+
+```sh
+fluigctl diff --server cetenco-hml                           # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
+fluigctl diff datasets/reembolso/dsFoo.js --server cetenco-hml --patch
+fluigctl diff forms/formReembolso --server cetenco-hml
+fluigctl diff events --server cetenco-hml --json
+```
+
+Responde "o que o push mudaria?" (ou "alguém mexeu no servidor por fora?"). O `compare` olha dois servidores e o
+`changed` olha o git; o `diff` olha o disco contra o que está publicado agora. Só lê, produção inclusive. Cada arquivo
+sai como **igual**, **diferente**, **só local** (o servidor não tem: o push precisaria de `--create`, ou, num script de
+processo, do `push diagram`), **só no servidor** ou **erro** (não deu para ler: o motivo vai junto, a varredura segue e
+o comando termina com código 7). Fim de linha, espaço no fim e o latin1 do Studio não contam como diferença.
+
+- **Caminhos:** arquivo, pasta de formulário ou pasta (varrida inteira). A raiz, ou a pasta inteira de um tipo
+  (`datasets/`, `events/`, `mechanisms/`, `forms/`), também lista o que só existe no servidor. Processo é a exceção: o
+  que só existe no servidor aparece só por evento, dentro de um processo que tem script local.
+- **Formulário:** a pasta inteira, resolvida como no `push form`/`pull form` (`.metadata`, prefixo, nome); os anexos
+  comparados pelo nome, os eventos em `events/`. Binário é comparado byte a byte, sem texto.
+- **Script de processo:** compara com o export do processo publicado, evento a evento, um processo por vez.
+- **Dataset:** o servidor não diferencia maiúsculas no id (o `loadDataset` de `dsTESTE` devolve o `dsteste`), mas o
+  `push` sim: o arquivo cujo nome só difere na capitalização é comparado com o do servidor e sai com esse aviso.
+- `--patch` mostra a diferença de cada arquivo no estilo do git (`-` no servidor, `+` no local); o código mostrado pode
+  ter dados sensíveis.
+- **Velocidade:** datasets e formulários são lidos quatro por vez, processos um por vez, e o progresso vai para o erro
+  padrão. No homolog do Sebrae AM o projeto inteiro (326 datasets, 41 processos, 191 formulários com 1256 arquivos)
+  levou 87 s; só a pasta `datasets/`, 9 s. Formulário com nome repetido no servidor sai como `erro` (o mesmo que o
+  `push form` recusaria): compare com `fluigctl pull form <pasta> --document-id N --dry-run`.
+
+## Publicar ao salvar (`fluigctl watch`)
+
+```sh
+fluigctl watch --server cetenco-hml                       # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
+fluigctl watch --server cetenco-hml forms/formReembolso datasets --debounce 1s
+fluigctl watch --server cetenco-hml --json                # uma linha JSON por publicação
+```
+
+O ciclo editar → publicar → testar vira editar → testar. A cada salvamento ele espera o editor terminar (500 ms sem
+salvar, `--debounce` muda), descobre o artefato do arquivo e publica com o mesmo `push` do tipo, com o `lint` antes
+(`--no-lint` desliga). Imprime uma linha por publicação: `publicado`, `igual` (o servidor já tinha) ou `falhou`, com o
+motivo. Ctrl+C para; se houver uma publicação em andamento, ele espera ela terminar.
+
+- **Nunca em produção.** Servidor marcado com `--prod` é recusado antes de qualquer coisa (código 5), mesmo num
+  terminal: publicar sozinho a cada salvamento é o contrário da senha digitada a cada push. Em produção, `push` um por um.
+- **Só atualiza.** Dataset, evento, mecanismo, formulário ou processo que não existe no servidor falha com o comando
+  que o cria; o `watch` não cria nada.
+- **Um por vez, na ordem.** Duas publicações ao mesmo tempo no mesmo servidor se atropelam (o `saveEventList` grava a
+  lista inteira de eventos; dois exports de processo se misturam). O que for salvo durante uma publicação entra na fila.
+- **A falha é só daquele arquivo.** A linha diz o motivo e o código que o push daria; o resto continua sendo observado.
+  Não tenta de novo sozinho: o próximo salvamento do arquivo (mesmo sem mudança) tenta.
+- **Salvar sem mudar não publica.** Vale o conteúdo do arquivo, não a data: o que estava no disco quando ele começou
+  conta como publicado.
+- **Formulário** vai sempre com a versão mantida (`--keep-version`). Campo novo é coluna nova, que o Fluig só aceita
+  numa versão nova: a publicação falha e a linha traz o `push form --new-version` para rodar uma vez.
+- **Script de processo** vai pelo `push process`: cada publicação cria e libera uma versão nova do processo (o
+  fluigctl não tem a troca de script sem versão nova que o fluigcli faz com o componente auxiliar). Com processo, salve
+  menos vezes ou aumente o `--debounce`. Evento novo (que o processo publicado não tem) vai pelo `push diagram`.
+- **O que fica de fora:** diagrama, widget e layout (publicação pesada demais para cada salvamento: use o `push`).
+- Com `--json` o stdout é só NDJSON (`quando`, `tipo`, `nome`, `arquivos`, `status`, `mensagem`, `codigo` na falha,
+  `lint` com a contagem); o resto vai para o erro padrão. Cada publicação também entra no diário (`fluigctl activity`).
 
 ## Log do servidor (`fluigctl logs`)
 
