@@ -52,7 +52,7 @@ const SENSIVEIS = new Set(['query', 'campo', 'field', 'param', 'email', 'first-n
 const COM_VALOR = new Set(['server', 's', 'rm', 'from', 'to', 'process', 'status', 'solicitante', 'versao', 'desde', 'ate', 'limite', 'limit', 'since', 'file', 'xlsx', 'dir', 'forms', 'lane', 'persistence-type', 'dataset-name', 'document-id', 'parent-id', 'coligada', 'application', 'para', 'de', 'sep', 'parada-ha', 'principal', 'after', 'before', 'tipo', 'search', 'role', 'user', 'replaced-by', 'start', 'end', 'code', 'pool', 'movement', 'folder', 'parent', 'out', 'order']);
 const COM_SUBCOMANDO = new Set(['server', 'rm', 'sentence', 'db', 'sql', 'skill', 'diagram', 'form', 'group', 'process', 'dataset', 'request', 'logs', 'push', 'pull', 'script', 'mechanism', 'user', 'role', 'replacement', 'propose', 'proposals', 'questions', 'inbox', 'policy', 'task', 'document']);
 
-const ESCRITA_NO_SERVIDOR = [/^push /, /^process release/, /^request (move|cancel|start|clone|observe)/, /^logs install/, /^sql install/, /^group (add|add-member)/, /^request (move|cancel|start)/, /^group (add|add-member|remove-member|update|delete)/, /^user (create|update|activate|deactivate|add-group|remove-group|add-role|remove-role)/, /^role (create|update|delete|add-user|remove-user)/, /^replacement (set|remove)/, /^task assume/, /^document (upload|mkdir|move|delete)/];
+const ESCRITA_NO_SERVIDOR = [/^push /, /^process release/, /^request (move|cancel|start|clone|observe)/, /^logs install/, /^sql install/, /^group (add|add-member)/, /^request (move|cancel|start)/, /^group (add|add-member|remove-member|update|delete)/, /^user (create|update|activate|deactivate|add-group|remove-group|add-role|remove-role)/, /^role (create|update|delete|add-user|remove-user)/, /^replacement (set|remove)/, /^task assume/, /^document (upload|mkdir|move|delete)/, /^form records (create|update|delete)/];
 const ESCRITA_EM_CONFIG = [/^policy$/, /^server (add|rm|set-prod|import)/, /^rm (add|rm|password|set-prod)/, /^skill (install|uninstall)/, /^request prazos (set|add|rm|remove|reset)/];
 const ESCRITA_EM_ARQUIVOS = [/^pull /, /^(dataset|form|script|mechanism|diagram) new/, /^diagram (add|timer|link|condition|assign|rename|remove|organize|straighten|undo|redo)/, /^sentence pull/, /^form bootstrap/, /^document download/];
 const SESSAO = [/^ui$/, /^diagram (open|close)/, /^form (open|close)/, /^server ui/];
@@ -74,7 +74,7 @@ export function descreverComando(argv: readonly string[]): { comando: string; ef
   const operandos: string[] = [];
   const opcoes: string[] = [];
   const valores = new Map<string, string>();
-  const limiteDePalavras = argv[0] === 'db' || argv[0] === 'propose' ? 3 : COM_SUBCOMANDO.has(argv[0] ?? '') ? 2 : 1;
+  const limiteDePalavras = argv[0] === 'db' || argv[0] === 'propose' || (argv[0] === 'form' && argv[1] === 'records') ? 3 : COM_SUBCOMANDO.has(argv[0] ?? '') ? 2 : 1;
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i]!;
     if (t.startsWith('-')) {
