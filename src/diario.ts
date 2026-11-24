@@ -52,7 +52,7 @@ const SENSIVEIS = new Set(['query', 'campo', 'field', 'param', 'comentario', 'co
 const COM_VALOR = new Set(['server', 's', 'rm', 'from', 'to', 'process', 'status', 'solicitante', 'versao', 'desde', 'ate', 'limite', 'limit', 'since', 'file', 'xlsx', 'dir', 'forms', 'lane', 'persistence-type', 'dataset-name', 'document-id', 'parent-id', 'coligada', 'application', 'para', 'de', 'sep', 'parada-ha', 'principal', 'after', 'before', 'tipo']);
 const COM_SUBCOMANDO = new Set(['server', 'rm', 'sentence', 'db', 'sql', 'skill', 'diagram', 'form', 'group', 'process', 'dataset', 'request', 'logs', 'push', 'pull', 'script', 'mechanism', 'propose', 'proposals', 'questions', 'inbox', 'policy']);
 
-const ESCRITA_NO_SERVIDOR = [/^push /, /^process release/, /^request (move|cancel|start)/, /^logs install/, /^sql install/, /^group (add|add-member)/];
+const ESCRITA_NO_SERVIDOR = [/^push /, /^process release/, /^request (move|cancel|start|clone|observe)/, /^logs install/, /^sql install/, /^group (add|add-member)/];
 const ESCRITA_EM_CONFIG = [/^policy$/, /^server (add|rm|set-prod|import)/, /^rm (add|rm|password|set-prod)/, /^skill (install|uninstall)/, /^request prazos (set|add|rm|remove|reset)/];
 const ESCRITA_EM_ARQUIVOS = [/^pull /, /^(dataset|form|script|mechanism|diagram) new/, /^diagram (add|timer|link|condition|assign|rename|remove|organize|straighten|undo|redo)/, /^sentence pull/, /^form bootstrap/];
 const SESSAO = [/^ui$/, /^diagram (open|close)/, /^form (open|close)/, /^server ui/];
