@@ -91,6 +91,8 @@ import { USO_PRAZOS, comandoPrazos } from './commands/prazos.js';
 import { USO_SAUDE, comandoSaude } from './commands/request-saude.js';
 import { USO_DIAGNOSE, comandoDiagnose } from './commands/request-diagnose.js';
 import { USO_ABERTAS, comandoAbertas } from './commands/process-abertas.js';
+import { USO_PROCESS_ADMIN, comandoProcessAdmin, ehProcessAdmin } from './commands/process-admin.js';
+import { USO_API, comandoApi } from './commands/api.js';
 import { USO_PROMOTE, comandoPromote } from './commands/promote.js';
 import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
@@ -254,6 +256,10 @@ ${USO_STATUS}
 ${USO_PROMOTE}
 
 ${USO_ABERTAS}
+
+${USO_PROCESS_ADMIN}
+
+${USO_API}
 
 ${USO_DIAGNOSE}
 
@@ -1365,6 +1371,7 @@ async function comandoGroup(argv: string[]): Promise<void> {
 async function comandoProcess(argv: string[]): Promise<void> {
   const sub = argv[0];
   if (sub === 'open-requests') return comandoAbertas(argv.slice(1));
+  if (ehProcessAdmin(sub)) return comandoProcessAdmin(sub, argv.slice(1));
   const uso =
     'uso: fluigctl process versions <processId> --server <nome>\n' +
     '     fluigctl process release <processId> --server <nome> [--dry-run]\n' +
@@ -1857,6 +1864,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'replacement') return comandoReplacement(argv.slice(1));
   if (comando === 'document') return comandoDocument(argv.slice(1));
   if (comando === 'process') return comandoProcess(argv.slice(1));
+  if (comando === 'api') return comandoApi(argv.slice(1));
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
   if (comando === 'job') return comandoJob(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));

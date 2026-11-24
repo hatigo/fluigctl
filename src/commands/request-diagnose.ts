@@ -85,8 +85,9 @@ export function diagnosticar(s: Solicitacao, agora: number, opc: { servidor: str
   d.voltas = [...vezes].filter(([, n]) => n >= 3).map(([estado, n]) => ({ estado, vezes: n })).sort((a, b) => b.vezes - a.vezes).slice(0, 5);
 
   if (opc.versaoEmUso !== undefined && s.versao < opc.versaoEmUso && situacao === 'aberta') {
-    d.alertas.push(`está na versão v${s.versao} do processo e a que roda hoje é a v${opc.versaoEmUso}: o que foi corrigido depois não vale para ela. O fluigctl não converte versão; use a conversão da tela do Fluig`);
+    d.alertas.push(`está na versão v${s.versao} do processo e a que roda hoje é a v${opc.versaoEmUso}: o que foi corrigido depois não vale para ela`);
     d.sugestoes.push(`fluigctl process open-requests ${s.processId} --server ${opc.servidor}   # quantas outras estão em versão anterior`);
+    d.sugestoes.push(`fluigctl process convert-requests ${s.processId} --from ${s.versao} --to ${opc.versaoEmUso} --requests ${s.id} --server ${opc.servidor} --dry-run   # o plano de conversão (converter finaliza as tarefas abertas)`);
   }
 
   if (situacao === 'cancelada') {

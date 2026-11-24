@@ -31,7 +31,7 @@ test('inventário: só conta a aberta de verdade; versão em uso desconhecida n�
   assert.equal(r[0]!.desatualizadas, 0);
 });
 
-test('comando: texto com o aviso de que o fluigctl não converte, --lista, --json e recusa de uso', async () => {
+test('comando: texto com o caminho para converter, --lista, --json e recusa de uso', async () => {
   const casa = mkdtempSync(join(tmpdir(), 'abertas-'));
   const antes = { xdg: process.env['XDG_CONFIG_HOME'], pw: process.env['AB_PW'] };
   const log = console.log;
@@ -45,7 +45,7 @@ test('comando: texto com o aviso de que o fluigctl não converte, --lista, --jso
     await comandoAbertas(['--server', 'hml', '--lista'], () => f);
     const texto = saidas.join('\n');
     assert.match(texto, /^p {2}3 aberta\(s\) · versão em uso: v2 · 2 em versão anterior\n {2}v2 +1 aberta\(s\) {2}\(em uso\)\n {8}7\n {2}v1 +2 aberta\(s\) {2}\(versão anterior: candidata a converter\)\n {8}3, 4\n/);
-    assert.match(texto, /2 solicitação\(ões\) aberta\(s\) em versão anterior\. O fluigctl não converte: use a conversão de versão da tela do Fluig\./);
+    assert.match(texto, /2 solicitação\(ões\) aberta\(s\) em versão anterior\. Para ver o plano de conversão: fluigctl process convert-requests <processId> --from <versão> --to <versão em uso> --server hml/);
     saidas.length = 0;
     await comandoAbertas(['--server', 'hml', '--json'], () => f);
     assert.equal((JSON.parse(saidas.join('\n')) as { processos: Array<{ total: number }> }).processos[0]!.total, 3);

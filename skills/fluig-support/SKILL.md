@@ -72,7 +72,13 @@ Registering servers and passwords is the human's job. Never read, print or ask f
    fluigctl usages <dataset|sentença|mecanismo|processo>    # where it is used, in the local project
    fluigctl dataset run <nome> --server <servidor> --where CAMPO=valor --full
    fluigctl sql run --server <servidor> --query "SELECT ..."   # one SELECT; in production reading is free
+   fluigctl process states <processId> --server <servidor> [--version N]   # each step: who receives it (mechanism + config), deadline
+   fluigctl process error-log <número|processId> --server <servidor> [--full]   # what the workflow engine tried and failed (send, move, timer)
+   fluigctl process deadline --server <servidor> --from <data> --duration 8h   # business-hours deadline by the server calendar
+   fluigctl api get <caminho> --server <servidor>   # any REST route that has no command yet (read-only)
    ```
+
+   A task nobody sees is often the attribution: `process states` marks `[CUSTOMIZADO: id]` on steps decided by a custom mechanism; when that code returns nobody, the step stalls. Pull and read it (`fluigctl pull mechanism <id>`). `error-log` needs `dsFluigctlSql` (like `sql run`); it shows only the last error of each request. A deadline duration always takes a unit (`8h`, `45m`, `28800s`): the API counts seconds.
 
    Careful: `dataset run` **executes the dataset script**; a dataset that writes, writes. Check the code before running one you do not know. The log and a form can hold personal data: do not copy them into a message or a RAT.
    `logs` and `logs summary` need the `dsFluigctlLog` dataset. If `status` says it is missing, installing it (`logs install`) is a write to the server and, in production, only the human can do it.
@@ -128,6 +134,7 @@ Reading attachments and notes is free: `request attachments <número> [--downloa
 - A pool task is taken before the move. After a move, read the request again (`request show`) and report what actually changed; do not assume.
 - In production you cannot run these directly.
 - **In production, propose** (a write there is refused with exit 5 and the exact command to propose; the same happens on any server if the human's policy is `aprovacao: todas`): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused, failed, or sent back for adjustment (read their comment, change what they asked and propose again). Never retry a refused write and never change the policy.
+- **Converting a request to another version** (`fluigctl process convert-requests <processId> --from N --to M --requests <número>`) finishes its open tasks and creates new ones: run it first without `--requests` (the plan), show the plan to the human and convert only what they approved. `api post` is a write too: `--dry-run` first.
 - `request move` and `cancel` details, `--wait` and how a test request is started: [references in fluig-deploy](../fluig-deploy/references/requests-for-testing.md).
 
 ## Form records (cards), without the process

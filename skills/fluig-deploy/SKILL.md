@@ -111,6 +111,7 @@ Read the reference only when the task needs it; the rules above and below are en
 | groups, users, roles, substitutes, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
 | groups, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
 | dataset columns, state, schedule, history, rollback, enable/disable/delete; scheduler jobs | [references/datasets-and-jobs.md](references/datasets-and-jobs.md) |
+| groups, process versions (release, withdraw, delete), who receives each step, converting open requests to another version | [references/groups-and-versions.md](references/groups-and-versions.md) |
 | to start, move or cancel a request while testing a process | [references/requests-for-testing.md](references/requests-for-testing.md) |
 | to pull artifacts back from a server | [references/pulling.md](references/pulling.md) |
 | to compare two servers, back one up, read its log, find where something is used | [references/around-a-push.md](references/around-a-push.md) |
