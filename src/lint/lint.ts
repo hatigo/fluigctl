@@ -31,6 +31,7 @@ export const REGRAS: RegraInfo[] = [
   { id: 'declaracao-repetida', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'let/const declarado duas vezes no mesmo escopo: é erro em JS moderno; as outras regras não rodam no arquivo' },
   { id: 'convencao-forEach', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'forEach é ES5 válido, mas a skill da equipe manda usar for' },
   { id: 'campo-desabilitado', severidade: 'erro', aplica: 'eventos e JS de formulário, HTML', descricao: 'disabled e setEnabled(false): o Fluig apaga o valor do campo desabilitado' },
+  { id: 'ged-por-docapi', severidade: 'erro', aplica: 'servidor (Rhino)', descricao: 'docAPI.createDocument ou docAPI.createFolder: publicam com a permissão de quem executa a atividade e falham para quem não a tem na árvore do GED; use ECMDocumentService/ECMFolderService por SOAP como o usuário de serviço' },
   { id: 'interruptor-de-teste', severidade: 'erro', aplica: 'todo .js', descricao: 'USAR_STUB, MODO_TESTE ou MODO_DEBUG ligado (true) no código' },
   { id: 'default-fixo', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'getConstraintValue com valor padrão literal: padrão de teste esquecido no código' },
   { id: 'service-task-vazia', severidade: 'aviso', aplica: 'workflow/scripts', descricao: 'função servicetaskN sem comando e sem comentário' },
@@ -243,6 +244,9 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
       const metodo = c.type === 'MemberExpression' && !c['computed'] ? nomeDe(c['property'] as N) : undefined;
       if (rhino && metodo === 'setEnabled' && ehLiteral(args[0], false)) {
         add(loc(n), 'campo-desabilitado', 'erro', 'setEnabled(false) faz o Fluig apagar o valor do campo; trave com readonly ou data-readonly');
+      }
+      if (rhino && (metodo === 'createDocument' || metodo === 'createFolder') && c.type === 'MemberExpression' && nomeDe(c['object'] as N) === 'docAPI') {
+        add(loc(n), 'ged-por-docapi', 'erro', `docAPI.${metodo} publica com a permissão de quem executa a atividade e falha para quem não a tem na árvore do GED (e a exceção suja a transação, escondendo a causa); use ${metodo === 'createDocument' ? 'ECMDocumentService (copyDocumentToUploadArea + createSimpleDocument)' : 'ECMFolderService (createSimpleFolder)'} por SOAP como o usuário de serviço`);
       }
       if (!rhino && (metodo === 'prop' || metodo === 'attr') && ehLiteral(args[0], 'disabled') && args.length > 1 && !ehLiteral(args[1], false)) {
         add(loc(n), 'campo-desabilitado', 'erro', 'campo desabilitado não é enviado e o Fluig apaga o valor; trave com readonly ou data-readonly');

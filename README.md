@@ -1272,6 +1272,7 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 | `es5-sintaxe` | erro | `=>`, template string, destructuring, spread, valor padrão, `for...of`, `class`, `async`, `?.`, `??`, `**` e propriedade abreviada no código do servidor. **`let` é permitido** |
 | `sintaxe` | erro | arquivo que não é JavaScript (um XML com extensão `.js`, por exemplo) |
 | `campo-desabilitado` | erro | `<input|select|textarea disabled>`, `setEnabled(false)` e `.prop/.attr("disabled", …)` em formulário |
+| `ged-por-docapi` | erro | `docAPI.createDocument` e `docAPI.createFolder` no servidor: publicam com a permissão de quem executa a atividade; use `ECMDocumentService`/`ECMFolderService` por SOAP como o usuário de serviço |
 | `interruptor-de-teste` | erro | `USAR_STUB`, `MODO_TESTE` ou `MODO_DEBUG` igual a `true` |
 | `evento-lanca` | aviso | `throw` fora de `try/catch` em `beforeStateEntry`, `beforeTaskSave`, `afterProcessCreate` e `createDataset` (a service task lança de propósito e não entra) |
 | `default-fixo` | aviso | `getConstraintValue(c, "X", "valor")`: padrão literal, possível valor de teste esquecido |

@@ -104,6 +104,15 @@ test('campo desabilitado: setEnabled(false), prop/attr disabled no JS do formul�
   assert.match(a[0]!.mensagem, /<input disabled>/);
 });
 
+test('GED: docAPI.createDocument e docAPI.createFolder são erro no servidor; o SOAP e outros métodos do docAPI passam', () => {
+  const codigo = 'function f() {\n  var d = docAPI.createDocument(dto, arquivos, null, null, null);\n  docAPI.createFolder(dto, null, null);\n}';
+  const achados = lintarArquivo(ds, codigo);
+  assert.deepEqual(achados.map((a) => [a.regra, a.severidade, a.linha]), [['ged-por-docapi', 'erro', 2], ['ged-por-docapi', 'erro', 3]]);
+  assert.match(achados[0]!.mensagem, /ECMDocumentService/);
+  assert.match(achados[1]!.mensagem, /ECMFolderService/);
+  assert.deepEqual(regras(ds, 'var f = docAPI.copyDocumentToUploadArea(1, 1000);\nvar g = docAPI.newDocumentDto();\nws.createSimpleDocument(a);\nother.createDocument(b);'), []);
+});
+
 test('interruptor de teste ligado é erro; desligado não', () => {
   assert.deepEqual(regras(ds, 'var USAR_STUB = true;\nvar MODO_TESTE = false;\nMODO_DEBUG = true;\nvar OUTRA = true;'), ['interruptor-de-teste', 'interruptor-de-teste']);
   assert.equal(lintarArquivo('forms/formA/main.js', 'var MODO_TESTE = true;')[0]?.regra, 'interruptor-de-teste');

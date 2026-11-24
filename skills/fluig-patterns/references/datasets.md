@@ -177,7 +177,25 @@ not exist. The `colleague` columns are `colleaguePK.colleagueId`, `login`,
 - **Cards:** `ServiceManager.getServiceInstance("ECMCardService")` → `updateCardData`.
   Datasets read cards with `getForm` / `getFormChildren`, filtering on
   `documentid`, `tablename` and `metadata#active=true`.
-- **GED:** use `ECMFolderService`.
+- **GED:** folders and documents both go through SOAP as the service user
+  (credentials from `dsGetWebServicesAuth`): `ECMFolderService` for folders,
+  `ECMDocumentService` for documents. **Never `docAPI.createFolder` or
+  `docAPI.createDocument`.** `docAPI` publishes with the permission of whoever
+  runs the activity, and the GED tree permission is kept by hand, so only some
+  users can publish ("Você não tem permissão para publicar documento nesta
+  pasta"). Worse, the exception comes out of an EJB and marks the JTA
+  transaction rollback-only, so the next `DatasetFactory` call dies with
+  "could not prepare statement" and hides the real cause. Over SOAP the
+  failure comes back as a message.
+  - Publish in two steps, both as the service user: `copyDocumentToUploadArea`
+    (so the file is in the service user's upload area, not the executor's) and
+    `createSimpleDocument` (checks `getWebServiceMessage` is `ok` and the id is
+    not `0`; otherwise throw with the message). The document inherits the
+    folder's security.
+  - Models: `copiaNaPasta` / `publicarDocumento` in `dsSTGReembolsoAnexaArquivosRM`
+    and `publicarDocumento` in `dsSTGAprovMovCopiarArquivosGED` (commit `7bd550c`).
+  - Re-runs must not duplicate: reuse the copy already in the folder
+    (`documentoNaPasta`) before publishing.
   - Prefer `getSubFoldersOnDemand`: `getSubFolders` also returns documents.
   - Page through large folders (`LIMITE_PAGINA`). Reaching the limit is a signal,
     not "done".

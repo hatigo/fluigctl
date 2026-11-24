@@ -54,6 +54,13 @@ POSTed, and Fluig wipes its value from the card. Lock fields like this:
 Have one function decide each lock. Two writers of the same attribute is how
 "everything opens locked" happens.
 
+**Publish to the GED as the service user, over SOAP.** Folders with
+`ECMFolderService`, documents with `ECMDocumentService`
+(`copyDocumentToUploadArea` + `createSimpleDocument`); never `docAPI.createDocument`
+or `docAPI.createFolder`, which run with the permission of whoever executes the
+activity and fail for everyone but the few users who have it on the GED tree. See
+`references/datasets.md` ("Fluig services and the GED").
+
 **A dataset never throws out.** On failure, return a row with `STATUS="ERROR"`
 and `MESSAGE`. An empty list must mean "no rows", never "the RM failed". The
 form retries and warns on the error row. An empty list leaves the select silently
