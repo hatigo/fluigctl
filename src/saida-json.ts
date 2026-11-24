@@ -9,6 +9,7 @@ const estado = { json: false };
 export const COMANDOS_COM_JSON_GERAL = new Set([
   'server ls', 'server test', 'rm ls', 'rm test', 'skill', 'skill ls', 'changed', 'request prazos', 'policy',
   'sentence ls', 'group ls', 'group show', 'process versions',
+  'dataset ls', 'dataset structure', 'dataset info', 'dataset history', 'dataset draft-check', 'job ls',
 ]);
 
 export const saidaJson = (): boolean => estado.json;
