@@ -9,9 +9,8 @@ import { carregarTodasAsVersoes, versoesDoProcesso } from './process-versions.js
 
 export const USO_ABERTAS = `  fluigctl process open-requests [<processId>] --server <nome> [--lista] [--json]
       as solicitações ABERTAS de cada processo (ou de um), contadas por versão do processo, marcando as que estão numa versão
-      anterior à que roda hoje: o que sobra quando se publica uma versão nova. Só lê. O fluigctl NÃO converte solicitações de
-      versão: o Fluig não expõe operação para isso (o SOAP de workflow não tem, e não achei rota REST documentada); a conversão é
-      pela tela do Fluig, e este inventário diz o que converter. --lista mostra os números das solicitações`;
+      anterior à que roda hoje: o que sobra quando se publica uma versão nova. Só lê. Para converter, process convert-requests
+      (mostra o plano antes de mexer). --lista mostra os números das solicitações`;
 
 export interface VersaoAberta { versao: number; abertas: number; solicitacoes: number[]; desatualizada: boolean; emUso: boolean }
 export interface ProcessoAberto { processId: string; versaoEmUso: number | undefined; total: number; versoes: VersaoAberta[]; desatualizadas: number }
@@ -75,5 +74,5 @@ export async function comandoAbertas(argv: string[], fontesDe: (server: Server, 
     }
   }
   const total = processos.reduce((s, p) => s + p.desatualizadas, 0);
-  if (total > 0) console.log(`\n${total} solicitação(ões) aberta(s) em versão anterior. O fluigctl não converte: use a conversão de versão da tela do Fluig.`);
+  if (total > 0) console.log(`\n${total} solicitação(ões) aberta(s) em versão anterior. Para ver o plano de conversão: fluigctl process convert-requests <processId> --from <versão> --to <versão em uso> --server ${values.server}`);
 }
