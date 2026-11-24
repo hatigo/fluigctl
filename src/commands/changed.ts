@@ -93,7 +93,7 @@ function camposNovos(raiz: string, pasta: string, base: string): { campos: strin
  * (como no Studio); o `push process` recebe o id, que difere quando o processo foi
  * renomeado. Sem o `.process` ao lado, vale o próprio prefixo.
  */
-function idDoProcesso(raiz: string, prefixo: string): string {
+export function idDoProcesso(raiz: string, prefixo: string): string {
   const diagrama = join(raiz, 'workflow', 'diagrams', `${prefixo}.process`);
   if (!existsSync(diagrama)) return prefixo;
   return /<bpmn2:BpmnProcess id="([^"]*)"/.exec(readFileSync(diagrama, 'latin1'))?.[1] || prefixo;
