@@ -124,6 +124,15 @@ test('findUserByLogin falha com mensagem útil quando o usuário não existe', a
   }
 });
 
+test('findUserByLogin: login desconhecido volta 200 com tudo em null (como no homolog do Sebrae AM), e isso é "não existe"', async () => {
+  const fluig = await fakeFluig({ [USER]: { body: JSON.stringify({ content: { id: null, login: null, state: 'UNCONFIRMED', tenantId: null, userCode: null, userValueData: {} }, message: null }) } });
+  try {
+    await assert.rejects(() => findUserByLogin(fluig.url, 'JSESSIONID=abc', 'naoexiste.x'), /naoexiste\.x/);
+  } finally {
+    await fluig.close();
+  }
+});
+
 test('ping aceita a resposta em JSON, que é o que o Fluig 1.8 devolve', async () => {
   // Servidor real (CETENCO HML) responde {"response":"pong"}, não o texto puro.
   const fluig = await fakeFluig({
