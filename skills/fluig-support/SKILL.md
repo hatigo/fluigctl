@@ -1,6 +1,6 @@
 ---
 name: fluig-support
-description: Use when investigating or acting on a running Fluig process - a request that is stuck, failing or waiting - "por que essa solicitação está parada", "tem solicitação com erro?", "fila do suporte", "diagnostica a 14693", "o que deu errado no log", "repete a etapa", "move a solicitação", "cancela a solicitação", "monta o RAT", "como está a saúde dos processos", "achar a solicitação do movimento X", suporte, sustentação, request, stuck, diagnose. Covers the read-only investigation commands (queue, health, search, diagnose, show, logs, slow calls, read-only SQL), how to read the markers, and the rules for the few commands that write to a request.
+description: Use when investigating or acting on a running Fluig process - a request that is stuck, failing or waiting - "por que essa solicitação está parada", "tem solicitação com erro?", "fila do suporte", "diagnostica a 14693", "o que deu errado no log", "repete a etapa", "move a solicitação", "cancela a solicitação", "monta o RAT", "como está a saúde dos processos", "achar a solicitação do movimento X", "o que está comigo", "fila de tarefas", "tarefas atrasadas", "assume a tarefa do pool", suporte, sustentação, request, stuck, diagnose. Covers the read-only investigation commands (queue, health, search, diagnose, show, logs, slow calls, read-only SQL), how to read the markers, and the rules for the few commands that write to a request.
 ---
 
 # Supporting a running Fluig process
@@ -41,6 +41,17 @@ Registering servers and passwords is the human's job. Never read, print or ask f
        [--solicitante <login>] [--desde 7d] [--campo idmov=17910 | --campo 'obra~Torre']
    ```
 
+   Whose desk is it on (read-only; the queue of a person or a pool, not of the whole server):
+
+   ```sh
+   fluigctl task ls      --server <servidor> [--user <login> | --pool Group:<código>] [--process <id>] [--atrasadas] [--limit 50]
+   fluigctl task summary --server <servidor> [--user <login> | --pool Group:<código>] [--process <id>]
+   ```
+
+   Without `--user`/`--pool` it is the registered user's queue. `summary` prints the task-center counters (with the pool codes that
+   `--pool` takes) and the open tasks by process, step and deadline (`no prazo`, `a vencer`, `vencida`). An unknown `--user` is exit 3,
+   never an empty queue.
+
    `--campo` filters by the value of a form field (it needs `--process`; repeat it for several fields). A field that is not in the form is refused with the list of fields, so a typo cannot return everything.
 
 2. **Understand one request**:
@@ -71,7 +82,7 @@ Registering servers and passwords is the human's job. Never read, print or ask f
 |---|---|---|
 | `FALHOU` | A service task failed and the request is already on the handling task | read the failure message in `diagnose`; fix the cause first, then retry the step |
 | `PARADA` | A service task has been waiting for the server job for more than 10 min | `request show <n> --wait`; look at the log for the job |
-| `SEM-DONO` | A pool task nobody took, past the deadline | tell the human; assigning is theirs |
+| `SEM-DONO` | A pool task nobody took, past the deadline | tell the human; assigning is theirs (`task assume` takes it for the registered user, see below) |
 | `COM-PESSOA` | A person holds the task past the deadline | normal waiting, not a failure |
 | `*` after the version | the request is on an older version than the one running | the fix may already exist in the newer version; check before patching |
 
@@ -82,12 +93,14 @@ Deadlines come from `fluigctl request prazos` (default 10 min for automatic task
 ```sh
 fluigctl request move   <número> --to <estado> --server <servidor> [--from <estado>] [--comment C] --dry-run
 fluigctl request cancel <número> --server <servidor> --comment <motivo> --dry-run
+fluigctl task assume    <número> --server <servidor> [--movement N] --dry-run
 ```
 
 - **Dry-run, then say what you will change and wait.** Do not move or cancel on your own initiative unless the human asked you to do exactly that.
 - **Fix the cause before you retry.** Repeating a failed step (`move --to` the service task's state) without understanding why it failed only fills the queue with the same error. `diagnose` prints the exact command.
 - **Never loop on a failure.** One retry, then read the new failure.
 - **Cancel is final** (a request can be cancelled, never deleted) and needs a reason (`--comment`). Do not cancel to make the queue shorter.
+- `task assume` takes a pool task for the **registered user** (who must belong to the pool's group or role) and checks it by reading again. There is no API to give it back to the pool: take only what you will move. `request move` already takes the pool task itself; `task assume` is for when the human wants the task on their desk without moving it yet. Two pool tasks on different movements (parallel branches) need `--movement`.
 - A pool task is taken before the move. After a move, read the request again (`request show`) and report what actually changed; do not assume.
 - In production you cannot run these directly.
 - **In production, propose** (a write there is refused with exit 5 and the exact command to propose; the same happens on any server if the human's policy is `aprovacao: todas`): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused, failed, or sent back for adjustment (read their comment, change what they asked and propose again). Never retry a refused write and never change the policy.

@@ -102,6 +102,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
+| `task ls` / `summary` / `assume` (a fila de tarefas de uma pessoa ou de um pool, os números dela e assumir a tarefa de pool) | pronto; `ls` e `summary` conferidos no homolog do Sebrae AM (só leitura); `assume` testado contra o Fluig de mentira e, no homolog, só em `--dry-run` |
 | `form new` (pasta de formulário como a do Studio: style guide, `form name="form"`, campos — inclusive select e radio — e `validateForm` dos obrigatórios) | pronto; publicado com `push form --create` (que assume a pasta dos formulários, `ds<nome>` e a persistência do Studio) no localdev e usado por um processo criado pelo `diagram new` |
 | `form bootstrap` / `open` / `close` (preview local do formulário: baixa o Style Guide para um cache local e serve tudo dele, com reload ao salvar) | implementado e validado: `form open` aceita `--modo ADD|MOD|VIEW` (padrão ADD), `--atividade <n>` (padrão 0) e `--usuario <login>` (padrão `preview`) e injeta no frame um contexto SIMULADO com a API do formulário (`getValue`/`setValue`, `form.getChildrenIndexes`, `wdkAddChild`/`fnWdkRemoveChild` com sufixo `___N`) e uma ponte FLUIGC (`__fluigPreview.calendar`/`select`) sobre o `fluig-style-guide.min.js` do cache. O bootstrap resolve o Style Guide por candidatos (no `fluig-localdev` o CSS veio do `-flat`, 182 arquivos) e registra como ignorado o que faltar. Eventos de servidor (displayFields/enableFields/validateForm) e datasets/DatasetFactory NÃO são executados sem `--server` — viram diagnóstico; com `--server <alias>` o frame consulta datasets reais via `DatasetFactory` pela ponte do controle (o frame não recebe cookie nem faz rede). Sem `--server` a chamada devolve erro explícito, sem dado inventado; datasets não são cacheados e podem ter efeito no servidor (prefira datasets de leitura). Demonstração offline sem navegador, nenhum navegador real exercitado |
 | `diagram show/add/timer/link/condition/assign/rename/remove/organize/straighten/undo` (editar o diagrama pelo terminal, com as operações e o desfazer do visualizador; `add --after A --before B` insere entre dois, abrindo espaço e religando) | pronto |
@@ -219,6 +220,37 @@ O que este teste achou na contratação, e que nenhum push acusava: o
 com o campo `fullName` (o nome é `colleagueName`) e uma restrição SHOULD vazia,
 que devolviam zero linhas; e o `beforeTaskSave(sequenceId)`, cujo primeiro
 parâmetro é o usuário, o que deixava o laço de aprovação sem fim.
+
+### A fila de tarefas: `task`
+
+```sh
+fluigctl task ls --server hml                          # o que está com o usuário do cadastro, da mais antiga para a mais nova
+fluigctl task ls --server hml --user rita --atrasadas  # a fila de outra pessoa, só as vencidas
+fluigctl task ls --server hml --pool Group:UCOF        # o que espera no pool de um grupo (ou Role:<código>)
+fluigctl task summary --server hml                     # os contadores da central e as abertas por processo, etapa e prazo
+fluigctl task assume 37339 --server hml --dry-run      # tira a tarefa do pool para o usuário do cadastro
+```
+
+- **`ls`:** cada linha traz a solicitação, o movimento, o processo e a versão, a etapa, há quanto tempo e o prazo (`no prazo`, `a vencer`,
+  `vencida`). `--process` filtra por um processo, `--limit` (padrão 50, até 5000) corta, e `--json` dá a lista inteira com o código do
+  responsável e a thread.
+- **`summary`:** o total do servidor (no prazo, a vencer, vencidas), os contadores da central de tarefas (a concluir, solicitações, sob
+  gerência e os pools com o código que o `--pool` aceita) e as tarefas abertas contadas por processo e etapa.
+- **`assume`:** é o `takeProcessTask` do SOAP, sempre para o usuário do cadastro, que precisa ser do grupo ou papel do pool. Depois do OK o
+  fluigctl relê a tarefa e só diz "assumida" se ela estiver mesmo com esse usuário; se já estava, não escreve nada. Com duas tarefas de pool
+  em movimentos diferentes (gateway paralelo), diga qual com `--movement`. Passa pelo porteiro de produção e tem `--dry-run`. Não há API
+  para devolver a tarefa ao pool: assuma só o que vai movimentar (o `request move` já assume sozinho a tarefa de pool que consome).
+
+O que o servidor faz e o comando já trata:
+
+- O `/process-management/api/v2/tasks` filtra pelo **userCode**, não pelo login, e um login desconhecido volta como fila vazia (e com o
+  `assignee` vazio, como a fila de todo mundo). O `--user` é resolvido antes, e login que não existe é erro (código 3). O
+  `findUserByLogin` responde 200 com o usuário todo em `null` para um login que não existe; agora isso também é "não existe" no `server add` e no `group add-member`.
+- `fields` só funciona repetido (`fields=a&fields=b`): em CSV cada tarefa volta como `{}`. O `pageSize` padrão do BPM é 1000 e vai sempre
+  explícito.
+- A contagem por etapa do produto (`.../states/activities/resume`) não é usada: pede processo e versão, conta também o que foi concluído,
+  levou 15 s para um processo no homolog e falha com `javax.ejb.EJBException` em alguns processos qualquer que seja o parâmetro. O
+  `summary` conta a própria lista de tarefas abertas, que responde em 1 a 2 s.
 
 ## Instalação
 
