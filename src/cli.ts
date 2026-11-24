@@ -76,6 +76,8 @@ import { USO_COMPARE, comandoCompare } from './commands/compare.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
 import { lintAntesDoPush } from './commands/lint-antes-do-push.js';
 import { USO_PULL_ALL, comandoPullAll } from './commands/pull-all.js';
+import { USO_WATCH, comandoWatch } from './commands/watch.js';
+import { USO_DIFF, comandoDiff } from './commands/diff.js';
 import { USO_FILA, comandoFila } from './commands/request-fila.js';
 import { USO_FIND, comandoFind } from './commands/request-find.js';
 import { USO_PRAZOS, comandoPrazos } from './commands/prazos.js';
@@ -198,6 +200,10 @@ ${USO_ASK}
 ${USO_INBOX}
 
 ${USO_COMPARE}
+
+${USO_DIFF}
+
+${USO_WATCH}
 
 ${USO_LOGS}
 
@@ -1737,6 +1743,8 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'inbox') return comandoInbox(argv.slice(1));
   if (comando === 'policy') return comandoPolicy(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
+  if (comando === 'diff') return comandoDiff(argv.slice(1));
+  if (comando === 'watch') return comandoWatch(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));
   if (comando === 'usages') return comandoUsages(argv.slice(1));
   if (comando === 'status') return comandoStatus(argv.slice(1));
