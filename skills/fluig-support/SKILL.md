@@ -76,6 +76,8 @@ Registering servers and passwords is the human's job. Never read, print or ask f
    fluigctl process error-log <número|processId> --server <servidor> [--full]   # what the workflow engine tried and failed (send, move, timer)
    fluigctl process deadline --server <servidor> --from <data> --duration 8h   # business-hours deadline by the server calendar
    fluigctl api get <caminho> --server <servidor>   # any REST route that has no command yet (read-only)
+   fluigctl sentence run <código> --rm <rm> --param NOME=valor  # an RM sentence, read-only
+   fluigctl rm dataserver read <DataServer> --rm <rm> --key "1;00123"   # an RM record as the RM business layer sees it
    ```
 
    A task nobody sees is often the attribution: `process states` marks `[CUSTOMIZADO: id]` on steps decided by a custom mechanism; when that code returns nobody, the step stalls. Pull and read it (`fluigctl pull mechanism <id>`). `error-log` needs `dsFluigctlSql` (like `sql run`); it shows only the last error of each request. A deadline duration always takes a unit (`8h`, `45m`, `28800s`): the API counts seconds.

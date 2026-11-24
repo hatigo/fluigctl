@@ -139,6 +139,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `pull widget` (widget instalada → `wcm/widget/<code>`) | pronto; lê pela widget auxiliar do Fluiggers, que o `--instalar-helper` publica |
 | `push event` / `pull event` (evento global, `events/<id>.js`) | pronto |
 | `push mechanism` / `pull mechanism` (mecanismo de atribuição customizado, `mechanisms/<id>.js`) | pronto |
+| `rm dataserver schema` / `read` / `save` (qualquer DataServer do RM pelo wsDataServer: contrato, leitura por chave ou filtro e gravação pela camada de negócio, conferida contra o schema) | pronto contra um RM de mentira nos testes; nunca rodado num RM de verdade |
 
 Fora de escopo por enquanto: `pull` de layout WCM (não há rota no servidor — veja
 "Publicando um layout") e `push` de widget com código Java (a rota do WCM recusa —
@@ -1399,6 +1400,47 @@ roda a consulta (só leitura), mostra as primeiras 200 linhas numa tabela e guar
 **Baixar CSV** (separador `;`, com a marca UTF-8 e a mesma proteção contra fórmula), **Baixar Excel (.xlsx)** e
 **Baixar JSON** geram o
 arquivo no próprio navegador. Em RM de produção o bloco mostra só o comando `fluigctl sentence run ...`.
+
+## Registros do RM pelo DataServer (`fluigctl rm dataserver`)
+
+Qualquer DataServer do RM (`FopFuncData`, `FinLanDataBR`, `MovMovimentoTBCData`...) pelo mesmo `wsDataServer`
+do cadastro do `rm add`, sem passar pelo Fluig:
+
+```
+fluigctl rm dataserver schema FopFuncData --rm cetenco-hml [--raw] [--json]
+fluigctl rm dataserver read FopFuncData --rm cetenco-hml --key "1;00123" > registro.xml
+fluigctl rm dataserver read FopFuncData --rm cetenco-hml --filter "PFUNC.CODCOLIGADA=1 AND PFUNC.CHAPA='00123'" [--json]
+fluigctl rm dataserver save FopFuncData --rm cetenco-hml --xml registro.xml --dry-run
+fluigctl rm dataserver save FopFuncData --rm cetenco-hml --xml - < registro.xml
+```
+
+- `schema` (GetSchema) lista as tabelas e os campos com tipo, tamanho, obrigatório e a descrição do RM; `--raw` mostra o XSD.
+- `read --key` (ReadRecord) recebe a chave primária na ordem do DataServer, separada por `;`; chave que não existe sai
+  com código 6. `read --filter` (ReadView) recebe o `WHERE`: sem `;` e sem comando de escrita, e filtro vazio é
+  recusado (leria o DataServer inteiro). Coluna ambígua: qualifique com a tabela (`PFUNC.CHAPA`). A saída é o XML,
+  pronto para editar e gravar; `--json` dá os registros por tabela.
+- `save` (SaveRecord) grava pela camada de negócio (fórmula, consistência, numeração e rateio, o que um `UPDATE` no
+  banco atropela). Antes, lê o schema e recusa tabela ou campo que o DataServer não tem: o RM monta um DataSet com o
+  XML e descarta sem avisar o que não está no schema, então um nome digitado errado "gravaria" sem gravar aquele
+  valor. Obrigatório ausente é só aviso (num registro que já existe o RM pode completá-lo). `--no-check` pula a
+  conferência. `--dry-run` confere e mostra contexto e registros sem gravar. Em RM de produção pede a senha
+  digitada, como o `push sentence`; sem terminal, não grava.
+- o SaveRecord não falha por SOAP Fault: devolve a chave gravada (`1;00123`) ou, no mesmo campo, a mensagem e a pilha
+  do .NET. O `fluigctl` mostra a chave ou a mensagem sem a pilha (código 7); resposta que não é nem uma nem outra
+  também sai com 7, pedindo para conferir com `read` antes de reenviar (reenviar pode duplicar).
+- contexto padrão `CODCOLIGADA=1;CODSISTEMA=G;CODUSUARIO=<usuário do cadastro>`; `--coligada` e `--sistema` trocam
+  as partes e `--context "CODCOLIGADA=1;CODSISTEMA=P;CODUSUARIO=x"` troca tudo. O sistema errado costuma dar
+  schema vazio ou erro de permissão.
+- números: o RM lê e grava conforme a cultura do servidor; confira o separador decimal de um valor lido antes de
+  gravá-lo de volta.
+
+Do MCP do Fluig para cá: `fluig_rm_dataserver_schema` e `fluig_rm_save_record` viram `rm dataserver schema` e
+`save` (direto no RM, sem gravar dataset no Fluig para executar); `fluig_rm_query` (sentença pelo dataset
+`ds_generic_rm_sql`) é o `sentence run` direto no RM; quando só há o Fluig, `dataset run <dataset> --param NOME=valor`
+roda o dataset do servidor que chama a sentença (o `ds_generic_rm_sql` não existe em todo Fluig: o homolog do Sebrae AM
+não o tem); `fluig_rm_db_query` (SELECT no `/jdbc/Corpore` por um dataset temporário) é o `sql run --rm`,
+que grava uma sentença de trabalho no RM e por isso não roda em produção, onde o caminho é gravar a sentença e
+usar `sentence run`.
 
 ## Dicionário do banco, offline (`fluigctl db`)
 

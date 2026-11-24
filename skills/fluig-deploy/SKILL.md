@@ -105,7 +105,7 @@ Read the reference only when the task needs it; the rules above and below are en
 
 | You need | Read |
 |---|---|
-| every push flag, per artifact type (forms, widgets, layouts, events, mechanisms, diagrams, sentences) | [references/pushing.md](references/pushing.md) |
+| every push flag, per artifact type (forms, widgets, layouts, events, mechanisms, diagrams, sentences, RM records) | [references/pushing.md](references/pushing.md) |
 | to show a process diagram while you change it | [references/diagram-viewer.md](references/diagram-viewer.md) |
 | to edit a diagram from the terminal | [references/diagram-editing.md](references/diagram-editing.md) |
 | groups, users, roles, substitutes, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
