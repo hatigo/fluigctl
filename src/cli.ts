@@ -207,13 +207,12 @@ ${USO_FORM_RECORDS}
       --param nome=valor manda uma constraint que o dataset recebe como PARÂMETRO, sem conferir coluna (é o caso do documentid
       de um dataset que consulta um formulário). --full mostra as mensagens inteiras em vez de cortá-las em 60 caracteres
 
-  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C]
-                              [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run]
 ${USO_DATASET_ADMIN}
 
 ${USO_JOB}
 
-  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run]
+  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C]
+                              [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run]
   fluigctl request show <número> --server <nome> [--form] [--wait] [--json]
   fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C]
                               [--assignee X] [--from <estado>] [--wait] [--dry-run]

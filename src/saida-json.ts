@@ -10,7 +10,6 @@ export const COMANDOS_COM_JSON_GERAL = new Set([
   'server ls', 'server test', 'rm ls', 'rm test', 'skill', 'skill ls', 'changed', 'request prazos', 'policy',
   'sentence ls', 'group ls', 'group show', 'group users', 'process versions',
   'user ls', 'user show', 'user groups', 'user roles', 'role ls', 'role show', 'role users', 'replacement ls', 'replacement show',
-  'sentence ls', 'group ls', 'group show', 'process versions',
   'dataset ls', 'dataset structure', 'dataset info', 'dataset history', 'dataset draft-check', 'job ls',
 ]);
 
