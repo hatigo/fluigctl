@@ -26,6 +26,7 @@ function porta(chamadas: string[], estado: { status: number }): PortaSolicitacao
       throw new Error(nome);
     },
     async iniciar() { throw new Error('não deveria iniciar'); },
+    async iniciarSemEnviar() { throw new Error('não deveria iniciar'); },
     async mover(id, corpo) { chamadas.push(`mover ${id} ${JSON.stringify(corpo)}`); },
     async assumir(id, thread) { chamadas.push(`assumir ${id} ${thread}`); },
     async cancelar(id, motivo) { chamadas.push(`cancelar ${id} ${motivo}`); estado.status = 1; },

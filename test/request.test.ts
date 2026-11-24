@@ -46,6 +46,10 @@ function falso(e: Estado, aoLer?: () => void): PortaSolicitacao {
       e.chamadas.push('iniciar');
       return { processInstanceId: 11 };
     },
+    async iniciarSemEnviar() {
+      e.chamadas.push('iniciarSemEnviar');
+      return { processInstanceId: 11 };
+    },
     async mover(id, corpo) {
       e.chamadas.push(`mover ${id} ${JSON.stringify(corpo)}`);
     },

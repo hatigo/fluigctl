@@ -19,7 +19,9 @@ import { checarDiagrama } from './diagram/check.js';
 import { adicionarMembro, criarGrupo, listarGrupos, verGrupo } from './commands/group.js';
 import { liberarVersao, versoesDoProcesso } from './commands/process-versions.js';
 import { formatarTabela, lerParametro, lerRestricao, rodarDataset } from './commands/dataset-run.js';
-import { abrirSolicitacao, aguardar, cancelarSolicitacao, formatarSolicitacao, lerCampo, lerSolicitacao, moverSolicitacao } from './commands/request.js';
+import { abrirSolicitacao, aguardar, cancelarSolicitacao, formatarSolicitacao, lerCampo, lerSolicitacao, moverSolicitacao, resolverResponsavel } from './commands/request.js';
+import { USO_CLONE, comandoClone } from './commands/request-clone.js';
+import { USO_ANEXOS, comandoAnexos } from './commands/request-anexos.js';
 import { estado as estadoDaSkill, instalarSkill, origensDasSkills, removerSkill } from './commands/skill.js';
 import { pushDataset } from './commands/push-dataset.js';
 import { pushDiagram } from './commands/push-diagram.js';
@@ -177,14 +179,23 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       --param nome=valor manda uma constraint que o dataset recebe como PARÂMETRO, sem conferir coluna (é o caso do documentid
       de um dataset que consulta um formulário). --full mostra as mensagens inteiras em vez de cortá-las em 60 caracteres
 
-  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run]
+  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C]
+                              [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run]
   fluigctl request show <número> --server <nome> [--form] [--wait] [--json]
   fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C]
-                              [--from <estado>] [--wait] [--dry-run]
+                              [--assignee X] [--from <estado>] [--wait] [--dry-run]
   fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run]
       abre, mostra, movimenta e cancela solicitações sem a tela do Fluig. O show traz o histórico
       com a mensagem de falha das service tasks; tarefa de pool é assumida antes do move;
-      --wait espera o job do servidor rodar as service tasks com execução posterior
+      --wait espera o job do servidor rodar as service tasks com execução posterior.
+      --to no start escolhe a etapa de destino; --assignee escolhe o responsável dela (login, código,
+      Pool:Group:<grupo> ou Pool:Role:<papel>); --no-send cria e deixa na atividade inicial.
+      "Usuário destino não foi informado!" e "Papel selecionado não encontrado" saem com o mecanismo
+      da etapa e o que conferir
+
+${USO_CLONE}
+
+${USO_ANEXOS}
 
 ${USO_RM}
 
@@ -1370,10 +1381,13 @@ async function comandoRequest(argv: string[]): Promise<void> {
   if (sub === 'find') return comandoFind(argv.slice(1));
   if (sub === 'prazos') return comandoPrazos(argv.slice(1));
   if (sub === 'health') return comandoSaude(argv.slice(1));
+  if (sub === 'clone') return comandoClone(argv.slice(1));
+  if (sub === 'attachments' || sub === 'observations' || sub === 'observe') return comandoAnexos(sub, argv.slice(1));
   const uso =
-    'uso: fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run]\n' +
+    'uso: fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run]\n' +
     '     fluigctl request show <número> --server <nome> [--form] [--wait] [--json]\n' +
-    '     fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C] [--from <estado>] [--wait] [--dry-run]\n' +
+    '     fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C] [--assignee X] [--from <estado>] [--wait] [--dry-run]\n' +
+    '     fluigctl request clone|attachments|observations|observe <número> ... (veja fluigctl help)\n' +
     '     fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run]\n' +
     '     fluigctl request diagnose <número> --server <nome> [--log] [--json]\n' +
     '     fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json]';
@@ -1386,6 +1400,8 @@ async function comandoRequest(argv: string[]): Promise<void> {
       comment: { type: 'string' },
       to: { type: 'string' },
       from: { type: 'string' },
+      assignee: { type: 'string' },
+      'no-send': { type: 'boolean', default: false },
       form: { type: 'boolean', default: false },
       wait: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -1400,8 +1416,9 @@ async function comandoRequest(argv: string[]): Promise<void> {
     return n;
   };
   const servidor = resolveServer(loadConfig(), values.server);
-  const o = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword };
+  const o = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword, nome: values.server };
   const campos = Object.fromEntries((values.field ?? []).map(lerCampo));
+  const responsavel = values.assignee === undefined ? undefined : await resolverResponsavel(o, values.assignee);
   const dry = values['dry-run'];
   const mostrar = async (id: number) => {
     const s = values.wait ? await aguardar(o, id) : await lerSolicitacao(o, id);
@@ -1410,9 +1427,14 @@ async function comandoRequest(argv: string[]): Promise<void> {
 
   if (sub === 'show') return mostrar(inteiro(alvo, 'número'));
   if (sub === 'start') {
-    const r = await abrirSolicitacao(o, alvo, campos, values.comment, dry);
+    const r = await abrirSolicitacao(o, alvo, campos, values.comment, dry, {
+      ...(values.to === undefined ? {} : { estado: inteiro(values.to, '--to') }),
+      ...(responsavel === undefined ? {} : { responsavel }),
+      semEnviar: values['no-send'],
+    });
     if (dry) {
-      console.log(`[dry-run] abriria uma solicitação de ${alvo} em ${values.server} com ${Object.keys(campos).length} campo(s). Nada foi enviado.`);
+      const para = values['no-send'] ? ', parada na atividade inicial' : `${values.to ? `, indo para a etapa ${values.to}` : ''}${responsavel ? ` com ${responsavel}` : ''}`;
+      console.log(`[dry-run] abriria uma solicitação de ${alvo} em ${values.server} com ${Object.keys(campos).length} campo(s)${para}. Nada foi enviado.`);
       return;
     }
     console.log(`solicitação ${r.id} aberta\n`);
@@ -1427,7 +1449,7 @@ async function comandoRequest(argv: string[]): Promise<void> {
   }
   if (!values.to) throw new ErroFluigctl(uso, 2);
   const id = inteiro(alvo, 'número');
-  const r = await moverSolicitacao(o, id, inteiro(values.to, '--to'), campos, values.comment, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'));
+  const r = await moverSolicitacao(o, id, inteiro(values.to, '--to'), campos, values.comment, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'), responsavel);
   const de = `${r.de.estado} "${r.de.nomeEstado}"`;
   if (dry) {
     console.log(`[dry-run] a solicitação ${id} iria de ${de} para ${values.to}${r.assumida ? ', assumindo a tarefa do pool antes' : ''}. Nada foi enviado.`);

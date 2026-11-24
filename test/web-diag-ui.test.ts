@@ -71,6 +71,7 @@ test('Diagnóstico no navegador: conferir código, onde é usado, comparar servi
             throw new Error(nome);
           },
           async iniciar() { throw new Error('não inicia'); },
+          async iniciarSemEnviar() { throw new Error('não inicia'); },
           async mover(id, corpo) { escritas.push(`mover ${id} ${JSON.stringify(corpo)}`); },
           async assumir(id, thread) { escritas.push(`assumir ${id} ${thread}`); },
           async cancelar(id, motivo) { escritas.push(`cancelar ${id} ${motivo}`); movida40 = true; },

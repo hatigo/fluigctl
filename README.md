@@ -102,6 +102,8 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
+| `request start --to/--assignee/--no-send`, `move --assignee` e `request clone` (cópia de uma solicitação, com as linhas pai-filho, na etapa e com o responsável que se quer) | pronto; o clone conferido no homolog do Sebrae AM (37320 → 37356 na etapa 22 com `Pool:Group:UCOF`, depois cancelada). O `--no-send` (SOAP `startProcess` com `completeTask=false`) só nos testes |
+| `request attachments` / `observations` / `observe` (anexos e observações sem a tela) | pronto; `observe` (SOAP `setTasksComments`) e `observations` conferidos no homolog do Sebrae AM; download só nos testes |
 | `form new` (pasta de formulário como a do Studio: style guide, `form name="form"`, campos — inclusive select e radio — e `validateForm` dos obrigatórios) | pronto; publicado com `push form --create` (que assume a pasta dos formulários, `ds<nome>` e a persistência do Studio) no localdev e usado por um processo criado pelo `diagram new` |
 | `form bootstrap` / `open` / `close` (preview local do formulário: baixa o Style Guide para um cache local e serve tudo dele, com reload ao salvar) | implementado e validado: `form open` aceita `--modo ADD|MOD|VIEW` (padrão ADD), `--atividade <n>` (padrão 0) e `--usuario <login>` (padrão `preview`) e injeta no frame um contexto SIMULADO com a API do formulário (`getValue`/`setValue`, `form.getChildrenIndexes`, `wdkAddChild`/`fnWdkRemoveChild` com sufixo `___N`) e uma ponte FLUIGC (`__fluigPreview.calendar`/`select`) sobre o `fluig-style-guide.min.js` do cache. O bootstrap resolve o Style Guide por candidatos (no `fluig-localdev` o CSS veio do `-flat`, 182 arquivos) e registra como ignorado o que faltar. Eventos de servidor (displayFields/enableFields/validateForm) e datasets/DatasetFactory NÃO são executados sem `--server` — viram diagnóstico; com `--server <alias>` o frame consulta datasets reais via `DatasetFactory` pela ponte do controle (o frame não recebe cookie nem faz rede). Sem `--server` a chamada devolve erro explícito, sem dado inventado; datasets não são cacheados e podem ter efeito no servidor (prefira datasets de leitura). Demonstração offline sem navegador, nenhum navegador real exercitado |
 | `diagram show/add/timer/link/condition/assign/rename/remove/organize/straighten/undo` (editar o diagrama pelo terminal, com as operações e o desfazer do visualizador; `add --after A --before B` insere entre dois, abrindo espaço e religando) | pronto |
@@ -211,8 +213,47 @@ fluigctl request cancel 11 --server dev --comment "teste encerrado"
 - **Versão:** a solicitação usa os scripts da versão em que foi aberta. Depois
   de corrigir um script e publicar, abra uma solicitação nova; a antiga continua
   com o script velho.
-- **Escritas:** `start`, `move` e `cancel` passam pelo porteiro de produção e
-  têm `--dry-run`. `cancel` pede o motivo e confere o status depois.
+- **Escritas:** `start`, `move`, `cancel`, `clone` e `observe` passam pelo
+  porteiro de produção e têm `--dry-run`. `cancel` pede o motivo e confere o
+  status depois.
+- **Destino e responsável:** `start --to <estado>` escolhe a etapa para onde a
+  solicitação vai ao abrir, e `--assignee` (no `start` e no `move`) o responsável
+  dela: login, código, `Pool:Group:<grupo>` ou `Pool:Role:<papel>`. O login é
+  trocado pelo código, que é o que o Fluig quer (no Sebrae o código é um UUID).
+  `start --no-send` cria e deixa na atividade inicial, como o "Salvar" da tela.
+- **"Usuário destino não foi informado!" / "Papel selecionado não encontrado":**
+  quase sempre não é erro de quem chamou. A etapa escolhe o responsável por um
+  mecanismo de atribuição, e ele devolveu uma lista vazia ou um pool que não
+  existe neste servidor (o caso real: um mecanismo customizado com código
+  diferente no homolog, e o papel dele só existia em produção). O erro sai com o
+  mecanismo lido da definição da etapa, o que conferir (`pull mechanism`,
+  `compare`, `group show`) e o `--assignee` a passar para seguir.
+
+```sh
+fluigctl request clone 37320 --server hml --to 22 --assignee Pool:Group:UCOF --dry-run
+fluigctl request attachments 37320 --server hml [--download 2 --out nota.pdf]
+fluigctl request observe 37320 --server hml --comment "conferido no RM" --dry-run
+fluigctl request observations 37320 --server hml
+```
+
+- **`clone`:** lê o formulário da original (inclusive as linhas pai-filho
+  `campo___N`), tira os campos de sistema (`documentid`, `version`, `cardid`,
+  `companyid`, `tableid`, `masterid`, `anonymization_*`, `processo` e as cópias
+  `___N` deles) e abre uma nova do mesmo processo. Sem `--to`, vai para a etapa
+  em que a original está; sem `--assignee`, para quem a original teve ali (o
+  pool, se a tarefa caiu num) e, sem histórico, deixa o mecanismo escolher.
+  `--field` troca um valor. Anexos não vão. Depois de abrir, avisa os campos que
+  o servidor não gravou como foram (um evento do processo que limpa ou
+  recalcula); no homolog do Sebrae, quatro campos `nf_*` da SolicitacoesUCOF.
+- **`attachments`:** o "(formulário)" da lista é o registro do formulário, não
+  se baixa. O download usa a rota singular: na plural o `user` e o
+  `replacedUser` têm a mesma anotação `@QueryParam("user")` (bug do produto,
+  medido no fluig-mcp). Sem permissão de anexo no processo, o Fluig recusa com a
+  mensagem dele, que sai inteira.
+- **`observe`:** registra um complemento na tarefa aberta sem movimentar
+  (SOAP `setTasksComments`; não há rota REST que grave). A fluigcli faz o mesmo
+  por uma widget auxiliar; aqui não precisa. `observations` lê do `histories`
+  do REST v2 (a especificação o chama de beta) e completa a etapa pelo movimento.
 
 O que este teste achou na contratação, e que nenhum push acusava: o
 `getConstraintValue` que faltava nos dois datasets; a consulta ao `colleague`
