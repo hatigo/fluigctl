@@ -98,6 +98,8 @@ import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo }
 import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
 import { USO_DOCUMENT, comandoDocument } from './commands/document.js';
 import { USO_FORM_RECORDS, comandoFormRecords, formatarTabelas, tabelasDaSolicitacao } from './commands/form-records.js';
+import { SUBCOMANDOS_DATASET_ADMIN, USO_DATASET_ADMIN, comandoDatasetAdmin } from './commands/dataset-admin.js';
+import { USO_JOB, comandoJob } from './commands/job.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
 
@@ -203,6 +205,11 @@ ${USO_FORM_RECORDS}
 
   fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C]
                               [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run]
+${USO_DATASET_ADMIN}
+
+${USO_JOB}
+
+  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run]
   fluigctl request show <número> --server <nome> [--form] [--wait] [--json]
   fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C]
                               [--assignee X] [--from <estado>] [--wait] [--dry-run]
@@ -647,6 +654,7 @@ async function comandoPush(argv: string[]): Promise<void> {
 
   const verbo = r.acao === 'create' ? 'criado' : 'atualizado';
   const alvo = `${values.server} (${serverUrl(servidor)})`;
+  if (r.rascunho) console.error(`aviso: ${r.nome} tem rascunho não publicado no servidor (editor da tela Datasets): alguém está mexendo nele, e publicar o rascunho depois desfaz este push. Combine antes; veja com fluigctl dataset draft-check ${r.nome} --server ${values.server}`);
   if (values['dry-run']) {
     console.log(
       `[dry-run] ${r.nome} seria ${verbo} em ${alvo} — ${r.bytes} bytes` +
@@ -1387,6 +1395,7 @@ async function comandoProcess(argv: string[]): Promise<void> {
 
 async function comandoDataset(argv: string[]): Promise<void> {
   if (argv[0] === 'new') return comandoDatasetNovo(argv.slice(1));
+  if (SUBCOMANDOS_DATASET_ADMIN.includes(argv[0] ?? '')) return comandoDatasetAdmin(argv);
   const uso =
     'uso: fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--param nome=valor]... [--fields a,b] [--order a,b] [--limit N] [--json | --full]\n     fluigctl dataset new <nome> [--folder <pasta>] [--required NOME]... [--constraint NOME]... [--column NOME]...';
   const { values, positionals } = parseArgs({
@@ -1849,6 +1858,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'document') return comandoDocument(argv.slice(1));
   if (comando === 'process') return comandoProcess(argv.slice(1));
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
+  if (comando === 'job') return comandoJob(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));
   if (comando === 'task') return comandoTask(argv.slice(1));
   if (comando === 'changed') return comandoChanged(argv.slice(1));

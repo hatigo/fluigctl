@@ -4,6 +4,8 @@ export interface DatasetClient {
   listCustom(): Promise<string[]>;
   add(nome: string, descricao: string, impl: string): Promise<void>;
   update(nome: string, descricao: string, impl: string): Promise<void>;
+  /** Apaga de vez (físico). Só serve a CUSTOM: quem chama confere o tipo antes. */
+  delete(nome: string): Promise<void>;
 }
 
 interface FormDatasetDTO {
@@ -63,6 +65,11 @@ export async function datasetClient(
         description: descricao,
         impl,
       });
+    },
+
+    async delete(nome): Promise<void> {
+      // companyId primeiro e o dataset em `name` (não `datasetId`), como no WSDL.
+      await invoke(cliente, 'deleteDataset', { companyId, ...credencial, name: nome });
     },
   };
 }

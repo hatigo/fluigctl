@@ -105,6 +105,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `form fields` e `form records ls` / `show` / `create` / `update` / `delete` (registros de formulário sem BPM; `request show --form` mostra as tabelas pai-filho) | pronto; leitura conferida no homolog do Sebrae AM (formulário 118989, tabela `dadosrateio`); as escritas só contra o Fluig de mentira dos testes |
+| `dataset ls` / `structure` / `info` / `history` / `draft-check` / `restore` / `enable` / `disable` / `delete` e `job ls` / `run` / `add` / `delete` (a tela Datasets e o Agendador de Tarefas pelo terminal) | pronto; as leituras conferidas no homolog do Sebrae AM, as escritas só contra o Fluig de mentira dos testes |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
 | `request start --to/--assignee/--no-send`, `move --assignee` e `request clone` (cópia de uma solicitação, com as linhas pai-filho, na etapa e com o responsável que se quer) | pronto; o clone conferido no homolog do Sebrae AM (37320 → 37356 na etapa 22 com `Pool:Group:UCOF`, depois cancelada). O `--no-send` (SOAP `startProcess` com `completeTask=false`) só nos testes |
 | `request attachments` / `observations` / `observe` (anexos e observações sem a tela) | pronto; `observe` (SOAP `setTasksComments`) e `observations` conferidos no homolog do Sebrae AM; download só nos testes |
@@ -280,6 +281,42 @@ fluigctl dataset run dsFaturarManual --server hml --param documentid=77314 --ful
   `fluigctl` consulta a lista do servidor e diz qual dos dois aconteceu. Foi
   assim que apareceu o `getConstraintValue` faltando nos datasets da
   contratação: o dataset estava publicado e falhava com `ReferenceError`.
+
+### Administrando datasets e o agendador
+
+```sh
+fluigctl dataset ls --server hml --search contrat --type custom
+fluigctl dataset structure colleague --server hml           # colunas e tipos, sem rodar
+fluigctl dataset info dsSincronizaRM --server hml             # ativo, rascunho, sincronização e jobs
+fluigctl dataset history dsSincronizaRM --server hml --limit 5
+fluigctl dataset history dsSincronizaRM --server hml --version 3 --source
+fluigctl dataset restore dsSincronizaRM --version 3 --server hml --dry-run
+fluigctl dataset disable dsVelho --server hml
+fluigctl job ls --server hml --dataset dsSincronizaRM
+fluigctl job add --dataset dsSincronizaRM --cron "0 00 02 1/1 * ? *" --server hml --dry-run
+fluigctl job run --dataset dsSincronizaRM --server hml
+```
+
+O que a tela Datasets e o Agendador de Tarefas do painel fazem, pelas mesmas rotas internas que elas usam (não documentadas pela
+TOTVS; vieram do fluig-mcp). As escritas (`restore`, `enable`, `disable`, `delete`, `job run|add|delete`) têm `--dry-run`, passam pelo
+porteiro de produção e são conferidas relendo o servidor. O que já se aprendeu apanhando está no código:
+
+- **Agendar um dataset são duas coisas:** "Sincronizar com o servidor" (`serverOffline`) ligado no dataset **e** um job de
+  sincronização (tipo 23) no Quartz. `dataset info` mostra as duas e avisa quando só uma existe; `job add` cria só o job e avisa se
+  falta a outra (ela se liga na tela `/portal/p/1/datasetsync?datasetId=<id>`).
+- **`job run` e `job delete` pegam o tipo do job da listagem.** Sem o tipo o servidor responde `NullPointerException`. O id de um
+  job tem espaços (`"datasetId:dsXThu Oct 29 15:58:15 BOT 2026"`): ponha entre aspas, ou use `--dataset <id>` quando há um só.
+- **O filtro por dataset é do fluigctl.** O da rota acha só o id `datasetId:<id><data>`; no homolog do AM há job de sincronização
+  cujo id é só o nome do dataset.
+- **O histórico é imutável e traz o código inteiro.** A rota ignora `fields`, então cada versão vem com o código (o `history` mostra
+  só quem, quando e o tamanho, a não ser com `--source`). Senha que já esteve num dataset continua legível ali.
+- **`restore` volta o código e a versão atual continua no histórico.** Antes, guarda cópia em
+  `~/.local/state/fluigctl/backups/<host>/datasets/`, como o push; recusa se houver rascunho, a não ser com `--discard-draft`.
+- **`disable` é lógico** (o dataset fica, com `active=false`) e não mexe no agendamento. **`delete` é físico** e só aceita CUSTOM:
+  os de formulário (GENERATED) e os internos (BUILTIN) são recusados com código 2. Guarda cópia do código antes e lembra dos jobs que
+  ficam órfãos no agendador.
+- **`structure` recusa dataset customizado sem `defineStructure`.** O servidor devolve colunas assim mesmo, e não está provado que
+  não roda o `createDataset` para isso. `--allow-run` segue; ou rode explícito com `dataset run <id> --limit 1`.
 
 ### Testando um processo: solicitações
 
@@ -1185,6 +1222,9 @@ descrição atuais (`loadDataset`):
   (`$XDG_STATE_HOME` se definido) — é o rollback;
 - depois do envio, lê de novo e confere que o servidor devolve o código local.
   Se não devolver, sai com código 7 e aponta a cópia.
+- se houver rascunho não publicado (o editor da tela Datasets), avisa no erro padrão
+  sem bloquear: quem publicar o rascunho depois desfaz o push. `dataset draft-check`
+  responde o mesmo sem publicar.
 
 ## Publicando uma consulta SQL (sentença) no RM
 

@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { temRascunho } from '../fluig/dataset-admin-rest.js';
 import { datasetClient, loadDataset } from '../fluig/dataset-service.js';
 import { login } from '../fluig/session.js';
 import { datasetNameFromFile, decideDataset } from '../push/dataset-resolve.js';
@@ -29,6 +30,8 @@ export interface ResultadoPushDataset {
   backup?: string;
   /** Depois de enviar: o servidor devolve exatamente o código local. */
   conferido?: boolean;
+  /** Num update: há rascunho não publicado no editor da tela Datasets (de outra pessoa, quase sempre). */
+  rascunho?: boolean;
 }
 
 /** Pasta das cópias: `$XDG_STATE_HOME/fluigctl/backups`, ou `~/.local/state/...`. */
@@ -41,7 +44,7 @@ function normaliza(codigo: string): string {
   return codigo.replace(/\r\n/g, '\n');
 }
 
-function gravaBackup(host: string, nome: string, impl: string): string {
+export function gravaBackup(host: string, nome: string, impl: string): string {
   const pasta = join(pastaBackups(), host, 'datasets');
   mkdirSync(pasta, { recursive: true, mode: 0o700 });
   const quando = new Date().toISOString().replace(/[:.]/g, '-');
@@ -75,8 +78,12 @@ export async function pushDataset(
   const cookie = acao === 'update' ? await login(url, server.username, senha) : undefined;
   const atual = cookie ? await loadDataset(url, cookie, nome) : {};
   const jaIgual = atual.impl === undefined ? undefined : normaliza(atual.impl) === normaliza(impl);
+  // Só avisa: o push não apaga o rascunho, e quem o publicar depois desfaz este push sem saber.
+  // Fluig sem a rota (ou que falha nela) segue sem o aviso.
+  const rascunho = cookie ? await temRascunho({ url, cookie }, nome).catch(() => undefined) : undefined;
+  const extra = { ...(jaIgual === undefined ? {} : { jaIgual }), ...(rascunho ? { rascunho } : {}) };
 
-  if (opcoes.dryRun) return { nome, acao, bytes, ...(jaIgual === undefined ? {} : { jaIgual }) };
+  if (opcoes.dryRun) return { nome, acao, bytes, ...extra };
 
   await confirmProduction(server, senha, `push dataset ${nome} (${acao})`, opcoes.prompt);
 
@@ -95,7 +102,7 @@ export async function pushDataset(
     nome,
     acao,
     bytes,
-    ...(jaIgual === undefined ? {} : { jaIgual }),
+    ...extra,
     ...(backup === undefined ? {} : { backup }),
     ...(conferido === undefined ? {} : { conferido }),
   };

@@ -1,0 +1,192 @@
+import { parseArgs } from 'node:util';
+
+import { loadConfig, resolvePassword, resolveServer, serverUrl } from '../config.js';
+import { ErroFluigctl } from '../errors.js';
+import { adicionarJob, apagarJob, JOB_SINCRONIZACAO_DE_DATASET, lerDatasetAdmin, listarJobs, rodarJob, type Job, type Sessao } from '../fluig/dataset-admin-rest.js';
+import { login } from '../fluig/session.js';
+import { confirmProduction } from '../guard.js';
+import { promptPassword } from '../prompt.js';
+import { emitirJson, saidaJson } from '../saida-json.js';
+import { semControle } from '../saida-segura.js';
+import type { OpcoesAdmin } from './dataset-admin.js';
+
+/**
+ * O Agendador de Tarefas do painel: listar, disparar, criar e apagar jobs. O
+ * caso de uso é a sincronização de dataset (jobType 23), e agendar um dataset
+ * são DUAS coisas: "Sincronizar com o servidor" (serverOffline) ligado no
+ * dataset e um job no Quartz. `job add` cria só o job e avisa se falta a outra.
+ */
+
+export const USO_JOB = `  fluigctl job ls --server <nome> [--dataset <id>] [--json]
+      os jobs do Agendador de Tarefas: id, tipo, próxima e última execução. --dataset mostra só os de sincronização dele
+
+  fluigctl job run <jobId> | --dataset <id> --server <nome> [--dry-run]
+      dispara o job agora, sem esperar o cron. Com --dataset, o único job de sincronização dele
+
+  fluigctl job add --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D] [--dry-run]
+      agenda a sincronização do dataset (jobType 23); a expressão tem 6 ou 7 campos, ex.: "0 00 02 1/1 * ? *" (02:00 todo dia).
+      Sem "Sincronizar com o servidor" ligado no dataset o job é criado e não sincroniza nada: o comando avisa (veja dataset info)
+
+  fluigctl job delete <jobId> | --dataset <id> --server <nome> [--dry-run]
+      apaga o job. O tipo do job, que o servidor exige (sem ele, NullPointerException), vem da listagem`;
+
+async function abrirSessao(o: OpcoesAdmin): Promise<Sessao> {
+  const url = serverUrl(o.server);
+  return { url, cookie: await login(url, o.server.username, o.senha) };
+}
+
+export async function listarJobsDoServidor(o: OpcoesAdmin, datasetId?: string): Promise<Job[]> {
+  return listarJobs(await abrirSessao(o), datasetId);
+}
+
+/** O job pelo id exato ou, com `datasetId`, o único de sincronização do dataset. */
+async function resolverJob(o: OpcoesAdmin, s: Sessao, jobId: string | undefined, datasetId: string | undefined): Promise<Job> {
+  if (jobId !== undefined) {
+    const todos = await listarJobs(s);
+    const job = todos.find((j) => j.jobId === jobId);
+    if (!job) {
+      const parecidos = todos.filter((j) => j.jobId.toLowerCase().includes(jobId.toLowerCase().slice(0, 12))).map((j) => `"${j.jobId}"`).slice(0, 5);
+      throw new ErroFluigctl(`o job "${jobId}" não existe em ${serverUrl(o.server)}` + (parecidos.length ? ` (parecidos: ${parecidos.join(', ')})` : '') + ' — veja fluigctl job ls', 3);
+    }
+    return job;
+  }
+  const jobs = await listarJobs(s, datasetId);
+  if (jobs.length === 0) throw new ErroFluigctl(`o dataset "${datasetId}" não tem job no agendador de ${serverUrl(o.server)}`, 3);
+  if (jobs.length > 1) throw new ErroFluigctl(`o dataset "${datasetId}" tem ${jobs.length} jobs; diga qual pelo id: ${jobs.map((j) => `"${j.jobId}"`).join(', ')}`, 6);
+  return jobs[0]!;
+}
+
+export async function dispararJob(o: OpcoesAdmin, alvo: { jobId?: string | undefined; datasetId?: string | undefined }, dryRun = false): Promise<Job> {
+  const s = await abrirSessao(o);
+  const job = await resolverJob(o, s, alvo.jobId, alvo.datasetId);
+  if (dryRun) return job;
+  await confirmProduction(o.server, o.senha, `disparar o job ${job.jobId}`, o.prompt);
+  await rodarJob(s, job);
+  return job;
+}
+
+/** O Quartz aceita 6 campos (segundo minuto hora dia mês dia-da-semana) ou 7 (com o ano). */
+export function conferirCron(cron: string): string {
+  const campos = cron.trim().split(/\s+/);
+  if (campos.length < 6 || campos.length > 7) {
+    throw new ErroFluigctl(`--cron "${cron}": a expressão do Quartz tem 6 ou 7 campos (segundo minuto hora dia mês dia-da-semana [ano]), ex.: "0 00 02 1/1 * ? *"`, 2);
+  }
+  if (campos[3] !== '?' && campos[5] !== '?') {
+    throw new ErroFluigctl(`--cron "${cron}": o Quartz exige "?" no dia do mês ou no dia da semana (4º ou 6º campo)`, 2);
+  }
+  return campos.join(' ');
+}
+
+export interface ResultadoJobAdd {
+  /** O job criado (depois de enviar). */
+  job?: Job;
+  avisos: string[];
+}
+
+export async function criarJob(
+  o: OpcoesAdmin,
+  j: { datasetId: string; cron: string; descricao?: string | undefined },
+  dryRun = false,
+): Promise<ResultadoJobAdd> {
+  const cron = conferirCron(j.cron);
+  const s = await abrirSessao(o);
+  const { dataset, parecidos } = await lerDatasetAdmin(s, j.datasetId);
+  if (!dataset) {
+    const outros = parecidos.filter((p) => p !== j.datasetId);
+    throw new ErroFluigctl(`o dataset "${j.datasetId}" não existe em ${serverUrl(o.server)}` + (outros.length ? ` (parecidos: ${outros.join(', ')})` : ''), 3);
+  }
+  const antes = await listarJobs(s, j.datasetId);
+  const avisos: string[] = [];
+  if (dataset.serverOffline !== true) {
+    avisos.push(`"${j.datasetId}" está com "Sincronizar com o servidor" (serverOffline) desligado: o job vai disparar e as linhas não ficam guardadas no servidor. Para sincronizar, ligue em /portal/p/1/datasetsync?datasetId=${j.datasetId}`);
+  }
+  if (antes.length) avisos.push(`"${j.datasetId}" já tem ${antes.length} job(s): ${antes.map((x) => `"${x.jobId}"`).join(', ')}; outro duplica a sincronização`);
+  if (dryRun) return { avisos };
+  await confirmProduction(o.server, o.senha, `agendar a sincronização de ${j.datasetId} (${cron})`, o.prompt);
+  await adicionarJob(s, { descricao: j.descricao || `Sincronização de ${j.datasetId}`, cron, datasetId: j.datasetId });
+  const novo = (await listarJobs(s, j.datasetId)).find((x) => !antes.some((a) => a.jobId === x.jobId));
+  if (!novo) throw new ErroFluigctl(`o servidor aceitou, mas nenhum job novo de "${j.datasetId}" apareceu no agendador`, 7);
+  return { job: novo, avisos };
+}
+
+export async function excluirJob(
+  o: OpcoesAdmin,
+  alvo: { jobId?: string | undefined; datasetId?: string | undefined },
+  dryRun = false,
+): Promise<{ job: Job; apagado: boolean; aindaListado: boolean }> {
+  const s = await abrirSessao(o);
+  const job = await resolverJob(o, s, alvo.jobId, alvo.datasetId);
+  if (dryRun) return { job, apagado: false, aindaListado: true };
+  await confirmProduction(o.server, o.senha, `apagar o job ${job.jobId}`, o.prompt);
+  await apagarJob(s, job);
+  // A grade do agendador já mostrou estado velho depois de apagar (fluig-mcp):
+  // ainda listado vira aviso, não erro.
+  const aindaListado = (await listarJobs(s)).some((x) => x.jobId === job.jobId);
+  return { job, apagado: true, aindaListado };
+}
+
+export async function comandoJob(argv: string[]): Promise<void> {
+  const sub = argv[0];
+  const uso = `uso:\n${USO_JOB}`;
+  const { values, positionals } = parseArgs({
+    args: argv.slice(1),
+    allowPositionals: true,
+    options: {
+      server: { type: 'string', short: 's' },
+      dataset: { type: 'string' },
+      cron: { type: 'string' },
+      description: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+    },
+  });
+  if (!values.server || !['ls', 'run', 'add', 'delete'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
+  const servidor = resolveServer(loadConfig(), values.server);
+  const o: OpcoesAdmin = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword };
+  const alvo = `${values.server} (${serverUrl(servidor)})`;
+  const dry = values['dry-run'];
+  const t = (v: unknown) => semControle(String(v ?? ''));
+
+  if (sub === 'ls') {
+    if (positionals.length) throw new ErroFluigctl(uso, 2);
+    const jobs = await listarJobsDoServidor(o, values.dataset);
+    if (saidaJson()) return emitirJson(jobs);
+    const linhas = jobs.map((j) => [t(j.jobId), `${t(j.jobType)} (${j.jobTypeInt})`, t(j.nextExecution ?? '-'), t(j.lastExecution ?? '-'), t(j.description)]);
+    const cabeca = ['JOB', 'TIPO', 'PRÓXIMA', 'ÚLTIMA', 'DESCRIÇÃO'];
+    const larguras = cabeca.map((c, i) => Math.max(c.length, ...linhas.map((l) => l[i]!.length)));
+    const montar = (cs: string[]) => cs.map((c, i) => c.padEnd(larguras[i]!)).join('  ').trimEnd();
+    console.log([montar(cabeca), montar(larguras.map((n) => '-'.repeat(n))), ...linhas.map(montar)].join('\n'));
+    console.log(`\n${jobs.length} job(s)`);
+    return;
+  }
+
+  if (sub === 'add') {
+    if (positionals.length || !values.dataset || !values.cron) throw new ErroFluigctl(`job add pede --dataset e --cron\n${uso}`, 2);
+    const r = await criarJob(o, { datasetId: values.dataset, cron: values.cron, descricao: values.description }, dry);
+    for (const a of r.avisos) console.error(`aviso: ${a}`);
+    if (dry) console.log(`[dry-run] criaria em ${alvo} o job de sincronização (tipo ${JOB_SINCRONIZACAO_DE_DATASET}) de ${values.dataset} com "${conferirCron(values.cron)}". Nada foi enviado.`);
+    else console.log(`job "${t(r.job!.jobId)}" criado em ${alvo} — próxima execução ${t(r.job!.nextExecution ?? '-')} (conferido no agendador).`);
+    return;
+  }
+
+  // run e delete: o job pelo id (posicional) ou pelo dataset.
+  const jobId = positionals[0];
+  if (positionals.length > 1 || (jobId === undefined) === (values.dataset === undefined)) {
+    throw new ErroFluigctl(`job ${sub} pede o id do job OU --dataset <id> (o id tem espaços: ponha entre aspas)\n${uso}`, 2);
+  }
+  const quem = { jobId, datasetId: values.dataset };
+
+  if (sub === 'run') {
+    const job = await dispararJob(o, quem, dry);
+    if (dry) console.log(`[dry-run] dispararia o job "${t(job.jobId)}" (${t(job.jobType)}) em ${alvo}. Nada foi enviado.`);
+    else console.log(`job "${t(job.jobId)}" disparado em ${alvo}. O efeito é assíncrono: confira com fluigctl job ls (última execução) ou dataset info.`);
+    return;
+  }
+
+  const r = await excluirJob(o, quem, dry);
+  if (dry) {
+    console.log(`[dry-run] apagaria o job "${t(r.job.jobId)}" (${t(r.job.jobType)}) de ${alvo}. Nada foi enviado.`);
+    return;
+  }
+  console.log(`job "${t(r.job.jobId)}" apagado de ${alvo}.`);
+  if (r.aindaListado) console.error('aviso: o agendador ainda lista o job; a lista já foi vista atrasada depois de apagar. Confira de novo com fluigctl job ls em instantes');
+}
