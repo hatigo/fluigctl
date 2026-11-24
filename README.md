@@ -100,6 +100,8 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |
 | `group ls` / `show` / `users` / `add` / `add-member` / `remove-member` / `update` / `delete` (grupos sem o painel do Fluig) | pronto; leituras e dry-run conferidos no homolog do Sebrae AM, escritas só no Fluig de mentira dos testes |
 | `user` (`ls`, `show`, `groups`, `roles`, `create`, `update`, `activate`, `deactivate`, `add-group`, `remove-group`, `add-role`, `remove-role`), `role` (`ls`, `show`, `users`, `create`, `update`, `delete`, `add-user`, `remove-user`) e `replacement` (`ls`, `show`, `set`, `remove`) | pronto; leituras e dry-run conferidos no homolog do Sebrae AM, escritas só no Fluig de mentira dos testes |
+| `group ls` / `show` / `add` / `add-member` (grupos sem o painel do Fluig) | pronto |
+| `document ls` / `show` / `path` / `find` / `download` / `upload` / `mkdir` / `move` / `delete` (o GED sem a tela de documentos) | pronto; a leitura (`ls` da raiz e de pasta, `show`, `path`, `find` e `download`) conferida no homolog do Sebrae AM; as escritas só contra o Fluig de mentira dos testes |
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
@@ -212,6 +214,47 @@ fluigctl replacement remove mariasa joao.silva --server hml
   processos é recusada no `set` (use a tela, ou remova e crie de novo).
 - **Fora:** `user audit` (a atuação de um usuário num período) e grupo do tipo
   comunidade.
+### Documentos (GED)
+
+O GED sem a tela de documentos:
+
+```sh
+fluigctl document ls --server hml                       # as pastas da raiz
+fluigctl document ls 6605 --server hml --order=-data    # o conteúdo de uma pasta, o mais recente primeiro
+fluigctl document show 6607 --server hml                # tipo, versão, arquivo e a pasta onde está
+fluigctl document path 6607 --server hml                # o caminho desde a raiz
+fluigctl document find "locação" --server hml           # pelo nome, em todo o GED, com o caminho de cada um
+fluigctl document download 6607 --server hml --out ./baixados/
+fluigctl document upload termo.pdf --folder 6605 --server hml --description "Termo assinado"
+fluigctl document mkdir 2026 --parent 6605 --server hml
+fluigctl document move 6607 --to 102394 --server hml
+fluigctl document delete 6607 --server hml              # vai para a lixeira
+```
+
+- **`order` sempre vai:** sem ele, ou com um campo que o servidor não conhece, a listagem responde 500
+  (IndexOutOfBoundsException), e não 400. O fluigctl manda `documentDescription` por padrão e recusa antes de sair o que
+  não for `documentDescription`, `lastModifiedDate`, `documentId`, `priority`, `size` ou `favorite` (ou `nome`, `data`,
+  `id`, `tamanho`); `-` na frente inverte (`--order=-data`, com o `=`).
+- **Paginação:** a listagem devolve a grade antiga (`invdata`), e `totalpages`/`totalrecords` não servem para paginar
+  (medido: 6 itens em páginas de 2 dizem `totalpages` 2 e `totalrecords` 3, 6, 9…). O fluigctl pede de 100 em 100 até a
+  página curta. Pasta que não existe lista vazio, então a existência é conferida antes.
+- **Raiz:** é a pasta 0. A 1, que o Swagger sugere, lista vazio.
+- **Download:** o `Content-Type` do `/stream` não serve (responde `image/png` até para um `.rptdesign`, porque reusa o
+  helper das miniaturas). O nome do arquivo vem do `Content-Disposition`, e é ele que diz o formato. `--out` aceita uma
+  pasta (o arquivo leva o nome do servidor) ou um arquivo (avisa se a extensão difere da do servidor); não sobrescreve sem
+  `--force`.
+- **find:** uma consulta ao dataset interno `document` (LIKE e `sqlLimit` no servidor; só a versão ativa e fora da
+  lixeira), em vez de descer a árvore pasta a pasta. Anexos de solicitação (tipo 7) ficam de fora sem `--attachments`:
+  numa base com processos, eles tomam o resultado.
+- **upload:** a rota de uma chamada (`upload/{nome}/{pasta}/publish`). A de duas etapas renomeia o arquivo para
+  `[epoch]nome` e o publish descarta campos em silêncio. `--description` é aplicada depois e conferida. Um segundo
+  documento com a mesma descrição na pasta é recusado (quase sempre é o mesmo comando rodado duas vezes).
+- **move:** só existe no SOAP (`ECMDocumentService.moveDocument`); o PATCH do REST recusa `parentId`. Uma pasta não vai
+  para dentro dela mesma.
+- **delete:** manda para a lixeira. Pasta com conteúdo pede `--force`; formulário, registro de formulário e anexo de
+  solicitação são recusados (apagar o formulário pelo GED leva os registros; o anexo some da solicitação).
+- **Escritas conferidas:** `upload`, `mkdir`, `move` e `delete` relêem o servidor e só dizem "feito" com o que aparece lá.
+  Todas aceitam `--dry-run` (que lê, mas não escreve) e passam pelo porteiro de produção.
 
 ### Rodando um dataset
 

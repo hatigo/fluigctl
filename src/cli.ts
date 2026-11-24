@@ -96,6 +96,7 @@ import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
 import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
+import { USO_DOCUMENT, comandoDocument } from './commands/document.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
 
@@ -143,6 +144,8 @@ ${USO_USER}
 ${USO_ROLE}
 
 ${USO_REPLACEMENT}
+
+${USO_DOCUMENT}
 
   fluigctl process versions <processId> --server <nome> [--json]
   fluigctl process release <processId> --server <nome> [--dry-run]
@@ -1834,6 +1837,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'user') return comandoUser(argv.slice(1));
   if (comando === 'role') return comandoRole(argv.slice(1));
   if (comando === 'replacement') return comandoReplacement(argv.slice(1));
+  if (comando === 'document') return comandoDocument(argv.slice(1));
   if (comando === 'process') return comandoProcess(argv.slice(1));
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));
