@@ -98,7 +98,8 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `skill install` / `uninstall` (as três skills: publicar, escrever no padrão e dar suporte) | pronto |
 | `diagram open` / `close` (visualizador local, vivo e somente leitura) | pronto |
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |
-| `group ls` / `show` / `add` / `add-member` (grupos sem o painel do Fluig) | pronto |
+| `group ls` / `show` / `users` / `add` / `add-member` / `remove-member` / `update` / `delete` (grupos sem o painel do Fluig) | pronto; leituras e dry-run conferidos no homolog do Sebrae AM, escritas só no Fluig de mentira dos testes |
+| `user` (`ls`, `show`, `groups`, `roles`, `create`, `update`, `activate`, `deactivate`, `add-group`, `remove-group`, `add-role`, `remove-role`), `role` (`ls`, `show`, `users`, `create`, `update`, `delete`, `add-user`, `remove-user`) e `replacement` (`ls`, `show`, `set`, `remove`) | pronto; leituras e dry-run conferidos no homolog do Sebrae AM, escritas só no Fluig de mentira dos testes |
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
@@ -164,6 +165,50 @@ solicitações **abertas** há em cada versão e quais estão numa versão **ant
 `--json` dá a estrutura). Só lê. **O fluigctl não converte solicitações de versão**: o SOAP de workflow do Fluig não tem essa
 operação e não achei rota REST documentada, e mexer nisso sem API seria chutar numa operação que altera dados de cliente; a
 conversão é pela tela do Fluig, e este inventário diz o que converter.
+
+### Usuários, papéis e substitutos
+
+O resto do painel de administração, pela API Admin do Fluig (`/admin/api/v1`, a
+mesma da tela) e, nos substitutos, pelo REST v2 e pelo SOAP. O usuário
+cadastrado para o servidor precisa ser administrador.
+
+```sh
+fluigctl role show UCOF-CONTAS_RECEBER --server hml     # não existe: saída 6, com os papéis parecidos
+fluigctl role ls --server hml --search ucof
+fluigctl role create UCOF-CONTAS_RECEBER --server hml --description "UCOF - Contas a receber" --dry-run
+fluigctl role add-user UCOF-CONTAS_RECEBER joao.silva --server hml   # = user add-role joao.silva UCOF-CONTAS_RECEBER
+fluigctl user show joao.silva --server hml              # dados, papéis e grupos
+fluigctl user ls --server hml --search Jo --role admin  # --search casa o começo do nome, não o login
+FLUIGCTL_NEW_USER_PASSWORD=... fluigctl user create ana.lima --server hml --email ana@x --first-name Ana --last-name Lima
+fluigctl user deactivate ana.lima --server hml          # não há exclusão de usuário no Fluig
+fluigctl group users UCOF --server hml                  # membros com login e nome (o show dá as matrículas)
+fluigctl replacement show mariasa --server hml          # substitutos (com o escopo workflow/GED) e de quem ela é substituta
+fluigctl replacement set mariasa joao.silva --server hml --end 2026-12-31 [--start 2026-12-01] [--ged]
+fluigctl replacement remove mariasa joao.silva --server hml
+```
+
+- **Como os grupos:** toda escrita tem `--dry-run`, passa pelo porteiro de
+  produção e é conferida relendo o servidor; aceitar e não fazer é saída 7. O
+  que já está como pedido é "nada foi feito", com saída 0.
+- **Não existe é saída 6**, e a mensagem diz o que procurar. O Fluig responde
+  lista vazia (200) para os usuários de um papel ou grupo que não existe, então
+  o fluigctl confere a existência antes de listar. Login errado num filtro
+  (`replacement ls --user`) também é 6, e não uma lista vazia.
+- **Códigos sem maiúsculas:** o Fluig acha `ADMIN` quando o papel é `admin`; o
+  fluigctl mostra e usa o código que o servidor devolveu.
+- **Senha de usuário novo** só pela variável `FLUIGCTL_NEW_USER_PASSWORD`
+  (`create` e `update --set-password`), nunca por argumento, e não vai para o
+  diário. E-mail e nomes também não.
+- **`deactivate`** recusa o usuário cadastrado para o próprio servidor: o
+  fluigctl ficaria trancado fora.
+- **Substitutos:** a lista é pedida sem paginar, porque a paginação de
+  `/user-replacements` perde itens (medido no homolog do AM: com 42, `pageSize=100`
+  devolve 32 e diz que não há mais). Uma substituição é o par (titular,
+  substituto); `set` cria o par ou altera só o que foi passado. O SOAP que
+  escreve não tem o escopo por processo, então substituição limitada a
+  processos é recusada no `set` (use a tela, ou remova e crie de novo).
+- **Fora:** `user audit` (a atuação de um usuário num período) e grupo do tipo
+  comunidade.
 
 ### Rodando um dataset
 

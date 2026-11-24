@@ -108,7 +108,7 @@ Read the reference only when the task needs it; the rules above and below are en
 | every push flag, per artifact type (forms, widgets, layouts, events, mechanisms, diagrams, sentences) | [references/pushing.md](references/pushing.md) |
 | to show a process diagram while you change it | [references/diagram-viewer.md](references/diagram-viewer.md) |
 | to edit a diagram from the terminal | [references/diagram-editing.md](references/diagram-editing.md) |
-| groups, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
+| groups, users, roles, substitutes, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
 | to start, move or cancel a request while testing a process | [references/requests-for-testing.md](references/requests-for-testing.md) |
 | to pull artifacts back from a server | [references/pulling.md](references/pulling.md) |
 | to compare two servers, back one up, read its log, find where something is used | [references/around-a-push.md](references/around-a-push.md) |
