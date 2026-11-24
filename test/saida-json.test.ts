@@ -57,7 +57,7 @@ test('contrato: todo comando de leitura da ajuda aceita --json (ou está na list
   const { rodar } = ambiente(t);
   const ajuda = rodar(['help']).stdout;
   const blocos = ajuda.split(/\n(?=  fluigctl )/).map((b) => ({ cabeca: (b.split('\n')[0] ?? '').replace('  fluigctl ', ''), texto: b }));
-  const LEITURA = ['changed', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'questions', 'inbox', 'policy'];
+  const LEITURA = ['changed', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'form fields', 'form records ls', 'form records show', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'questions', 'inbox', 'policy'];
   const sem: string[] = [];
   const conferidos: string[] = [];
   for (const l of LEITURA) {

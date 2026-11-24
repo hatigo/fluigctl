@@ -87,6 +87,7 @@ import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { USO_NOVO, comandoDatasetNovo, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
 import { USO_RM, comandoRm, comandoSentence, pushSentenceCli } from './commands/rm-cli.js';
+import { USO_FORM_RECORDS, comandoFormRecords, formatarTabelas, tabelasDaSolicitacao } from './commands/form-records.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
 
@@ -144,6 +145,7 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       devolve erro explícito, sem dado inventado
   fluigctl form close <pasta-ou-html>
       encerra o preview desse formulário
+${USO_FORM_RECORDS}
 
   fluigctl diagram new <processId> --name <nome> [--lane <raia>]... [--form <id|nome>]
                       [--category <categoria>] [--server <nome>] [--workflow <pasta>]
@@ -1373,7 +1375,13 @@ async function comandoRequest(argv: string[]): Promise<void> {
   const dry = values['dry-run'];
   const mostrar = async (id: number) => {
     const s = values.wait ? await aguardar(o, id) : await lerSolicitacao(o, id);
-    console.log(values.json ? JSON.stringify(s, null, 2) : formatarSolicitacao(s, values.form));
+    // Com --form, as linhas pai-filho saem agrupadas por tabela e em ordem de rowId, em vez de campo___N soltos.
+    const tabelas = values.form
+      ? await tabelasDaSolicitacao(o, id).catch((e: Error) => { console.error(`aviso: não consegui ler as tabelas pai-filho: ${e.message}`); return undefined; })
+      : undefined;
+    if (tabelas) s.campos = Object.fromEntries(Object.entries(s.campos).filter(([k]) => !/___\d+$/.test(k)));
+    if (values.json) console.log(JSON.stringify(tabelas ? { ...s, tabelas } : s, null, 2));
+    else console.log(formatarSolicitacao(s, values.form) + (tabelas?.length ? `\n\n${formatarTabelas(tabelas)}` : ''));
   };
 
   if (sub === 'show') return mostrar(inteiro(alvo, 'número'));
@@ -1407,6 +1415,7 @@ async function comandoRequest(argv: string[]): Promise<void> {
 
 async function comandoForm(argv: string[]): Promise<void> {
   const sub = argv[0];
+  if (sub === 'fields' || sub === 'records') return comandoFormRecords(argv);
   const uso =
     'uso: fluigctl form new <nome> --field <campo[!][:tipo[:Rótulo]]>... [--title T] [--forms <pasta>]\n' +
     '     fluigctl form bootstrap --server <nome>\n' +
