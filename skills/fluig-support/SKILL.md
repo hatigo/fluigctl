@@ -47,7 +47,7 @@ Registering servers and passwords is the human's job. Never read, print or ask f
 
    ```sh
    fluigctl request diagnose <número> --server <servidor> [--log]
-   fluigctl request show <número> --server <servidor> --form    # the whole history and the form fields
+   fluigctl request show <número> --server <servidor> --form    # the whole history, the form fields and the parent-child tables
    ```
 
    `diagnose` never touches the request. It says where the request is, who holds the task and for how long, the service-task failures with the clean message and the attempt number, the retry loops, and whether it is on an old version of the process. It ends with the commands worth running. `--log` adds the `server.log` entries that mention the number.
@@ -92,6 +92,21 @@ fluigctl request cancel <número> --server <servidor> --comment <motivo> --dry-r
 - In production you cannot run these directly.
 - **In production, propose** (a write there is refused with exit 5 and the exact command to propose; the same happens on any server if the human's policy is `aprovacao: todas`): `fluigctl propose request move <número> --to <estado> --server <servidor> [--comment C]` or `fluigctl propose request cancel <número> --comment <motivo> --server <servidor>`. The human sees it in `fluigctl ui` under **Pendentes**, simulates it and approves (in production with the typed password). Wait with `fluigctl proposals wait <id>`: exit 0 means it ran, then read the request again; 1 means it was refused, failed, or sent back for adjustment (read their comment, change what they asked and propose again). Never retry a refused write and never change the policy.
 - `request move` and `cancel` details, `--wait` and how a test request is started: [references in fluig-deploy](../fluig-deploy/references/requests-for-testing.md).
+
+## Form records (cards), without the process
+
+```sh
+fluigctl form fields <documentId|pasta|nome> --server <servidor>                 # the valid field names; check before filtering or writing
+fluigctl form records ls <form> --server <servidor> --fields processo,tpSol --where processo=37350 [--limit 0] [--json]
+fluigctl form records show <form> <cardId> --server <servidor> [--json]          # parent fields + tables grouped by tableId, ordered by rowId
+fluigctl form records update <form> <cardId> --server <servidor> --field campo=valor --dry-run
+```
+
+- `<form>` is the form's documentId (the `formId` of a request; its card is the `formRecordId`), its local folder, or its description/dataset name.
+- `--where campo=valor` becomes the API `$filter` (`and` between them); `--filter` takes a raw one. A field the form does not have makes the server answer 500 `NullPointerException`; the command refuses it first, with the right spelling when only the case is wrong.
+- **The form events (displayFields, validateForm) do not run on `create`/`update`/`delete`**: the data goes in as sent. Writing a card behind a running request changes what the next step reads; that is the human's call.
+- `update` sends only the fields that change and sends the parent-child rows back (the API's PUT deletes the rows that are not in the body). The card as it was is saved under `~/.local/state/fluigctl/form-records/`, and the rows are checked after. Parent-child rows are not written by these commands.
+- `delete` reads each card under the given form first (the API deletes by id without checking the form) and refuses the whole batch if one does not match. Same rules as any write: `--dry-run`, the human decides, production only by the human (or `propose`).
 
 ## The RAT
 

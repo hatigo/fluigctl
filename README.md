@@ -101,6 +101,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `group ls` / `show` / `add` / `add-member` (grupos sem o painel do Fluig) | pronto |
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
+| `form fields` e `form records ls` / `show` / `create` / `update` / `delete` (registros de formulário sem BPM; `request show --form` mostra as tabelas pai-filho) | pronto; leitura conferida no homolog do Sebrae AM (formulário 118989, tabela `dadosrateio`); as escritas só contra o Fluig de mentira dos testes |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
 | `form new` (pasta de formulário como a do Studio: style guide, `form name="form"`, campos — inclusive select e radio — e `validateForm` dos obrigatórios) | pronto; publicado com `push form --create` (que assume a pasta dos formulários, `ds<nome>` e a persistência do Studio) no localdev e usado por um processo criado pelo `diagram new` |
 | `form bootstrap` / `open` / `close` (preview local do formulário: baixa o Style Guide para um cache local e serve tudo dele, com reload ao salvar) | implementado e validado: `form open` aceita `--modo ADD|MOD|VIEW` (padrão ADD), `--atividade <n>` (padrão 0) e `--usuario <login>` (padrão `preview`) e injeta no frame um contexto SIMULADO com a API do formulário (`getValue`/`setValue`, `form.getChildrenIndexes`, `wdkAddChild`/`fnWdkRemoveChild` com sufixo `___N`) e uma ponte FLUIGC (`__fluigPreview.calendar`/`select`) sobre o `fluig-style-guide.min.js` do cache. O bootstrap resolve o Style Guide por candidatos (no `fluig-localdev` o CSS veio do `-flat`, 182 arquivos) e registra como ignorado o que faltar. Eventos de servidor (displayFields/enableFields/validateForm) e datasets/DatasetFactory NÃO são executados sem `--server` — viram diagnóstico; com `--server <alias>` o frame consulta datasets reais via `DatasetFactory` pela ponte do controle (o frame não recebe cookie nem faz rede). Sem `--server` a chamada devolve erro explícito, sem dado inventado; datasets não são cacheados e podem ter efeito no servidor (prefira datasets de leitura). Demonstração offline sem navegador, nenhum navegador real exercitado |
@@ -219,6 +220,43 @@ O que este teste achou na contratação, e que nenhum push acusava: o
 com o campo `fullName` (o nome é `colleagueName`) e uma restrição SHOULD vazia,
 que devolviam zero linhas; e o `beforeTaskSave(sequenceId)`, cujo primeiro
 parâmetro é o usuário, o que deixava o laço de aprovação sem fim.
+
+### Registros de formulário: `form fields` e `form records`
+
+Os dados de um formulário (cards), sem passar pelo processo e sem SQL:
+
+```sh
+fluigctl form fields 118989 --server hml                       # os nomes de campo válidos (também a pasta local ou o nome)
+fluigctl form records ls 118989 --server hml --fields processo,tpSol --where tpSol=emissaoNF --limit 0
+fluigctl form records show 118989 119099 --server hml          # o pai e as tabelas pai-filho, em ordem de rowId
+fluigctl form records create 118989 --server hml --field tpSol=emissaoNF --dry-run
+fluigctl form records update 118989 119099 --server hml --field txt_descricao_NF="novo" --dry-run
+fluigctl form records delete 118989 119099 --server hml --dry-run
+fluigctl request show 37350 --server hml --form                # as tabelas do formulário da solicitação, agrupadas
+```
+
+- **O formulário** é o documentId, a pasta local (resolvida como no `push form`) ou a descrição/dataset no servidor.
+- **Nomes de campo:** vêm do SOAP `getFormFields` (lá o campo se chama `field`; no REST v2, `fieldId`). O `--fields` e o
+  `--where` do `ls` e os `--field` das escritas são conferidos antes, porque o servidor não avisa: campo que o formulário não
+  tem, no `$filter`, volta 500 `NullPointerException` sem mensagem.
+- **`ls`:** `--where campo=valor` vira o `$filter` da API (repetido, junta com `and`); `--filter` passa uma expressão crua
+  (`campo eq 'x' or campo eq 'y'`, `'%x%'` para conter). Pagina sozinho: o `hasNext` do servidor vem sempre `false`, e
+  `pageSize=1` devolve tudo, então o fluigctl pede páginas de 100 até vir uma incompleta. `--limit` padrão 50, `0` = todos.
+- **`show`:** as linhas pai-filho (`/childrens`) vêm com `rowId` e `tableId` dentro dos valores e os campos com `___N`; saem
+  agrupadas por tabela, sem o sufixo e ordenadas por `rowId` (a ordem do servidor não é garantida). No terminal os campos de
+  controle da linha (`cardid`, `documentid`, `masterid`...) ficam de fora; no `--json` vêm todos. Card pedido debaixo do
+  formulário errado responde 200 com `cardId: null` e "Usuário sem permissão para consultar esse dataset.": é "não
+  encontrado" (código 3).
+- **Escritas** (`create`, `update`, `delete`): `--dry-run`, porteiro de produção e conferência relendo o servidor. **Os eventos
+  do formulário (displayFields, validateForm) não rodam por este caminho**: os dados entram como enviados, sem crítica.
+  - `update` manda só os campos que mudam (o PUT mantém os outros), mas o PUT **apaga as linhas pai-filho que não vão no
+    corpo** (relatado no Fluiggers: o update cria versão nova do registro, e as linhas são da versão). Por isso as linhas vão
+    junto, o registro de antes fica em `~/.local/state/fluigctl/form-records/` e, se alguma linha sumir, o comando sai com 7
+    dizendo onde está a cópia.
+  - `delete` relê cada card debaixo do formulário antes: o DELETE da API apaga pelo id sem conferir o formulário (a fluigcli
+    viu apagar documento do GED). Um par que não bate cancela o lote inteiro.
+  - Linhas pai-filho não se escrevem por aqui (a API pede uma chamada por linha); para testar processo com tabela, use
+    `request start/move` com `campo___N`.
 
 ## Instalação
 
