@@ -858,10 +858,28 @@ O arquivo pode ser lido, versionado e inspecionado sem expor credencial.
 A senha vem, nesta ordem:
 
 1. a variável de ambiente;
-2. `~/.config/fluigctl/env`, no formato de shell, se a variável não estiver
+2. o **comando de senha** do servidor, se houver um (`passwordCmd`);
+3. `~/.config/fluigctl/env`, no formato de shell, se a variável não estiver
    definida;
-3. o `.vscode/servers.json` da extensão Fluiggers, procurado da pasta atual
+4. o `.vscode/servers.json` da extensão Fluiggers, procurado da pasta atual
    para cima, no servidor de mesmo host, porta, ssl e usuário.
+
+O comando de senha deixa o segredo no cofre do sistema e fora de qualquer
+arquivo de texto. O cadastro guarda o comando, não a senha:
+
+```sh
+security add-generic-password -s fluig-cetenco -a integracao -w        # macOS: guarda no Keychain (pede a senha)
+fluigctl server add cetenco-hml --host homolog.cetenco.com.br --port 8021 --user integracao \
+  --password-cmd 'security find-generic-password -s fluig-cetenco -w'
+fluigctl server password-cmd cetenco-prod 'op read op://fluig/cetenco-prod/senha'   # num servidor já cadastrado
+fluigctl server password-cmd cetenco-prod --clear
+```
+
+O `password-cmd` faz login com a senha do comando antes de gravar. O comando
+roda pelo shell com a entrada fechada e 15 s de limite: um cofre que pediria
+senha interativa falha em vez de travar. A saída nunca aparece numa mensagem de
+erro, e só a última quebra de linha é cortada. Em produção, escrever continua
+exigindo a senha digitada no terminal: o comando serve para **ler**.
 
 A extensão grava a senha em AES-256-CBC com chave derivada (scrypt) do
 `telemetry.machineId` do VS Code — o do `storage.json` do perfil (VS Code,
@@ -869,7 +887,7 @@ Insiders, Cursor ou VSCodium). O `fluigctl` decifra com a chave desta máquina;
 senha cifrada noutra máquina não abre, e o servidor é pulado. Ao usar essa
 fonte, ele diz de qual arquivo leu, acrescenta `.vscode/servers.json` ao
 `.gitignore` do repositório e sugere copiar a senha para o arquivo próprio com
-`server import --with-passwords`. `FLUIGCTL_NO_VSCODE=1` desliga a fonte 3.
+`server import --with-passwords`. `FLUIGCTL_NO_VSCODE=1` desliga a fonte 4.
 
 ```sh
 # ~/.config/fluigctl/env   (chmod 600)

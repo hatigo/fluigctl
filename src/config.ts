@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,6 +15,11 @@ export interface Server {
   companyId: number;
   userCode: string;
   passwordEnv: string;
+  /**
+   * Comando que imprime a senha (ex.: `security find-generic-password -s fluig-am -w`, `op read op://...`).
+   * Guarda o comando, nunca a senha: o segredo fica no cofre do sistema e não num arquivo de texto.
+   */
+  passwordCmd?: string;
   prod?: boolean;
 }
 
@@ -115,6 +121,8 @@ export function resolvePassword(
   const doAmbiente = process.env[server.passwordEnv];
   if (doAmbiente) return doAmbiente;
 
+  if (server.passwordCmd) return senhaDoComando(server);
+
   const doArquivo = leDoArquivo(envPath, server.passwordEnv);
   if (doArquivo) return doArquivo;
 
@@ -133,13 +141,43 @@ export function resolvePassword(
 
   throw new ErroFluigctl(
     `não encontrei a senha de ${server.username}: a variável ` +
-      `${server.passwordEnv} não está definida, ${envPath} não a contém` +
+      `${server.passwordEnv} não está definida, ${envPath} não a contém, o servidor não tem comando de senha (server password-cmd)` +
       (vscode
         ? ` e nenhum .vscode/servers.json de ${vscode.inicio} para cima tem este servidor ` +
           `com uma senha que esta máquina decifre.`
         : '.'),
     4,
   );
+}
+
+/**
+ * Roda o comando de senha do servidor. A saída é o segredo, então nunca vai para a mensagem de erro;
+ * só a última quebra de linha é cortada (o `security -w` e o `op read` terminam com uma).
+ */
+export function senhaDoComando(server: Server, executar: (cmd: string) => string = rodarComando): string {
+  const cmd = server.passwordCmd!;
+  let saida: string;
+  try {
+    saida = executar(cmd);
+  } catch (erro) {
+    const status = (erro as { status?: number }).status;
+    throw new ErroFluigctl(
+      `o comando de senha de ${server.username}@${server.host} falhou` +
+        (status === undefined ? '' : ` (saída ${status})`) +
+        `: ${cmd}. Rode-o no terminal para ver o motivo (cofre bloqueado, item inexistente).`,
+      4,
+    );
+  }
+  const senha = saida.replace(/\r?\n$/, '');
+  if (senha === '') {
+    throw new ErroFluigctl(`o comando de senha de ${server.username}@${server.host} não imprimiu nada: ${cmd}`, 4);
+  }
+  return senha;
+}
+
+function rodarComando(cmd: string): string {
+  // stdin fechado: um cofre que pede senha interativa falha em vez de travar o comando à espera.
+  return execSync(cmd, { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 export function serverUrl(server: Server): string {

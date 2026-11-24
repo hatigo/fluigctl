@@ -52,7 +52,7 @@ export async function confirmProduction(
 
   if (!iguais(digitada, senhaEsperada)) {
     throw new ErroFluigctl(
-      `a senha digitada não confere com ${server.passwordEnv}. ` +
+      `a senha digitada não confere com ${server.passwordCmd ? 'a do comando de senha' : server.passwordEnv}. ` +
         `Nada foi enviado para ${alvo}.`,
       5,
     );

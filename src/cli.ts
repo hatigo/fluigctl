@@ -8,6 +8,7 @@ import {
   envFilePath,
   loadConfig,
   resolvePassword,
+  senhaDoComando,
   resolveServer,
   saveConfig,
   serverUrl,
@@ -96,7 +97,8 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       Edição local de código; produção fica no terminal. Ctrl+C encerra a sessão
 
   fluigctl server ls [--json]
-  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]
+  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod] [--password-cmd "cmd"]
+  fluigctl server password-cmd <nome> "cmd" | --clear   (senha vinda de um cofre: Keychain, 1Password, pass)
   fluigctl server rm <nome>
   fluigctl server import <dir> [--write] [--with-passwords]
       traz os servidores dos .vscode/servers.json da extensão Fluiggers; com --with-passwords,
@@ -266,6 +268,7 @@ ${USO_PULL_ALL}
       sem ele, se algum diferir, nada é gravado
 
 A senha de cada servidor vem, nesta ordem: da variável de ambiente (ex.: FLUIG_CETENCO_HML_PASSWORD),
+do comando de senha do servidor (server password-cmd; ex.: security find-generic-password -s fluig -w),
 do arquivo de senhas do fluigctl (~/.config/fluigctl/env, permissão 600) ou do .vscode/servers.json
 da extensão, da pasta atual para cima. O .vscode/servers.json é mantido no .gitignore.
 Nenhuma senha é impressa, nem gravada no cadastro de servidores.
@@ -309,12 +312,13 @@ async function comandoServer(argv: string[]): Promise<void> {
         ssl: { type: 'boolean', default: false },
         user: { type: 'string' },
         prod: { type: 'boolean', default: false },
+        'password-cmd': { type: 'string' },
       },
     });
 
     const nome = positionals[0];
     if (!nome || !values.host || !values.user) {
-      throw new ErroFluigctl('uso: fluigctl server add <nome> --host H --user U [--ssl] [--port P] [--prod]', 2);
+      throw new ErroFluigctl('uso: fluigctl server add <nome> --host H --user U [--ssl] [--port P] [--prod] [--password-cmd "cmd"]', 2);
     }
 
     const porta = values.port ? Number(values.port) : values.ssl ? 443 : 80;
@@ -331,6 +335,7 @@ async function comandoServer(argv: string[]): Promise<void> {
       username: values.user,
       companyId: 0,
       userCode: '',
+      ...(values['password-cmd'] ? { passwordCmd: values['password-cmd'] } : {}),
       ...(values.prod ? { prod: true } : {}),
     });
 
@@ -347,7 +352,7 @@ async function comandoServer(argv: string[]): Promise<void> {
     saveConfig(provisorio);
     console.log(
       `${nome} cadastrado: ${url} · companyId=${usuario.companyId} · ` +
-        `userCode=${usuario.userCode} · senha em ${servidor.passwordEnv}` +
+        `userCode=${usuario.userCode} · senha em ${servidor.passwordCmd ? 'comando de senha' : servidor.passwordEnv}` +
         (servidor.prod ? ' · PRODUÇÃO' : ''),
     );
     return;
@@ -460,6 +465,33 @@ async function comandoServer(argv: string[]): Promise<void> {
     if (!nome) throw new ErroFluigctl('uso: fluigctl server rm <nome>', 2);
     saveConfig(removeServer(loadConfig(), nome));
     console.log(`${nome} removido de ${configPath()}`);
+    return;
+  }
+
+  if (sub === 'password-cmd') {
+    const { values, positionals } = parseArgs({
+      args: resto,
+      allowPositionals: true,
+      options: { clear: { type: 'boolean', default: false } },
+    });
+    const [nome, cmd] = positionals;
+    const uso = 'uso: fluigctl server password-cmd <nome> "comando que imprime a senha" | --clear';
+    if (!nome || positionals.length > 2 || (values.clear ? cmd !== undefined : !cmd)) throw new ErroFluigctl(uso, 2);
+    const config = loadConfig();
+    const servidor = config.servers[nome];
+    if (!servidor) throw new ErroFluigctl(`o servidor "${nome}" não está cadastrado.`, 3);
+    if (values.clear) {
+      delete servidor.passwordCmd;
+      saveConfig(config);
+      console.log(`${nome}: comando de senha removido; a senha volta a vir de ${servidor.passwordEnv} ou do arquivo de senhas.`);
+      return;
+    }
+    // Prova antes de gravar: um comando que não imprime a senha só seria descoberto no próximo push.
+    const novo = { ...servidor, passwordCmd: cmd! };
+    await login(serverUrl(novo), novo.username, senhaDoComando(novo));
+    servidor.passwordCmd = cmd!;
+    saveConfig(config);
+    console.log(`${nome}: comando de senha gravado e conferido com login em ${serverUrl(novo)}.`);
     return;
   }
 

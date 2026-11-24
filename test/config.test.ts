@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolvePassword, resolveServer, serverUrl } from '../src/config.js';
+import { resolvePassword, resolveServer, senhaDoComando, serverUrl } from '../src/config.js';
 
 const SEM_ARQUIVO = '/caminho/que/nao/existe/env';
 
@@ -84,4 +84,46 @@ test('serverUrl mantém a porta quando não é a padrão', () => {
     serverUrl(config.servers['cetenco-hml']!),
     'http://homolog.cetenco.com.br:8080',
   );
+});
+
+const comComando = { ...config.servers['cetenco-hml']!, passwordCmd: 'cofre ler fluig' };
+
+test('resolvePassword usa o comando de senha quando a variável não está definida', () => {
+  delete process.env['FLUIG_CETENCO_HML_PASSWORD'];
+  // printf sem quebra e echo com quebra: as duas formas chegam iguais.
+  assert.equal(resolvePassword({ ...comComando, passwordCmd: "printf 'do-cofre'" }, SEM_ARQUIVO, false), 'do-cofre');
+  assert.equal(resolvePassword({ ...comComando, passwordCmd: 'echo do-cofre' }, SEM_ARQUIVO, false), 'do-cofre');
+});
+
+test('resolvePassword prefere a variável de ambiente ao comando de senha', () => {
+  process.env['FLUIG_CETENCO_HML_PASSWORD'] = 'do-ambiente';
+  try {
+    assert.equal(resolvePassword({ ...comComando, passwordCmd: 'exit 1' }, SEM_ARQUIVO, false), 'do-ambiente');
+  } finally {
+    delete process.env['FLUIG_CETENCO_HML_PASSWORD'];
+  }
+});
+
+test('senhaDoComando corta só a última quebra de linha', () => {
+  assert.equal(senhaDoComando(comComando, () => 'com espaço \n'), 'com espaço ');
+  assert.equal(senhaDoComando(comComando, () => 'linha\r\n'), 'linha');
+});
+
+test('senhaDoComando falha com código 4 sem vazar a saída', () => {
+  const falha = () => {
+    const erro = new Error('segredo-que-nao-pode-aparecer') as Error & { status: number };
+    erro.status = 44;
+    throw erro;
+  };
+  assert.throws(
+    () => senhaDoComando(comComando, falha),
+    (e: unknown) => {
+      const msg = (e as Error).message;
+      return (e as { codigo?: number }).codigo === 4 && /saída 44/.test(msg) && !/segredo-que-nao-pode-aparecer/.test(msg);
+    },
+  );
+});
+
+test('senhaDoComando recusa saída vazia', () => {
+  assert.throws(() => senhaDoComando(comComando, () => '\n'), /não imprimiu nada/);
 });
