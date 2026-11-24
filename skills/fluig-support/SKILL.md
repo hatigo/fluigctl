@@ -82,7 +82,13 @@ Deadlines come from `fluigctl request prazos` (default 10 min for automatic task
 ```sh
 fluigctl request move   <número> --to <estado> --server <servidor> [--from <estado>] [--comment C] --dry-run
 fluigctl request cancel <número> --server <servidor> --comment <motivo> --dry-run
+fluigctl request observe <número> --server <servidor> --comment "<laudo>" --dry-run   # writes a note, does not move
+fluigctl request clone  <número> --server <servidor> [--to <estado>] [--assignee X] --dry-run   # repeat a case on a test server
 ```
+
+Reading attachments and notes is free: `request attachments <número> [--download <seq> --out <arquivo>]`, `request observations <número>`. `observe` is how you leave a diagnosis on the request and let the human decide.
+
+"Usuário destino não foi informado!" or "Papel selecionado não encontrado" on a move or start means the target step's assignment mechanism returned nobody valid on that server. The error names the mechanism and what to check (`pull mechanism`, `compare`, `group show`); report that, and pass `--assignee Pool:Group:<x>` only when the human agrees that is who the mechanism should return.
 
 - **Dry-run, then say what you will change and wait.** Do not move or cancel on your own initiative unless the human asked you to do exactly that.
 - **Fix the cause before you retry.** Repeating a failed step (`move --to` the service task's state) without understanding why it failed only fills the queue with the same error. `diagnose` prints the exact command.
