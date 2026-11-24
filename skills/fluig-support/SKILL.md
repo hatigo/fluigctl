@@ -1,6 +1,6 @@
 ---
 name: fluig-support
-description: Use when investigating or acting on a running Fluig process - a request that is stuck, failing or waiting - "por que essa solicitação está parada", "tem solicitação com erro?", "fila do suporte", "diagnostica a 14693", "o que deu errado no log", "repete a etapa", "move a solicitação", "cancela a solicitação", "monta o RAT", "como está a saúde dos processos", "achar a solicitação do movimento X", suporte, sustentação, request, stuck, diagnose. Covers the read-only investigation commands (queue, health, search, diagnose, show, logs, slow calls, read-only SQL), how to read the markers, and the rules for the few commands that write to a request.
+description: Use when investigating or acting on a running Fluig process - a request that is stuck, failing or waiting - "por que essa solicitação está parada", "tem solicitação com erro?", "fila do suporte", "diagnostica a 14693", "o que deu errado no log", "repete a etapa", "move a solicitação", "cancela a solicitação", "monta o RAT", "como está a saúde dos processos", "achar a solicitação do movimento X", "onde está esse documento no GED", "baixa o arquivo do GED", suporte, GED, document, sustentação, request, stuck, diagnose. Covers the read-only investigation commands (queue, health, search, diagnose, show, logs, slow calls, read-only SQL), how to read the markers, and the rules for the few commands that write to a request.
 ---
 
 # Supporting a running Fluig process
@@ -64,6 +64,20 @@ Registering servers and passwords is the human's job. Never read, print or ask f
 
    Careful: `dataset run` **executes the dataset script**; a dataset that writes, writes. Check the code before running one you do not know. The log and a form can hold personal data: do not copy them into a message or a RAT.
    `logs` and `logs summary` need the `dsFluigctlLog` dataset. If `status` says it is missing, installing it (`logs install`) is a write to the server and, in production, only the human can do it.
+
+## The GED (documents)
+
+```sh
+fluigctl document find <texto> --server <servidor> [--attachments]   # by name in the whole GED (% is a wildcard), with the folder path
+fluigctl document show <id> --server <servidor>                      # type, version, file and the folder it is in
+fluigctl document path <id> --server <servidor>                      # breadcrumb from the root
+fluigctl document ls [<pastaId>] --server <servidor> [--order=-data]  # no id = the root
+fluigctl document download <id> --server <servidor> --out <pasta-ou-arquivo>
+```
+
+All of these only read (`download` writes a local file and refuses to overwrite without `--force`). The file name comes from the `Content-Disposition`: the `Content-Type` of the download lies (`image/png` for anything), so never guess the format from it. A downloaded document is the client's data: keep it out of messages, RATs and commits. `find` skips request attachments unless `--attachments`.
+
+`upload`, `mkdir`, `move` and `delete` are writes to the server: `--dry-run` first, then the human decides. In production they are the human's: `propose` does not cover the GED yet, so give them the exact command to run in their terminal (it asks for the typed password). `delete` sends to the recycle bin, asks `--force` for a folder with content and refuses forms, form records and request attachments.
 
 ## Reading the markers
 
