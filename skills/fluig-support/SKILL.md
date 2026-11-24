@@ -60,6 +60,8 @@ Registering servers and passwords is the human's job. Never read, print or ask f
    fluigctl usages <dataset|sentença|mecanismo|processo>    # where it is used, in the local project
    fluigctl dataset run <nome> --server <servidor> --where CAMPO=valor --full
    fluigctl sql run --server <servidor> --query "SELECT ..."   # one SELECT; in production reading is free
+   fluigctl sentence run <código> --rm <rm> --param NOME=valor  # an RM sentence, read-only
+   fluigctl rm dataserver read <DataServer> --rm <rm> --key "1;00123"   # an RM record as the RM business layer sees it
    ```
 
    Careful: `dataset run` **executes the dataset script**; a dataset that writes, writes. Check the code before running one you do not know. The log and a form can hold personal data: do not copy them into a message or a RAT.
