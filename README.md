@@ -100,6 +100,8 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |
 | `group ls` / `show` / `add` / `add-member` (grupos sem o painel do Fluig) | pronto |
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
+| `process states` / `withdraw` / `delete-version` / `convert-requests` / `error-log` / `deadline` (quem recebe cada etapa, retirar e apagar versão, converter solicitações abertas de versão, log de erro do motor e prazo em horário útil) | pronto; leitura conferida no homolog do Sebrae AM (`states`, `deadline` e o plano do `convert-requests`); as escritas só contra o Fluig de mentira |
+| `api get` / `post` (escape hatch: qualquer rota REST com a sessão do portal) | pronto; `get` conferido no homolog do Sebrae AM |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
 | `form new` (pasta de formulário como a do Studio: style guide, `form name="form"`, campos — inclusive select e radio — e `validateForm` dos obrigatórios) | pronto; publicado com `push form --create` (que assume a pasta dos formulários, `ds<nome>` e a persistência do Studio) no localdev e usado por um processo criado pelo `diagram new` |
@@ -145,14 +147,29 @@ fluigctl group add suporte_processos --server hml --description "Suporte de proc
 fluigctl group add-member suporte_processos joao.silva --server hml   # pelo login
 fluigctl process versions contratacao --server hml # qual versão roda, quais ficaram em edição
 fluigctl process release contratacao --server hml  # libera a versão em edição
+fluigctl process withdraw contratacao --version 7 --server hml --dry-run        # retira do ar a liberada
+fluigctl process delete-version contratacao --version 8 --server hml --dry-run  # apaga uma em edição
+fluigctl process states contratacao --server hml   # cada etapa e quem a recebe
 ```
 
 - **Escritas conferidas:** criar grupo e pôr membro relêem o servidor. A resposta
   do Fluig é um XML livre, então só vale o que aparece na lista.
 - **Produção:** passa pelo mesmo porteiro dos pushes, e `--dry-run` mostra o que
   seria feito.
-- **Versões:** a lista vem do dataset interno `processDefinitionVersion`. O
-  Fluig não tem operação para descartar uma versão em edição; liberar, tem.
+- **Versões:** a lista vem do dataset interno `processDefinitionVersion`.
+  `withdraw` e `delete-version` usam o REST v2 (`process-versions/{N}/withdraw` e o
+  `DELETE` da versão; rotas do fluig-mcp) e relêem as versões para conferir. A
+  versão é sempre explícita (`--version N`). O `delete-version` recusa antes de
+  enviar a versão liberada (retire antes), a única (o Fluig apagaria o processo
+  inteiro) e a que tem solicitação aberta.
+- **Quem recebe cada etapa:** `process states <processId> [--version N]` lista
+  sequence, nome, tipo, prazo e a atribuição (mecanismo e configuração: grupo,
+  papel, campo, executor). O REST v2 só devolve a atribuição com três `expand`
+  (`configuration`, `configuration.assignmentConfiguration` e
+  `...assignmentConfiguration.configuration`), que o comando manda. Mecanismo
+  customizado sai `[CUSTOMIZADO: id]`: é código, e se ele não devolve ninguém a
+  etapa trava. O prazo da etapa está em segundos de expediente (28800 = um dia
+  útil de 8 h).
 - **Grupos no `push diagram`:** o push confere se os grupos do Pool Grupo e
   Grupo existem no destino e recusa antes de criar a versão. Sem essa
   conferência, a liberação falhava depois do import e a versão nova ficava presa
@@ -161,9 +178,43 @@ fluigctl process release contratacao --server hml  # libera a versão em ediçã
 **Solicitações abertas por versão.** Ao publicar uma versão nova de um processo, as solicitações que já estavam em andamento
 ficam na versão em que começaram. `fluigctl process open-requests [<processId>] --server <nome>` mostra, por processo, quantas
 solicitações **abertas** há em cada versão e quais estão numa versão **anterior** à que roda (`--lista` mostra os números;
-`--json` dá a estrutura). Só lê. **O fluigctl não converte solicitações de versão**: o SOAP de workflow do Fluig não tem essa
-operação e não achei rota REST documentada, e mexer nisso sem API seria chutar numa operação que altera dados de cliente; a
-conversão é pela tela do Fluig, e este inventário diz o que converter.
+`--json` dá a estrutura). Só lê.
+
+**Converter de versão** é o `process convert-requests <processId> --from N --to M --server <nome>`. A operação não está no SOAP
+nem no Swagger: é `POST /process-management/api/v2/processes/convertProcess`, oculta (`@ApiOperation(hidden=true)`), achada pelo
+fluig-mcp no bytecode, com tudo na query string (`processInstanceId`, `newVersion` e os pares posicionais `actualStates` e
+`newStates`). Converter **finaliza as tarefas abertas** e cria outras na etapa de destino, sem volta, então:
+
+- sem `--requests 1,2` nem `--all`, o comando só mostra o plano (igual ao `--dry-run`): cada etapa ocupada, as solicitações nela e
+  para onde vai. O destino é a etapa de mesma sequence na versão nova; `--map 66=29` completa ou troca. Avisa quando o nome, o tipo
+  ou a atribuição da etapa muda;
+- etapa ocupada sem destino, `--map` para etapa que não existe, versão de destino em edição ou solicitação que não está aberta na
+  versão de origem recusam com 6 **antes** do primeiro envio;
+- converte uma solicitação por chamada, relê a versão de cada uma (o OK do servidor não basta) e para na primeira que falha,
+  dizendo quantas foram e quais não foram enviadas. Em produção, passa pelo porteiro.
+
+### Log de erro do motor, prazo útil e o escape hatch `api`
+
+```sh
+fluigctl process error-log 37341 --server hml           # o último erro do motor nessa solicitação
+fluigctl process error-log contratacao --server hml --full   # de todas as solicitações do processo, com o stack trace
+fluigctl process deadline --server hml --from 2026-11-24T08:00-04:00 --duration 8h   # 2026-11-24T17:00:00.000-0400
+fluigctl process deadline --server hml --from 2026-11-24 --to 2026-11-28            # 32h de expediente
+fluigctl api get /ecm/api/rest/ecm/mechanism/getCustomAttributionMechanismList --server hml
+fluigctl api post /process-management/api/v2/... --body corpo.json --server hml --dry-run
+```
+
+- **`error-log`** lê `PROCES_WORKFLOW_ERROR_LOG` (o que o Fluig tentou ao enviar, mover, cancelar ou no temporizador, e falhou)
+  pelo `dsFluigctlSql` do `sql install`, sem gravar nada. O fluig-mcp gravava um dataset descartável a cada consulta; aqui não. O
+  SQL é portável (sem `TOP` nem `WITH(NOLOCK)`), e o payload (`DATA`, o formulário serializado) fica de fora. O Fluig guarda só o
+  último erro de cada solicitação.
+- **`deadline`** usa o calendário do servidor (`process-management/api/v2/date-calculator`): o fim a partir do início, o início a
+  partir do fim, ou a duração útil entre duas datas. A API conta em **segundos**, então a duração leva unidade (`8h`, `1h30m`,
+  `45m`, `28800s`) e um número solto é recusado. Medido no homolog do Sebrae AM: um `Z` no fim da data é ignorado (10:00Z vira
+  10:00 na hora do servidor), enquanto `+00:00` é respeitado; o comando reescreve o `Z` e codifica o `+`.
+- **`api get|post`** é a saída para rota que ainda não tem comando, com a sessão do portal. O caminho é relativo ao servidor
+  cadastrado (com esquema ou host é recusado, para o cookie não ir a outro lugar), e a página de login no lugar da resposta sai
+  com 4. `post` é escrita: porteiro de produção, `--dry-run`, e o corpo JSON é conferido antes de sair.
 
 ### Rodando um dataset
 
@@ -1428,7 +1479,7 @@ Um agente (ou um script) lê a saída por programa, então ela tem de ser previs
 
 - **`--json` em todo comando de leitura.** Com ele, o stdout é **só JSON**; avisos e erros vão para o stderr e o **código de saída** diz se deu
   certo ([Códigos de saída](#códigos-de-saída)). Isso vale para `server ls`, `rm ls`, `skill`, `changed`, `request prazos`, `policy`,
-  `sentence ls`, `group ls|show`, `process versions`, `server test` e `rm test`, além dos que já tinham (`request stuck|find|health|diagnose|show`,
+  `sentence ls`, `group ls|show`, `process versions`, `server test` e `rm test`, além dos que já tinham (`process states|error-log|deadline|open-requests`, `api get`, `request stuck|find|health|diagnose|show`,
   `logs`, `logs summary`, `status`, `usages`, `lint`, `compare`, `promote`, `dataset run`, `sql run`, `db`, `diagram check|show`, `activity`,
   `proposals`). Um teste confere que todo comando de leitura da ajuda aceita `--json`, e que as listas simples recusam uma opção que não
   conhecem em vez de ignorá-la em silêncio.
