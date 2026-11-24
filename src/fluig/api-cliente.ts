@@ -53,13 +53,17 @@ const TEXTO = /^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded|
 
 /** Valida e monta a chamada; não faz rede. Quem escreve, mostra isto no `--dry-run`. */
 export function montarRequisicao(server: Server, req: RequisicaoApi): RequisicaoMontada {
+  return montarRequisicaoEm(serverUrl(server), req, efeitoDaRequisicao);
+}
+
+/** A mesma montagem para qualquer base: o Fluig e o RM só trocam o endereço, o efeito de cada chamada e o exemplo da mensagem. */
+export function montarRequisicaoEm(base: string, req: RequisicaoApi, efeitoDe: (metodo: string, alvo: string) => EfeitoDaApi, exemplo = '/process-management/api/v2/requests'): RequisicaoMontada {
   const metodo = req.metodo.trim().toUpperCase();
   if (!(METODOS as readonly string[]).includes(metodo)) return recusa(`método "${req.metodo}" não é aceito (${METODOS.join(', ')})`);
   const caminho = req.caminho.trim();
   if (!caminho.startsWith('/') || caminho.startsWith('//') || /[\s\\\x00-\x1f\x7f]/.test(caminho) || /^\/[a-z][a-z0-9+.-]*:/i.test(caminho)) {
-    return recusa('o caminho começa em "/" (por exemplo /process-management/api/v2/requests), sem endereço de servidor, espaço ou barra invertida: a chamada só vai para a conexão escolhida');
+    return recusa(`o caminho começa em "/" (por exemplo ${exemplo}), sem endereço de servidor, espaço ou barra invertida: a chamada só vai para a conexão escolhida`);
   }
-  const base = serverUrl(server);
   const [semQuery = '', queryDoCaminho] = (() => { const i = caminho.indexOf('?'); return i < 0 ? [caminho] : [caminho.slice(0, i), caminho.slice(i + 1)]; })();
   if (semQuery.includes('#') || (queryDoCaminho ?? '').includes('#')) return recusa('o caminho não leva "#"');
   let segmentos: string[];
@@ -93,7 +97,7 @@ export function montarRequisicao(server: Server, req: RequisicaoApi): Requisicao
   }
   if (!Object.keys(cabecalhos).some((n) => n.toLowerCase() === 'accept')) cabecalhos['Accept'] = 'application/json, text/xml;q=0.9, */*;q=0.5';
 
-  return { metodo: metodo as Metodo, alvo, url, cabecalhos, ...(temCorpo ? { corpo: req.corpo! } : {}), efeito: efeitoDaRequisicao(metodo, alvo) };
+  return { metodo: metodo as Metodo, alvo, url, cabecalhos, ...(temCorpo ? { corpo: req.corpo! } : {}), efeito: efeitoDe(metodo, alvo) };
 }
 
 async function lerLimitado(resposta: Response, limite: number): Promise<{ bytes: Uint8Array; total: number; cortado: boolean }> {
@@ -118,21 +122,27 @@ async function lerLimitado(resposta: Response, limite: number): Promise<{ bytes:
 /** Abre a sessão e envia. Nunca devolve o cookie (nem o `Set-Cookie` do servidor). */
 export async function executarRequisicao(server: Server, senha: string, montada: RequisicaoMontada, opcoes: { tempoMs?: number; sinal?: AbortSignal } = {}): Promise<RespostaApi> {
   const base = serverUrl(server);
+  return enviarRequisicao(base, montada, async (sinal, tempo) => {
+    try { return { cookie: await login(base, server.username, senha, sinal) }; }
+    catch (erro) {
+      if (erro instanceof ErroFluigctl) throw erro;
+      throw tempo.aborted ? new ErroFluigctl(`o servidor não respondeu em ${Math.round((opcoes.tempoMs ?? TEMPO_PADRAO_MS) / 1000)} s`, 7) : new ErroFluigctl(`não consegui abrir a sessão em ${base}: ${(erro as Error).message}`, 7);
+    }
+  }, opcoes);
+}
+
+/** Envia a chamada montada; `acesso` devolve os cabeçalhos de autenticação (o cookie do Fluig, o Basic do RM). Nunca devolve o `Set-Cookie`. */
+export async function enviarRequisicao(base: string, montada: RequisicaoMontada, acesso: (sinal: AbortSignal, tempo: AbortSignal) => Promise<Record<string, string>>, opcoes: { tempoMs?: number; sinal?: AbortSignal } = {}): Promise<RespostaApi> {
   const tempo = AbortSignal.timeout(opcoes.tempoMs ?? TEMPO_PADRAO_MS);
   const sinal = opcoes.sinal ? AbortSignal.any([tempo, opcoes.sinal]) : tempo;
   const tempoEsgotado = (): ErroFluigctl => new ErroFluigctl(`o servidor não respondeu em ${Math.round((opcoes.tempoMs ?? TEMPO_PADRAO_MS) / 1000)} s`, 7);
-  let cookie: string;
-  try { cookie = await login(base, server.username, senha, sinal); }
-  catch (erro) {
-    if (erro instanceof ErroFluigctl) throw erro;
-    throw tempo.aborted ? tempoEsgotado() : new ErroFluigctl(`não consegui abrir a sessão em ${base}: ${(erro as Error).message}`, 7);
-  }
+  const autenticacao = await acesso(sinal, tempo);
   const inicio = performance.now();
   let resposta: Response;
   try {
     resposta = await fetch(montada.url, {
       method: montada.metodo,
-      headers: { ...montada.cabecalhos, cookie },
+      headers: { ...montada.cabecalhos, ...autenticacao },
       ...(montada.corpo !== undefined ? { body: montada.corpo } : {}),
       redirect: 'manual',
       signal: sinal,

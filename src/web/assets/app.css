@@ -848,8 +848,8 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .apis-trabalho { display: grid; gap: 10px; min-width: 0; }
 .apis-conexao { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .apis-linha { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
-.apis-linha input, .apis-kv input[type="text"], #apis-corpo { font-family: ui-monospace, monospace; font-size: 13px; }
-#apis-corpo { width: 100%; box-sizing: border-box; }
+.apis-linha input, .apis-kv input[type="text"], #apis-corpo, #apisrm-corpo { font-family: ui-monospace, monospace; font-size: 13px; }
+#apis-corpo, #apisrm-corpo { width: 100%; box-sizing: border-box; }
 .apis-abas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
 .apis-abas button[role="tab"] { padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ink-2); font: inherit; cursor: pointer; }
 .apis-abas button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }

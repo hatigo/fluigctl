@@ -4,8 +4,11 @@
  * parâmetros, cabeçalhos, corpo) e a resposta. Ler é livre e escrever fora de produção também; em produção só o terminal escreve. Tudo vai ao DOM
  * por textContent. O histórico de chamadas (sem corpo e sem cabeçalhos) fica só neste navegador.
  */
-export function initApis({ $, api, conexao }) {
-  const HISTORICO = 'fluigctl.apis.historico';
+export function initApis({ $: $global, api, conexao, prefixo = 'apis', rota = '/api/apis', servidores = () => api('/api/servers'), comandoCli = true, rotuloConexao = 'Conexão Fluig' }) {
+  const P = prefixo;
+  const $ = (id) => $global(id.replace(/^apis-/, `${P}-`));
+  const sel = (seletor) => seletor.replace(/#apis-/g, `#${P}-`);
+  const HISTORICO = `fluigctl.${P}.historico`;
   const MAX_HISTORICO = 25, MAX_EXIBIDO = 400_000;
   let entradas = null, catalogoDeServidores = null, ocupado = false, ultima = null, abaDaResposta = 'corpo';
 
@@ -67,7 +70,7 @@ export function initApis({ $, api, conexao }) {
   }
 
   function abaDoEditor(nome) {
-    for (const o of document.querySelectorAll('#apis-editor-abas button[data-aba]')) { const on = o.dataset.aba === nome; o.setAttribute('aria-selected', String(on)); $(`apis-aba-${o.dataset.aba}`).hidden = !on; }
+    for (const o of document.querySelectorAll(sel('#apis-editor-abas button[data-aba]'))) { const on = o.dataset.aba === nome; o.setAttribute('aria-selected', String(on)); $(`apis-aba-${o.dataset.aba}`).hidden = !on; }
   }
 
   function escolher(e) {
@@ -81,7 +84,7 @@ export function initApis({ $, api, conexao }) {
     nota.hidden = false;
     nota.replaceChildren(el('strong', '', e.nome), document.createTextNode(` — ${e.descricao} `), el('em', '', e.fonte === 'fluigctl' ? 'Usado pelo fluigctl.' : 'Da documentação do Fluig: confira a resposta na sua versão.'));
     if (e.aviso) nota.append(document.createTextNode(` ${e.aviso}`));
-    for (const b of document.querySelectorAll('.apis-item')) b.setAttribute('aria-current', String(b.dataset.id === e.id));
+    for (const b of $('apis-mapa').querySelectorAll('.apis-item')) b.setAttribute('aria-current', String(b.dataset.id === e.id));
     atualizarEfeito();
     $('apis-caminho').focus();
   }
@@ -92,7 +95,7 @@ export function initApis({ $, api, conexao }) {
     const marca = $('apis-efeito');
     marca.textContent = escreve ? (s?.prod ? 'Escreve · produção: só pelo terminal' : 'Escreve no servidor') : 'Só lê';
     marca.dataset.tone = escreve ? 'warning' : 'good';
-    $('apis-servidor').textContent = s ? `${s.name} · ${s.url}${s.prod ? ' · PRODUÇÃO' : ''}` : 'Escolha uma Conexão Fluig no Contexto';
+    $('apis-servidor').textContent = s ? `${s.name} · ${s.url}${s.prod ? ' · PRODUÇÃO' : ''}` : `Escolha uma ${rotuloConexao} no Contexto`;
     $('apis-servidor').dataset.tone = s?.prod ? 'warning' : 'info';
     $('apis-enviar').disabled = ocupado || !s;
   }
@@ -111,12 +114,12 @@ export function initApis({ $, api, conexao }) {
   async function enviar() {
     if (ocupado) return;
     const s = infoDoServidor();
-    if (!s) { status('Escolha uma Conexão Fluig no Contexto.', 'error'); return; }
+    if (!s) { status(`Escolha uma ${rotuloConexao} no Contexto.`, 'error'); return; }
     let chamada;
     try { chamada = montarCorpoDaChamada(); } catch (erro) { status(erro.message, 'error'); return; }
     ocupado = true; atualizarEfeito(); status('Enviando…', 'busy');
     try {
-      const r = await api('/api/apis/chamar', { method: 'POST', body: { server: s.name, revision: catalogoDeServidores.revision, ...chamada }, timeout: 70000 });
+      const r = await api(`${rota}/chamar`, { method: 'POST', body: { server: s.name, revision: catalogoDeServidores.revision, ...chamada }, timeout: 70000 });
       if (r.blocked) {
         status(r.message, 'error');
         mostrarBloqueio(r);
@@ -171,7 +174,7 @@ export function initApis({ $, api, conexao }) {
       dl.append(el('dt', '', 'Cookie'), el('dd', '', '(a sessão da conexão, que esta tela não vê)'));
       corpo.replaceChildren(dl);
     }
-    for (const b of document.querySelectorAll('#apis-abas button[data-aba]')) b.setAttribute('aria-selected', String(b.dataset.aba === abaDaResposta));
+    for (const b of document.querySelectorAll(sel('#apis-abas button[data-aba]'))) b.setAttribute('aria-selected', String(b.dataset.aba === abaDaResposta));
   }
 
   // --- histórico (só neste navegador; sem corpo e sem cabeçalhos)
@@ -207,8 +210,8 @@ export function initApis({ $, api, conexao }) {
 
   async function carregar() {
     try {
-      if (!entradas) entradas = (await api('/api/apis/catalogo')).entradas;
-      catalogoDeServidores = await api('/api/servers');
+      if (!entradas) entradas = (await api(`${rota}/catalogo`)).entradas;
+      catalogoDeServidores = await servidores();
       desenharMapa(); atualizarEfeito();
     } catch (erro) { status(erro.message, 'error'); }
   }
@@ -246,8 +249,9 @@ export function initApis({ $, api, conexao }) {
     baixar(`resposta-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-')}.${json ? 'json' : /xml/i.test(ultima.resposta.tipo) ? 'xml' : 'txt'}`, textoDoCorpo(ultima.resposta), 'text/plain;charset=utf-8');
   });
   $('apis-historico-limpar').addEventListener('click', () => { try { localStorage.removeItem(HISTORICO); } catch { /* nada a limpar */ } desenharHistorico(); });
-  for (const b of document.querySelectorAll('#apis-abas button[data-aba]')) b.addEventListener('click', () => { abaDaResposta = b.dataset.aba; if (ultima) mostrarResposta(); });
-  for (const b of document.querySelectorAll('#apis-editor-abas button[data-aba]')) b.addEventListener('click', () => abaDoEditor(b.dataset.aba));
+  for (const b of document.querySelectorAll(sel('#apis-abas button[data-aba]'))) b.addEventListener('click', () => { abaDaResposta = b.dataset.aba; if (ultima) mostrarResposta(); });
+  for (const b of document.querySelectorAll(sel('#apis-editor-abas button[data-aba]'))) b.addEventListener('click', () => abaDoEditor(b.dataset.aba));
+  if (!comandoCli) $('apis-copiar-comando').hidden = true;
   preencher($('apis-query'), []); preencher($('apis-cabecalhos'), []); desenharHistorico();
 
   return {

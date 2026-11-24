@@ -1,8 +1,12 @@
 import { registrar as registrarNoDiario } from '../diario.js';
 import { ErroFluigctl } from '../errors.js';
-import { CATALOGO_DE_APIS } from '../fluig/api-catalogo.js';
-import { executarRequisicao, montarRequisicao, type RequisicaoMontada, type RespostaApi } from '../fluig/api-cliente.js';
+import { CATALOGO_DE_APIS, type EntradaDaApi } from '../fluig/api-catalogo.js';
+import { executarRequisicao, montarRequisicao, type RequisicaoApi, type RequisicaoMontada, type RespostaApi } from '../fluig/api-cliente.js';
+import { CATALOGO_DE_APIS_RM } from '../rm/api-catalogo.js';
+import { executarRequisicaoRm, montarRequisicaoRm } from '../rm/api-cliente.js';
+import type { ServidorRm } from '../rm/config.js';
 import { ProjectError } from './project.js';
+import type { rmSettings } from './rm-servers.js';
 import type { serverSettings } from './servers.js';
 
 export interface ApiExplorerOptions {
@@ -21,6 +25,20 @@ export function comandoEquivalente(server: string, m: RequisicaoMontada): string
   return `fluigctl api call ${m.metodo} ${aspas(m.alvo)} --server ${server}${m.corpo !== undefined ? ' --body-file corpo.txt' : ''}`;
 }
 
+type Tempo = { tempoMs: number; sinal: AbortSignal };
+
+/** O que muda entre o Fluig e o RM: o mapa, o acesso à conexão, a montagem e o envio. O resto (validação, portão, diário) é o mesmo. */
+interface Alvo {
+  rotulo: string;
+  entradas: readonly EntradaDaApi[];
+  /** O destino já validado (a revisão do cadastro conferida), com a credencial só no servidor local. */
+  acesso(server: unknown, revision: unknown): { prod: boolean; validate(): void; montar(req: RequisicaoApi): RequisicaoMontada; enviar(montada: RequisicaoMontada, tempo: Tempo): Promise<RespostaApi> };
+  /** Em produção a escrita é do terminal: o comando equivalente, se ele existir. */
+  comando?(server: string, montada: RequisicaoMontada): string;
+  mensagemDeProducao: string;
+  recusouAutenticacao: string;
+}
+
 /**
  * Aba "APIs": chamar à mão os endpoints do Fluig, como num cliente de requisições. A tela só escolhe a conexão cadastrada e o que enviar;
  * a sessão (e a senha) é do servidor local. Ler é livre, em produção também, e escrever fora de produção também. Em produção a tela
@@ -28,12 +46,38 @@ export function comandoEquivalente(server: string, m: RequisicaoMontada): string
  */
 export function apiExplorer(settings: ReturnType<typeof serverSettings>, options: ApiExplorerOptions = {}) {
   const executar = options.executar ?? executarRequisicao;
+  return explorador({
+    rotulo: 'APIs', entradas: CATALOGO_DE_APIS, comando: comandoEquivalente,
+    mensagemDeProducao: 'Servidor de produção: esta chamada escreve. Faça pelo terminal, que pede a senha digitada. A tela não escreve neste destino.',
+    recusouAutenticacao: 'O Fluig recusou a autenticação.',
+    acesso(server, revision) {
+      const access = settings.access(server, revision);
+      return { prod: !!access.server.prod, validate: access.validate, montar: (req) => montarRequisicao(access.server, req), enviar: (m, t) => executar(access.server, access.password, m, t) };
+    },
+  }, options);
+}
+
+/** A mesma aba para a API REST do RM, com a conexão RM do Contexto. Ainda não há comando de terminal para escrever: em produção a tela não escreve. */
+export function apiExplorerRm(rms: ReturnType<typeof rmSettings>, options: ApiExplorerOptions & { executarRm?: (rm: ServidorRm, senha: string, montada: RequisicaoMontada, tempo: Tempo) => Promise<RespostaApi> } = {}) {
+  const executar = options.executarRm ?? executarRequisicaoRm;
+  return explorador({
+    rotulo: 'APIs RM', entradas: CATALOGO_DE_APIS_RM,
+    mensagemDeProducao: 'RM de produção: esta chamada escreve. A tela não escreve em produção e o terminal ainda não tem comando para isto.',
+    recusouAutenticacao: 'O RM recusou a autenticação.',
+    acesso(server, revision) {
+      const access = rms.access(server, revision);
+      return { prod: !!access.rm.prod, validate: access.validate, montar: (req) => montarRequisicaoRm(access.rm, req), enviar: (m, t) => executar(access.rm, access.password, m, t) };
+    },
+  }, options);
+}
+
+function explorador(alvo: Alvo, options: ApiExplorerOptions) {
   const closing = new AbortController();
   let busy = false;
 
   return {
     catalogo() {
-      return { entradas: CATALOGO_DE_APIS };
+      return { entradas: alvo.entradas };
     },
     async chamar(body: unknown): Promise<{ blocked: true; message: string; command: string } | { blocked: false; requisicao: { metodo: string; url: string; alvo: string; efeito: string; cabecalhos: Record<string, string> }; resposta: RespostaApi }> {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Campos inválidos.');
@@ -61,21 +105,21 @@ export function apiExplorer(settings: ReturnType<typeof serverSettings>, options
       const nome = String(b['server']);
       let montada: RequisicaoMontada | undefined;
       try {
-        const access = settings.access(b['server'], b['revision']);
-        try { montada = montarRequisicao(access.server, { metodo: b['metodo'], caminho: b['caminho'], query, cabecalhos, corpo: b['corpo'] as string | undefined }); }
+        const access = alvo.acesso(b['server'], b['revision']);
+        try { montada = access.montar({ metodo: b['metodo'], caminho: b['caminho'], query, cabecalhos, corpo: b['corpo'] as string | undefined }); }
         catch (erro) { return fail(400, erro instanceof ErroFluigctl ? erro.message : 'Requisição inválida.'); }
-        if (montada.efeito === 'escrita' && access.server.prod) return { blocked: true, message: 'Servidor de produção: esta chamada escreve. Faça pelo terminal, que pede a senha digitada. A tela não escreve neste destino.', command: comandoEquivalente(nome, montada) };
-        const resposta = await executar(access.server, access.password, montada, { tempoMs: options.timeoutMs ?? 60_000, sinal: closing.signal });
+        if (montada.efeito === 'escrita' && access.prod) return { blocked: true, message: alvo.mensagemDeProducao, command: alvo.comando?.(nome, montada) ?? '' };
+        const resposta = await access.enviar(montada, { tempoMs: options.timeoutMs ?? 60_000, sinal: closing.signal });
         access.validate();
-        registrarNoDiario({ ator: 'tela', comando: `APIs · ${montada.metodo} ${montada.alvo.split('?')[0]}`, efeito: montada.efeito === 'escrita' ? 'servidor' : 'leitura', simulacao: false, servidor: nome, projeto: process.cwd(), args: `HTTP ${resposta.status}`, estado: resposta.status < 400 ? 'ok' : 'erro', ...(resposta.status < 400 ? {} : { codigo: resposta.status }), ms: Date.now() - inicio });
+        registrarNoDiario({ ator: 'tela', comando: `${alvo.rotulo} · ${montada.metodo} ${montada.alvo.split('?')[0]}`, efeito: montada.efeito === 'escrita' ? 'servidor' : 'leitura', simulacao: false, servidor: nome, projeto: process.cwd(), args: `HTTP ${resposta.status}`, estado: resposta.status < 400 ? 'ok' : 'erro', ...(resposta.status < 400 ? {} : { codigo: resposta.status }), ms: Date.now() - inicio });
         return { blocked: false, requisicao: { metodo: montada.metodo, url: montada.url, alvo: montada.alvo, efeito: montada.efeito, cabecalhos: montada.cabecalhos }, resposta };
       } catch (erro) {
         if (erro instanceof ProjectError) throw erro;
-        if (montada) registrarNoDiario({ ator: 'tela', comando: `APIs · ${montada.metodo} ${montada.alvo.split('?')[0]}`, efeito: montada.efeito === 'escrita' ? 'servidor' : 'leitura', simulacao: false, servidor: nome, projeto: process.cwd(), args: '', estado: 'erro', mensagem: erro instanceof Error ? erro.message : String(erro), ms: Date.now() - inicio });
+        if (montada) registrarNoDiario({ ator: 'tela', comando: `${alvo.rotulo} · ${montada.metodo} ${montada.alvo.split('?')[0]}`, efeito: montada.efeito === 'escrita' ? 'servidor' : 'leitura', simulacao: false, servidor: nome, projeto: process.cwd(), args: '', estado: 'erro', mensagem: erro instanceof Error ? erro.message : String(erro), ms: Date.now() - inicio });
         if (closing.signal.aborted) return fail(503, 'A sessão está encerrando.');
-        if (erro instanceof ErroFluigctl && erro.codigo === 4) return fail(502, 'O Fluig recusou a autenticação.');
+        if (erro instanceof ErroFluigctl && erro.codigo === 4) return fail(502, alvo.recusouAutenticacao);
         if (erro instanceof ErroFluigctl) return fail(502, erro.message);
-        return fail(502, 'Não foi possível concluir a chamada ao Fluig. Confira a URL, a rede e as credenciais.');
+        return fail(502, 'Não foi possível concluir a chamada. Confira a URL, a rede e as credenciais.');
       } finally { busy = false; }
     },
     close() { closing.abort(); },

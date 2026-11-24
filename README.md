@@ -85,7 +85,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 
 | | |
 |---|---|
-| `ui` (a tela local: Arquivos, Integrações, Consulta SQL, Qualidade, Solicitações, Servidor (com as APIs do Fluig), Pendentes, Atividade e Conexões) | pronto; testada no navegador com servidores simulados, e partes com o homolog da Cetenco |
+| `ui` (a tela local: Arquivos, Integrações, Consulta SQL, Qualidade, Solicitações, Servidor (com as APIs do Fluig e do RM), Pendentes, Atividade e Conexões) | pronto; testada no navegador com servidores simulados, e partes com o homolog da Cetenco |
 | `request find --campo` (achar a solicitação pelo valor de um campo do formulário) e `process open-requests` (abertas por versão do processo) | pronto |
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
@@ -1251,6 +1251,14 @@ requisição à direita (método, caminho, parâmetros, cabeçalhos, corpo) e a 
 cabeçalhos e a requisição enviada. Usa a Conexão Fluig do Contexto. Escrever fora de produção é livre; em
 produção a tela não escreve e mostra o comando do terminal. "Copiar como comando fluigctl" leva a chamada para o
 terminal. O histórico de chamadas fica só no navegador, sem corpo nem cabeçalhos.
+
+A aba **APIs do RM** (também no menu Servidor) é o mesmo cliente para a API REST do RM, com a Conexão RM do Contexto. A
+base é a do `wsDataServer` sem o `/wsDataServer` final (a mesma da execução de consulta SQL) e a credencial é a do
+cadastro RM, enviada como Basic pelo servidor local. Ler é livre, em produção também; escrever fora de produção é
+livre. Em produção a tela **não escreve**, e ainda não há comando de terminal para o RM, então essa escrita fica
+sem caminho. O mapa traz a execução de consulta SQL (a única que o fluigctl exercita) e as convenções públicas do
+DataServer REST (`/rmsrestdataserver/rest/...`), marcadas como não exercitadas: o que o RM publica muda com a versão,
+e o caminho pode ser digitado à mão. O histórico do RM é separado do histórico do Fluig.
 
 ## Conferir o código antes de publicar (`fluigctl lint`)
 

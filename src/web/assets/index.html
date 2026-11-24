@@ -55,6 +55,7 @@
       <button id="servidor-comparar-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-comparar-panel" tabindex="-1">Comparar servidores</button>
       <button id="servidor-dataset-tab" type="button" role="tab" aria-selected="false" aria-controls="servidor-dataset-panel" tabindex="-1">Rodar dataset</button>
       <button id="apis-tab" type="button" role="tab" aria-selected="false" aria-controls="apis-panel" tabindex="-1">APIs do Fluig</button>
+      <button id="apisrm-tab" type="button" role="tab" aria-selected="false" aria-controls="apisrm-panel" tabindex="-1">APIs do RM</button>
       <button id="mudancas-tab" type="button" role="tab" aria-selected="false" aria-controls="mudancas-panel" tabindex="-1">Publicar mudanças</button>
     </div>
     <span class="nav-group-label" aria-hidden="true">ACOMPANHAR</span>
@@ -581,6 +582,51 @@
               <span class="apis-acoes"><button id="apis-copiar-resposta" type="button" class="button-small">Copiar</button><button id="apis-baixar-resposta" type="button" class="button-small">Baixar</button></span>
             </div>
             <div id="apis-resposta-corpo"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="apisrm-panel" role="tabpanel" aria-labelledby="apisrm-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">SERVIDOR</span><h1>APIs do RM</h1><p>Chame a API REST do RM à mão, como num cliente de requisições, com a Conexão RM escolhida no Contexto (você nunca informa a credencial). Ler é livre, em produção também. Uma chamada que escreve pede confirmação, e em produção a tela não escreve. O mapa é um ponto de partida: só a execução de consulta SQL foi exercitada pelo fluigctl, o resto vem das convenções públicas do RM e deve ser conferido na sua versão. Tudo fica na aba Atividade.</p></div></div>
+      <div class="apisrm-layout">
+        <aside class="apisrm-mapa-box" aria-label="Mapa de endpoints">
+          <label class="apisrm-filtro">Endpoints<input id="apisrm-filtro" type="search" placeholder="Filtrar por nome, caminho ou grupo" autocomplete="off" spellcheck="false"></label>
+          <ul id="apisrm-mapa" class="apisrm-lista"></ul>
+          <p id="apisrm-vazio" class="empty-state" hidden>Nenhum endpoint combina com o filtro. Você ainda pode digitar um caminho à direita.</p>
+          <details class="sql-box" open>
+            <summary>Chamadas recentes</summary>
+            <ul id="apisrm-historico" class="apisrm-lista"></ul>
+            <p id="apisrm-historico-vazio" class="directory-note">Nada ainda. O histórico fica só neste navegador e não guarda corpo nem cabeçalhos.</p>
+            <button id="apisrm-historico-limpar" type="button" class="button-small" hidden>Limpar histórico</button>
+          </details>
+        </aside>
+        <div class="apisrm-trabalho">
+          <p class="apisrm-conexao"><span class="eyebrow">CONEXÃO</span> <span id="apisrm-servidor" class="badge">Escolha uma Conexão RM no Contexto</span> <span id="apisrm-efeito" class="badge" data-tone="good">Só lê</span></p>
+          <p id="apisrm-entrada" class="directory-note" hidden></p>
+          <div class="apisrm-linha">
+            <select id="apisrm-metodo" aria-label="Método"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select>
+            <input id="apisrm-caminho" type="text" placeholder="/api/framework/v1/consultaSQLServer/RealizaConsulta/COD/1/T" aria-label="Caminho no servidor" spellcheck="false" autocomplete="off" autocapitalize="off">
+            <button id="apisrm-enviar" type="button" class="button-primary" disabled title="Enviar (Enter no caminho ou Ctrl+Enter no corpo)">Enviar</button>
+          </div>
+          <div id="apisrm-editor-abas" role="tablist" class="apisrm-abas" aria-label="Partes da requisição">
+            <button type="button" role="tab" data-aba="query" aria-selected="true">Parâmetros</button>
+            <button type="button" role="tab" data-aba="cabecalhos" aria-selected="false">Cabeçalhos</button>
+            <button type="button" role="tab" data-aba="corpo" aria-selected="false">Corpo</button>
+          </div>
+          <div id="apisrm-aba-query"><ul id="apisrm-query" class="apisrm-kvs"></ul><button id="apisrm-add-query" type="button" class="button-small">Adicionar parâmetro</button></div>
+          <div id="apisrm-aba-cabecalhos" hidden><ul id="apisrm-cabecalhos" class="apisrm-kvs"></ul><button id="apisrm-add-cabecalho" type="button" class="button-small">Adicionar cabeçalho</button><p class="directory-note">O Cookie da sessão é do fluigctl; o Content-Type sai sozinho conforme o corpo.</p></div>
+          <div id="apisrm-aba-corpo" hidden><textarea id="apisrm-corpo" rows="10" spellcheck="false" aria-label="Corpo da requisição" placeholder="JSON ou XML (não vale para GET)"></textarea><button id="apisrm-formatar" type="button" class="button-small">Formatar JSON</button></div>
+          <p><button id="apisrm-copiar-comando" type="button" class="button-small">Copiar como comando fluigctl</button></p>
+          <p id="apisrm-status" class="feedback" data-tone="info" role="status" aria-live="polite">Escolha um endpoint ao lado ou digite um caminho.</p>
+          <div id="apisrm-resposta" hidden>
+            <div id="apisrm-resposta-topo" class="apisrm-topo"></div>
+            <div id="apisrm-abas" role="tablist" class="apisrm-abas" aria-label="Partes da resposta">
+              <button type="button" role="tab" data-aba="corpo" aria-selected="true">Corpo</button>
+              <button type="button" role="tab" data-aba="cabecalhos" aria-selected="false">Cabeçalhos</button>
+              <button type="button" role="tab" data-aba="requisicao" aria-selected="false">Requisição enviada</button>
+              <span class="apisrm-acoes"><button id="apisrm-copiar-resposta" type="button" class="button-small">Copiar</button><button id="apisrm-baixar-resposta" type="button" class="button-small">Baixar</button></span>
+            </div>
+            <div id="apisrm-resposta-corpo"></div>
           </div>
         </div>
       </div>
