@@ -16,7 +16,12 @@ import {
 import { addServer, listServers, removeServer, setProd } from './commands/server.js';
 import { serverUi } from './commands/server-ui.js';
 import { checarDiagrama } from './diagram/check.js';
-import { adicionarMembro, criarGrupo, listarGrupos, verGrupo } from './commands/group.js';
+import { adicionarMembro, alterarGrupo, criarGrupo, excluirGrupo, listarGrupos, removerMembro, usuariosDoGrupo, verGrupo } from './commands/group.js';
+import { linhaDeUsuario } from './commands/admin-comum.js';
+import { semControle } from './saida-segura.js';
+import { USO_USER, comandoUser } from './commands/user.js';
+import { USO_ROLE, comandoRole } from './commands/role.js';
+import { USO_REPLACEMENT, comandoReplacement } from './commands/replacement.js';
 import { liberarVersao, versoesDoProcesso } from './commands/process-versions.js';
 import { formatarTabela, lerParametro, lerRestricao, rodarDataset } from './commands/dataset-run.js';
 import { abrirSolicitacao, aguardar, cancelarSolicitacao, formatarSolicitacao, lerCampo, lerSolicitacao, moverSolicitacao, resolverResponsavel } from './commands/request.js';
@@ -125,7 +130,18 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
   fluigctl group show <grupo> --server <nome> [--json]
   fluigctl group add <grupo> --server <nome> [--description D] [--dry-run]
   fluigctl group add-member <grupo> <login> --server <nome> [--dry-run]
-      grupos sem o painel do Fluig: listar, ver os membros, criar e pôr alguém
+  fluigctl group users <grupo> --server <nome> [--json]
+  fluigctl group remove-member <grupo> <login> --server <nome> [--dry-run]
+  fluigctl group update <grupo> --server <nome> --description D [--dry-run]
+  fluigctl group delete <grupo> --server <nome> [--dry-run]
+      grupos sem o painel do Fluig: listar, ver os membros (show: matrículas; users: login e nome), criar,
+      pôr e tirar alguém, mudar a descrição e excluir
+
+${USO_USER}
+
+${USO_ROLE}
+
+${USO_REPLACEMENT}
 
   fluigctl process versions <processId> --server <nome> [--json]
   fluigctl process release <processId> --server <nome> [--dry-run]
@@ -1244,7 +1260,11 @@ async function comandoGroup(argv: string[]): Promise<void> {
     'uso: fluigctl group ls --server <nome>\n' +
     '     fluigctl group show <grupo> --server <nome>\n' +
     '     fluigctl group add <grupo> --server <nome> [--description D] [--dry-run]\n' +
-    '     fluigctl group add-member <grupo> <login> --server <nome> [--dry-run]';
+    '     fluigctl group add-member <grupo> <login> --server <nome> [--dry-run]\n' +
+    '     fluigctl group users <grupo> --server <nome>\n' +
+    '     fluigctl group remove-member <grupo> <login> --server <nome> [--dry-run]\n' +
+    '     fluigctl group update <grupo> --server <nome> --description D [--dry-run]\n' +
+    '     fluigctl group delete <grupo> --server <nome> [--dry-run]';
   const { values, positionals } = parseArgs({
     args: argv.slice(1),
     allowPositionals: true,
@@ -1290,6 +1310,37 @@ async function comandoGroup(argv: string[]): Promise<void> {
     if (r.jaEstava) console.log(`${usuario} (${r.colleagueId}) já está no grupo ${grupo}; nada foi feito`);
     else if (dry) console.log(`[dry-run] ${usuario} (${r.colleagueId}) entraria no grupo ${grupo} em ${alvo}. Nada foi enviado.`);
     else console.log(`${usuario} (${r.colleagueId}) entrou no grupo ${grupo} (conferido no servidor)`);
+    return;
+  }
+  if (sub === 'users') {
+    const r = await usuariosDoGrupo(o, grupo);
+    if (saidaJson()) { emitirJson(r.usuarios); return; }
+    if (r.usuarios.length === 0) console.log(`o grupo ${r.grupo.code} não tem membros`);
+    for (const u of r.usuarios) console.log(semControle(linhaDeUsuario(u)));
+    return;
+  }
+  if (sub === 'remove-member') {
+    const usuario = positionals[1];
+    if (!usuario) throw new ErroFluigctl(uso, 2);
+    const r = await removerMembro(o, grupo, usuario, dry);
+    if (r.naoEstava) console.log(`${usuario} (${r.colleagueId}) não está no grupo ${grupo}; nada foi feito`);
+    else if (dry) console.log(`[dry-run] ${usuario} (${r.colleagueId}) sairia do grupo ${grupo} em ${alvo}. Nada foi enviado.`);
+    else console.log(`${usuario} (${r.colleagueId}) saiu do grupo ${grupo} (conferido no servidor)`);
+    return;
+  }
+  if (sub === 'update') {
+    if (values.description === undefined) throw new ErroFluigctl(uso, 2);
+    const r = await alterarGrupo(o, grupo, values.description, dry);
+    if (r.igual) console.log(`o grupo ${grupo} já tem essa descrição; nada foi feito`);
+    else if (dry) console.log(`[dry-run] a descrição do grupo ${grupo} mudaria em ${alvo}. Nada foi enviado.`);
+    else console.log(`descrição do grupo ${grupo} alterada em ${alvo} (conferido no servidor)`);
+    return;
+  }
+  if (sub === 'delete') {
+    const r = await excluirGrupo(o, grupo, dry);
+    if (r.naoExistia) console.log(`o grupo ${grupo} não existe em ${alvo}; nada foi feito`);
+    else if (dry) console.log(`[dry-run] o grupo ${grupo} seria excluído em ${alvo}; ${r.membros} membro(s) saem dele, e tarefa atribuída ao grupo fica sem responsável. Nada foi enviado.`);
+    else console.log(`grupo ${grupo} excluído em ${alvo} (conferido no servidor)`);
     return;
   }
   throw new ErroFluigctl(uso, 2);
@@ -1777,6 +1828,9 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'diagram') return comandoDiagram(argv.slice(1));
   if (comando === 'form') return comandoForm(argv.slice(1));
   if (comando === 'group') return comandoGroup(argv.slice(1));
+  if (comando === 'user') return comandoUser(argv.slice(1));
+  if (comando === 'role') return comandoRole(argv.slice(1));
+  if (comando === 'replacement') return comandoReplacement(argv.slice(1));
   if (comando === 'process') return comandoProcess(argv.slice(1));
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));

@@ -20,7 +20,8 @@ export async function fluigSoapClient(
     | 'ECMGlobalParamService'
     | 'ECMBusinessPeriodService'
     | 'ECMGroupService'
-    | 'ECMColleagueGroupService',
+    | 'ECMColleagueGroupService'
+    | 'ECMColleagueReplacementService',
   limits?: SoapReadLimits,
 ): Promise<Client> {
   const endpoint = `${baseUrl}/webdesk/${servico}`;

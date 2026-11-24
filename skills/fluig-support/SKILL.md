@@ -71,11 +71,13 @@ Registering servers and passwords is the human's job. Never read, print or ask f
 |---|---|---|
 | `FALHOU` | A service task failed and the request is already on the handling task | read the failure message in `diagnose`; fix the cause first, then retry the step |
 | `PARADA` | A service task has been waiting for the server job for more than 10 min | `request show <n> --wait`; look at the log for the job |
-| `SEM-DONO` | A pool task nobody took, past the deadline | tell the human; assigning is theirs |
+| `SEM-DONO` | A pool task nobody took, past the deadline | check the pool exists and has people (`role show <papel>` / `group users <grupo>`; exit 6 = it does not exist on this server, a common gap between homolog and production); tell the human, assigning is theirs |
 | `COM-PESSOA` | A person holds the task past the deadline | normal waiting, not a failure |
 | `*` after the version | the request is on an older version than the one running | the fix may already exist in the newer version; check before patching |
 
 Deadlines come from `fluigctl request prazos` (default 10 min for automatic tasks, 3 days for human ones).
+
+Who holds whose tasks: `fluigctl replacement show <login>` (substitutes, their period and scope) and `fluigctl user show <login>` (roles and groups). Users, roles, groups and substitutes can also be changed (`user`, `role`, `group`, `replacement`), and those are writes: same rules as below, see [admin in fluig-deploy](../fluig-deploy/references/groups-and-versions.md).
 
 ## Acting on a request (writes)
 
