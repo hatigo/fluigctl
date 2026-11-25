@@ -40,9 +40,8 @@ only a warning (use `let` or `var` instead). Convert Java strings with `String(x
 or `x + ""` before comparing them. This applies to datasets, `events/*.js` of forms,
 workflow scripts and mechanisms.
 
-`fluigctl lint` checks this and the rules below (and, in a `.process`, what `fluigctl diagram check` finds) without a server, and `push`
-shows its findings before publishing (it never blocks). Run `fluigctl lint
---changed` before you finish. To start a file already in this pattern, use
+`fluigctl check` (or `fluigctl lint --changed`) checks this and the rules below — including `console.*` on the server, Fluig event signatures, unfiltered `colleague`/`colleagueGroup` queries, cross-file form fields, and `.process` diagram checks — without a server, and `push`
+shows its findings before publishing (it never blocks). Run `fluigctl check` before you finish. To start a file already in this pattern, use
 `fluigctl dataset new`, `fluigctl script new` and `fluigctl mechanism new`.
 
 **Never `disabled`, never `form.setEnabled(false)`.** A disabled field is not

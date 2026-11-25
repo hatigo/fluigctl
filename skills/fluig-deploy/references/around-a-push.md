@@ -18,11 +18,12 @@ fluigctl usages <dataset | código de sentença | mecanismo | processo> [--indir
   name only. Never copy a backup folder into the repository, and never print the
   values it points at.
 - **`logs`** reads the end of the server's `server.log` through the dataset
-  `dsFluigctlLog`, to see what your `log.info`/`log.error` wrote after a test. The
-  dataset has no key or user restriction: it is installed with `fluigctl logs
-  install --server <servidor>` only when the human asked, and never on a
-  production server from a session (the install asks for a typed password).
-  `dsFluigctlSql` (`fluigctl sql install`) is the same kind of dataset.
+  `dsFluigctlLog`, to see what your `log.info`/`log.error` wrote after a test.
+  Both `dsFluigctlLog` and `dsFluigctlSql` (`fluigctl sql install`) restrict
+  access to active Fluig administrators (`colleague.adminUser = true`) or
+  members of the `fluigctl` group, and are installed only when the human asked
+  (never on a production server from a session — the install asks for a typed
+  password).
 - **`usages`** finds where something is used in the local repository before you
   change it. `getDataset(variavel)` calls cannot be resolved, so "no use found" is
   not proof that nobody uses it; the command lists those calls.

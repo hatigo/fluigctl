@@ -13,7 +13,8 @@ fluigctl process release <processId> --server <servidor> [--dry-run]
 
 - **Writes change the server.** Creating a group, adding a member and
   releasing a version are server changes. Ask the human before each one, even
-  on a disposable server. Production goes through the same guard as pushes.
+  on a disposable server. Production (or policy `todas`) goes through proposals
+  (`fluigctl propose group add|add-member ...`, `fluigctl propose process release ...`).
 - **Never swap the group.** When `push diagram` refuses because a group used by
   the diagram does not exist, the answer is to create that group (with the
   human's go-ahead). Never point the task at another group, at `admin` or at
