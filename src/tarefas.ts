@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -128,4 +128,15 @@ export function concluirTarefa(id: string, resultado: string): Tarefa {
 /** A pessoa desiste de uma mensagem que o agente ainda não leu. */
 export function cancelarTarefa(id: string): Tarefa {
   return mudar(id, ['nova'], 'cancelada', { concluidaEm: new Date().toISOString() });
+}
+
+/** O agente que escuta a caixa (`inbox wait`) toca `inbox.espera` para a tela avisar que mensagens chegam na hora. */
+export const ESPERA_INBOX_VALE_MS = 8000;
+const esperaInbox = (): string => join(pastaDasTarefas(), 'inbox.espera');
+export function registrarEsperaInbox(): void {
+  try { garantirPasta(); writeFileSync(esperaInbox(), String(Date.now()), { mode: 0o600 }); } catch { /* melhor esforço */ }
+}
+export function limparEsperaInbox(): void { try { unlinkSync(esperaInbox()); } catch { /* já não existe */ } }
+export function agenteEsperandoInbox(agora: number = Date.now()): boolean {
+  try { return agora - statSync(esperaInbox()).mtimeMs < ESPERA_INBOX_VALE_MS; } catch { return false; }
 }

@@ -1,5 +1,5 @@
 import { registrar as registrarNoDiario } from '../diario.js';
-import { arquivarPerguntasDecididas, lerPergunta, listarPerguntas, MAX_TEXTO, responderPergunta, type Pergunta } from '../perguntas.js';
+import { agenteEsperandoPergunta, arquivarPerguntasDecididas, lerPergunta, listarPerguntas, MAX_TEXTO, responderPergunta, type Pergunta } from '../perguntas.js';
 import { ProjectError } from './project.js';
 
 /**
@@ -24,7 +24,10 @@ export function perguntasDaTela() {
   };
   const diario = (p: Pergunta, acao: string): void => registrarNoDiario({ ator: 'tela', comando: `Pergunta · ${acao}`, efeito: 'leitura', simulacao: false, ...(p.servidor ? { servidor: p.servidor } : {}), projeto: p.projeto, args: p.id, estado: 'ok', mensagem: p.texto.slice(0, 120) });
   return {
-    listar(body: unknown) { so(body, []); return { perguntas: listarPerguntas() }; },
+    listar(body: unknown) {
+      so(body, []);
+      return { perguntas: listarPerguntas().map((q) => (q.estado === 'pendente' ? { ...q, agenteEsperando: agenteEsperandoPergunta(q.id) } : q)) };
+    },
     responder(body: unknown) {
       const b = so(body, ['id', 'resposta']);
       const p = pendente(b['id']);

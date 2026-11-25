@@ -810,6 +810,13 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .pend-presenca { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .pend-presenca::before { content: "\25CB  "; }
 .pend-presenca[data-vivo="true"] { color: var(--good); font-weight: 600; }
+.pend-barra { align-items: flex-end; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 8px; }
+.pend-motivo { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+.pend-revisao { margin-top: 8px; font-size: 12px; }
+.pend-revisao summary { cursor: pointer; color: var(--accent-text); width: fit-content; }
+.pend-revisao-corpo { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); display: grid; gap: 8px; }
+.pend-lint-lista { margin: 0; padding-left: 18px; font-size: 12px; color: var(--ink-2); }
+.pend-diff { margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; font: 11px/1.45 var(--mono, ui-monospace, monospace); }
 .pend-presenca[data-vivo="true"]::before { content: "\25CF  "; }
 .pend-naocerto { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; }
 .pend-naocerto summary { cursor: pointer; color: var(--muted); width: fit-content; }

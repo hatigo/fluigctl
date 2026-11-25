@@ -265,11 +265,20 @@ test('propose de subpasta normaliza projeto para a raiz do repo e aceita --since
   assert.match(form.stderr, /fluigctl propose push form forms\/f --server producao/);
   assert.doesNotMatch(form.stderr, /--keep-version/);
 
+  // group add, group add-member e process release agora sugerem fluigctl propose.
+  for (const [cmd, esperado] of [
+    [['group', 'add', 'suporte', '--server', 'producao'], /fluigctl propose group add suporte --server producao/],
+    [['group', 'add-member', 'suporte', 'joao', '--server', 'producao'], /fluigctl propose group add-member suporte joao --server producao/],
+    [['process', 'release', 'p', '--server', 'producao'], /fluigctl propose process release p --server producao/],
+  ] as const) {
+    const r = rodar([...cmd]);
+    assert.equal(r.status, 5, cmd.join(' '));
+    assert.match(r.stderr, esperado, cmd.join(' '));
+  }
+
   // Comandos/flags sem suporte no propose não sugerem `fluigctl propose ...` quebrado.
   for (const cmd of [
     ['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--create'],
-    ['group', 'add', 'suporte', '--server', 'producao'],
-    ['process', 'release', 'p', '--server', 'producao'],
     ['pull', 'widget', 'wdgX', '--server', 'producao', '--instalar-helper'],
     ['sql', 'run', '--rm', 'rm-prod', '--query', 'SELECT 1'],
   ]) {
@@ -277,4 +286,41 @@ test('propose de subpasta normaliza projeto para a raiz do repo e aceita --since
     assert.equal(r.status, 5, cmd.join(' '));
     assert.match(r.stderr, /não tem proposta no fluigctl propose/, cmd.join(' '));
   }
+});
+
+test('propose v2: --motivo, proposta composta multi-tipo, arquivo já commitado (--commitado), group e process release', (t) => {
+  const { proj, rodar } = projetoGit(t);
+  mkdirSync(join(proj, 'forms', 'f1'), { recursive: true });
+  writeFileSync(join(proj, 'forms', 'f1', 'f1.html'), '<html></html>\n');
+
+  // Proposta composta (sem <tipo> explícito) + --motivo.
+  const composta = rodar(['propose', 'push', 'datasets/dsA.js', 'forms/f1', '--server', 'hml', '--motivo', 'Entrega da feature X', '--json']);
+  assert.equal(composta.status, 0, composta.stderr);
+  const pComp = JSON.parse(composta.stdout) as { motivo?: string; pedido: { itens: string[] } };
+  assert.equal(pComp.motivo, 'Entrega da feature X');
+  assert.deepEqual(pComp.pedido.itens, ['dataset:datasets/dsA.js', 'form:forms/f1']);
+
+  // Commit dos arquivos: sem --commitado falha com dica; com --commitado propõe.
+  execFileSync('git', ['-C', proj, '-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A'], { stdio: 'pipe' });
+  execFileSync('git', ['-C', proj, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'entrega'], { stdio: 'pipe' });
+  const semFlag = rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
+  assert.equal(semFlag.status, 6);
+  assert.match(semFlag.stderr, /--commitado/);
+  const comFlag = rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'hml', '--commitado', '--json']);
+  assert.equal(comFlag.status, 0, comFlag.stderr);
+  assert.deepEqual((JSON.parse(comFlag.stdout) as { pedido: { itens: string[] } }).pedido.itens, ['dataset:datasets/dsA.js']);
+
+  // group add / add-member / process release.
+  const grp = rodar(['propose', 'group', 'add', 'suporte_proc', '--description', 'Suporte', '--server', 'producao', '--motivo', 'Grupo da tarefa de erro', '--json']);
+  assert.equal(grp.status, 0, grp.stderr);
+  assert.deepEqual(JSON.parse(grp.stdout).pedido, { acao: 'criar', grupo: 'suporte_proc', descricao: 'Suporte' });
+  assert.equal(JSON.parse(grp.stdout).motivo, 'Grupo da tarefa de erro');
+
+  const mem = rodar(['propose', 'group', 'add-member', 'suporte_proc', 'ana.silva', '--server', 'producao', '--json']);
+  assert.equal(mem.status, 0, mem.stderr);
+  assert.deepEqual(JSON.parse(mem.stdout).pedido, { acao: 'adicionar-membro', grupo: 'suporte_proc', login: 'ana.silva' });
+
+  const rel = rodar(['propose', 'process', 'release', 'contratacao', '--server', 'producao', '--json']);
+  assert.equal(rel.status, 0, rel.stderr);
+  assert.deepEqual(JSON.parse(rel.stdout).pedido, { acao: 'liberar', processId: 'contratacao' });
 });

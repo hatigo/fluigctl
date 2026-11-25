@@ -18,10 +18,13 @@ function estadoNovo(t: test.TestContext): string {
   return dir;
 }
 
-test('ator: FLUIGCTL_ATOR manda, o Claude Code se anuncia e sem terminal é agente', () => {
+test('ator: FLUIGCTL_ATOR manda, agentes e CI se anunciam e sem terminal é agente', () => {
   assert.equal(detectarAtor({}, true), 'humano');
   assert.equal(detectarAtor({}, false), 'agente');
-  assert.equal(detectarAtor({ CLAUDECODE: '1' }, true), 'agente');
+  for (const v of ['CLAUDECODE', 'CURSOR_AGENT', 'CODEX_CI', 'GEMINI_CLI', 'ANTIGRAVITY_AGENT', 'OPENCODE', 'CI']) {
+    assert.equal(detectarAtor({ [v]: '1' }, true), 'agente', v);
+  }
+  assert.equal(detectarAtor({ CI: 'false', CURSOR_AGENT: '0' }, true), 'humano', '0 e false não contam como agente');
   assert.equal(detectarAtor({ FLUIGCTL_ATOR: 'humano', CLAUDECODE: '1' }, false), 'humano', 'o valor forçado vence');
   assert.equal(detectarAtor({ FLUIGCTL_ATOR: 'agente' }, true), 'agente');
   assert.equal(detectarAtor({ FLUIGCTL_ATOR: 'qualquer' }, true), 'humano', 'valor desconhecido é ignorado');

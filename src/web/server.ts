@@ -1,9 +1,11 @@
 import { alteracoes } from './alteracoes.js';
+import { eventosDaTela } from './events.js';
 import { processosDaTela, processosDoProjeto, type ProcessosWebOptions } from './processos.js';
 import { tarefasDaTela } from './tarefas.js';
 import { perguntasDaTela } from './perguntas.js';
-import { propostasDaTela } from './propostas.js';
-import { lerDiario } from '../diario.js';
+import { propostasDaTela, type PropostasDeps } from './propostas.js';
+import { lerDiario, registrar as registrarNoDiario } from '../diario.js';
+import { arquivoDaPolitica, gravarPolitica, lerPolitica, type Aprovacao } from '../politica.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -112,7 +114,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; processos?: ProcessosWebOptions; mudancas?: MudancasOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions; apis?: ApiExplorerOptions; apisRm?: ApiExplorerOptions & Parameters<typeof apiExplorerRm>[1] } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; processos?: ProcessosWebOptions; mudancas?: MudancasOptions; propostas?: PropostasDeps; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions; apis?: ApiExplorerOptions; apisRm?: ApiExplorerOptions & Parameters<typeof apiExplorerRm>[1] } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -130,8 +132,9 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const acoesSolicitacao = acoesDeSolicitacao(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.acoes });
   const perguntasWeb = perguntasDaTela();
   const tarefasWeb = tarefasDaTela();
+  const eventosWeb = eventosDaTela();
   const processosWeb = processosDaTela(settings, options.processos);
-  const propostasWeb = propostasDaTela({ executar: (project, body) => mudancasWeb.executar(project, body) }, { acao: (body) => acoesSolicitacao.acao(body) });
+  const propostasWeb = propostasDaTela({ executar: (project, body, opcoes) => mudancasWeb.executar(project, body, opcoes) }, { acao: (body) => acoesSolicitacao.acao(body) }, settings, options.propostas);
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
   const mudancasWeb = mudancasDoProjeto(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.mudancas });
   const diag = diagnostico(settings, { ...(options.servers?.configFile ? { prazosFile: join(dirname(options.servers.configFile), 'prazos.json') } : {}), ...options.diagnostico });
@@ -300,8 +303,8 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         const corpo = () => jsonBody(req, 16 * 1024);
         if (url.pathname === '/api/tarefas/listar') return reply(res, 200, tarefasWeb.listar(await corpo()));
-        if (url.pathname === '/api/tarefas/cancelar') return reply(res, 200, tarefasWeb.cancelar(await corpo()));
-        if (url.pathname === '/api/tarefas/criar') return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], async ({ project }) => tarefasWeb.criar(project, await corpo())));
+        if (url.pathname === '/api/tarefas/cancelar') { const r = tarefasWeb.cancelar(await corpo()); eventosWeb.notificar('pendentes'); eventosWeb.notificar('atividade'); return reply(res, 200, r); }
+        if (url.pathname === '/api/tarefas/criar') { const r = await context.run(req.headers['x-fluigctl-context'], async ({ project }) => tarefasWeb.criar(project, await corpo())); eventosWeb.notificar('pendentes'); eventosWeb.notificar('atividade'); return reply(res, 200, r); }
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/perguntas/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -309,9 +312,9 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         const corpo = () => jsonBody(req, 4 * 1024);
         if (url.pathname === '/api/perguntas/listar') return reply(res, 200, perguntasWeb.listar(await corpo()));
-        if (url.pathname === '/api/perguntas/limpar') return reply(res, 200, perguntasWeb.limpar(await corpo()));
-        if (url.pathname === '/api/perguntas/responder') return reply(res, 200, perguntasWeb.responder(await corpo()));
-        if (url.pathname === '/api/perguntas/dispensar') return reply(res, 200, perguntasWeb.dispensar(await corpo()));
+        if (url.pathname === '/api/perguntas/limpar') { const r = perguntasWeb.limpar(await corpo()); eventosWeb.notificar('pendentes'); return reply(res, 200, r); }
+        if (url.pathname === '/api/perguntas/responder') { const r = perguntasWeb.responder(await corpo()); eventosWeb.notificar('pendentes'); eventosWeb.notificar('atividade'); return reply(res, 200, r); }
+        if (url.pathname === '/api/perguntas/dispensar') { const r = perguntasWeb.dispensar(await corpo()); eventosWeb.notificar('pendentes'); eventosWeb.notificar('atividade'); return reply(res, 200, r); }
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/processos/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -322,6 +325,20 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.pathname === '/api/processos/listar') { const b = await corpo(); return reply(res, 200, await context.run(contextHeader, ({ project }) => processosWeb.listar(project, b))); }
         if (url.pathname === '/api/processos/conferir') { const b = await corpo(); return reply(res, 200, await context.run(contextHeader, ({ project }) => processosWeb.conferir(project, b))); }
       }
+      if (req.method === 'POST' && url.pathname === '/api/politica') {
+        if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
+        if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const b = await jsonBody(req, 1024);
+        const campos = b && typeof b === 'object' && !Array.isArray(b) ? b as Record<string, unknown> : undefined;
+        if (!campos || Object.keys(campos).some((k) => k !== 'aprovacao') || !['nenhuma', 'producao', 'todas'].includes(String(campos['aprovacao']))) throw new ProjectError(400, 'Política inválida: use producao, todas ou nenhuma.');
+        const aprovacao = campos['aprovacao'] as Aprovacao;
+        gravarPolitica({ aprovacao });
+        registrarNoDiario({ ator: 'tela', comando: 'Política · alterar', efeito: 'config', simulacao: false, projeto: root, args: aprovacao, estado: 'ok' });
+        eventosWeb.notificar('politica');
+        eventosWeb.notificar('atividade');
+        return reply(res, 200, { aprovacao, arquivo: arquivoDaPolitica() });
+      }
       if (req.method === 'POST' && url.pathname.startsWith('/api/propostas/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
         if (req.headers.origin !== origin) return reply(res, 403, { error: 'A operação exige a origem desta página.' });
@@ -329,10 +346,11 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         const contextHeader = req.headers['x-fluigctl-context'];
         const corpo = () => jsonBody(req, 16 * 1024);
         if (url.pathname === '/api/propostas/listar') { const b = await corpo(); return reply(res, 200, await context.run(contextHeader, async ({ project }) => propostasWeb.listar(b, project))); }
-        if (url.pathname === '/api/propostas/limpar') return reply(res, 200, propostasWeb.limpar(await corpo()));
-        if (url.pathname === '/api/propostas/recusar') return reply(res, 200, propostasWeb.recusar(await corpo()));
-        if (url.pathname === '/api/propostas/ajustar') return reply(res, 200, propostasWeb.ajustar(await corpo()));
-        if (url.pathname === '/api/propostas/executar') return reply(res, 200, await context.run(contextHeader, async ({ project }) => propostasWeb.executar(project, await corpo())));
+        if (url.pathname === '/api/propostas/revisao') { const b = await corpo(); return reply(res, 200, await context.run(contextHeader, ({ project }) => propostasWeb.revisao(project, b))); }
+        if (url.pathname === '/api/propostas/limpar') { const r = propostasWeb.limpar(await corpo()); eventosWeb.notificar('pendentes'); return reply(res, 200, r); }
+        if (url.pathname === '/api/propostas/recusar') { const r = propostasWeb.recusar(await corpo()); eventosWeb.notificar('pendentes'); eventosWeb.notificar('atividade'); return reply(res, 200, r); }
+        if (url.pathname === '/api/propostas/ajustar') { const r = propostasWeb.ajustar(await corpo()); eventosWeb.notificar('pendentes'); eventosWeb.notificar('atividade'); return reply(res, 200, r); }
+        if (url.pathname === '/api/propostas/executar') { const r = await context.run(contextHeader, async ({ project }) => propostasWeb.executar(project, await corpo())); eventosWeb.notificar('pendentes'); eventosWeb.notificar('atividade'); return reply(res, 200, r); }
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/diag/')) {
         if (!authenticated(req, token)) return reply(res, 401, { error: 'Sessão inválida.' });
@@ -474,6 +492,16 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, settings.list());
       }
+      if (url.pathname === '/api/politica') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        const p = lerPolitica();
+        return reply(res, 200, { aprovacao: p.aprovacao, arquivo: arquivoDaPolitica() });
+      }
+      if (url.pathname === '/api/events') {
+        if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
+        eventosWeb.conectar(req, res);
+        return;
+      }
       if (url.pathname === '/api/alteracoes') {
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         return reply(res, 200, await context.run(req.headers['x-fluigctl-context'], ({ project }) => alteracoes(project)));
@@ -509,6 +537,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
     close() {
       closing ??= (async () => {
         const disposing = context.close();
+        eventosWeb.close();
         settings.close();
         rmServers.close();
         fluigSqlArea.close();

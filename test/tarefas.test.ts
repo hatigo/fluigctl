@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { comandoInbox, textoDoHook } from '../src/commands/inbox.js';
-import { cancelarTarefa, concluirTarefa, criarTarefa, lerTarefa, listarTarefas, marcarLida, pastaDasTarefas } from '../src/tarefas.js';
+import { comandoInbox, esperarInbox, textoDoHook } from '../src/commands/inbox.js';
+import { agenteEsperandoInbox, cancelarTarefa, concluirTarefa, criarTarefa, lerTarefa, listarTarefas, marcarLida, pastaDasTarefas } from '../src/tarefas.js';
 
 function estadoNovo(t: test.TestContext): string {
   const antes = process.env['XDG_STATE_HOME'];
@@ -118,4 +118,29 @@ test('o comando de verdade, como o hook o chama: rápido, silencioso sem mensage
   assert.equal(cheio.status, 0);
   assert.match(cheio.stdout, new RegExp(a.id));
   assert.deepEqual(rodar().stdout, '', 'a mesma mensagem não volta a cada prompt');
+});
+
+test('inbox wait: acorda quando chega mensagem nova (filtrando por projeto), registra presença e sai com 6 no timeout', async (t) => {
+  estadoNovo(t);
+  let voltas = 0, vivoDurante = false;
+  const recebidas = await esperarInbox({
+    timeoutS: 30,
+    projeto: '/proj-a',
+    esperar: async () => {
+      vivoDurante = vivoDurante || agenteEsperandoInbox();
+      if (++voltas === 1) nova({ texto: 'de outro projeto', contexto: { projeto: '/proj-b' } });
+      if (voltas === 2) nova({ texto: 'deste projeto', contexto: { projeto: '/proj-a' } });
+    },
+  });
+  assert.equal(vivoDurante, true);
+  assert.equal(agenteEsperandoInbox(), false, 'sinal limpo ao sair');
+  assert.equal(recebidas.length, 1);
+  assert.equal(recebidas[0]!.texto, 'deste projeto');
+  assert.equal(lerTarefa(recebidas[0]!.id)!.estado, 'lida');
+
+  await assert.rejects(
+    esperarInbox({ timeoutS: 1, projeto: '/proj-vazio', esperar: async () => { await new Promise((r) => setTimeout(r, 1100)); } }),
+    (e: Error & { codigo?: number }) => e.codigo === 6 && /nenhuma mensagem nova/.test(e.message),
+  );
+  assert.throws(() => comandoInbox(['wait', '--timeout', '0']), /--timeout/);
 });

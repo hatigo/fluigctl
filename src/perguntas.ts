@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -107,4 +107,17 @@ export function arquivarPerguntasDecididas(): number {
     try { renameSync(caminhoDe(p.id), `${caminhoDe(p.id)}.removida`); n++; } catch { /* melhor esforço */ }
   }
   return n;
+}
+
+/** O agente que espera a resposta (`ask --wait` / `questions wait`) toca `<id>.espera` para a tela avisar que ele está aguardando. */
+export const ESPERA_PERGUNTA_VALE_MS = 8000;
+const esperaDe = (id: string): string => join(pastaDasPerguntas(), `${id}.espera`);
+export function registrarEsperaPergunta(id: string): void {
+  if (!ID.test(id)) return;
+  try { garantirPasta(); writeFileSync(esperaDe(id), String(Date.now()), { mode: 0o600 }); } catch { /* a espera funciona sem o sinal */ }
+}
+export function limparEsperaPergunta(id: string): void { try { unlinkSync(esperaDe(id)); } catch { /* já não existe */ } }
+export function agenteEsperandoPergunta(id: string, agora: number = Date.now()): boolean {
+  if (!ID.test(id)) return false;
+  try { return agora - statSync(esperaDe(id)).mtimeMs < ESPERA_PERGUNTA_VALE_MS; } catch { return false; }
 }

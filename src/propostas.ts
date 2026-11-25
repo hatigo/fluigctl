@@ -15,12 +15,17 @@ import { ErroFluigctl } from './errors.js';
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/propostas/<id>.json` (arquivo 0600, pasta 0700). É um trilho para agentes que cooperam, não uma
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
  */
-export type TipoDeProposta = 'publicar' | 'solicitacao';
+export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao';
 /** `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. */
 export type EstadoDaProposta = 'pendente' | 'executada' | 'falhou' | 'recusada' | 'ajuste';
 
 export interface PedidoDePublicacao { itens: string[]; desde?: string }
 export interface PedidoDeSolicitacao { acao: 'mover' | 'cancelar'; numero: number; para?: number; de?: number; comentario?: string }
+export interface PedidoDeGrupo { acao: 'criar' | 'adicionar-membro'; grupo: string; descricao?: string; login?: string }
+export interface PedidoDeVersao { acao: 'liberar'; processId: string }
+export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao;
+
+export const MAX_MOTIVO = 500;
 
 export interface Proposta {
   id: string;
@@ -32,7 +37,9 @@ export interface Proposta {
   tipo: TipoDeProposta;
   /** Uma linha, para a lista: o que se quer fazer. */
   titulo: string;
-  pedido: PedidoDePublicacao | PedidoDeSolicitacao;
+  /** Por que o agente está propondo isto (mostrado no card para a pessoa revisar). */
+  motivo?: string;
+  pedido: PedidoDaProposta;
   /** Item -> impressão digital do que seria publicado, no momento da proposta. */
   digitais: Record<string, string>;
   estado: EstadoDaProposta;
@@ -70,7 +77,7 @@ function gravar(p: Proposta): void {
   chmodSync(alvo, 0o600);
 }
 
-const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
+const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
 
 export function lerProposta(id: string): Proposta | undefined {
   if (!ID.test(id)) return undefined;
@@ -86,7 +93,9 @@ export function listarPropostas(): Proposta[] {
 }
 
 export function criarProposta(dados: Omit<Proposta, 'id' | 'criadaEm' | 'estado'>): Proposta {
-  const p: Proposta = { ...dados, id: randomBytes(4).toString('hex'), criadaEm: new Date().toISOString(), estado: 'pendente' };
+  const motivo = dados.motivo?.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, ' ').trim().slice(0, MAX_MOTIVO);
+  const { motivo: _m, ...resto } = dados;
+  const p: Proposta = { ...resto, ...(motivo ? { motivo } : {}), id: randomBytes(4).toString('hex'), criadaEm: new Date().toISOString(), estado: 'pendente' };
   gravar(p);
   // Poucas e recentes: as decididas mais velhas saem quando passa do limite.
   const todas = listarPropostas();

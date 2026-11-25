@@ -4,7 +4,7 @@
  * textContent. Enquanto a aba está aberta pergunta ao servidor local a cada 3 s só pelo que veio depois; fechada, a cada 10 s, só para
  * avisar no menu quantas coisas o agente fez desde a última vez que você olhou.
  */
-export function initAtividade({ $, api, ehProducao }) {
+export function initAtividade({ $, api, ehProducao, projeto }) {
   const MAX = 500;
   const ABERTA_MS = 3000, FECHADA_MS = 10_000;
   let entradas = [], posicao, geracao, timer = null, aberta = false, pausada = false, lendo = false, novasDoAgente = 0;
@@ -23,8 +23,9 @@ export function initAtividade({ $, api, ehProducao }) {
   const escreve = (e) => e.efeito !== 'leitura' && e.efeito !== 'sessao' && !e.simulacao;
 
   function visiveis() {
-    const quem = $('atv-quem').value, soEscritas = $('atv-escritas').checked, soErros = $('atv-erros').checked;
-    return entradas.filter((e) => (!quem || e.ator === quem) && (!soEscritas || escreve(e)) && (!soErros || e.estado === 'erro'));
+    const quem = $('atv-quem').value, soEscritas = $('atv-escritas').checked, soErros = $('atv-erros').checked, soProjeto = !!$('atv-projeto')?.checked;
+    const atual = projeto?.();
+    return entradas.filter((e) => (!quem || e.ator === quem) && (!soEscritas || escreve(e)) && (!soErros || e.estado === 'erro') && (!soProjeto || !atual || e.projeto === atual));
   }
 
   function linha(e) {
@@ -87,7 +88,7 @@ export function initAtividade({ $, api, ehProducao }) {
     }, aberta ? ABERTA_MS : FECHADA_MS);
   }
 
-  for (const id of ['atv-quem', 'atv-escritas', 'atv-erros']) $(id).addEventListener('change', render);
+  for (const id of ['atv-quem', 'atv-escritas', 'atv-erros', 'atv-projeto']) $(id)?.addEventListener('change', render);
   $('atv-pausa').addEventListener('click', () => {
     pausada = !pausada; $('atv-pausa').textContent = pausada ? 'Retomar' : 'Pausar'; $('atv-pausa').setAttribute('aria-pressed', String(pausada));
     if (!pausada) void ler(); else render();
@@ -96,6 +97,8 @@ export function initAtividade({ $, api, ehProducao }) {
   void ler(); agendar();
 
   return {
+    recarregar() { if (!(aberta && pausada)) void ler(); },
+    contextChanged() { if (aberta) render(); },
     show() { aberta = true; novasDoAgente = 0; avisarNoMenu(); render(); void ler(); agendar(); },
     hide() { aberta = false; agendar(); },
   };

@@ -39,6 +39,11 @@ async function fixture(t: test.TestContext, falhaNoDataset = false) {
     rm: { servers: { directory: config } }, sqlHistory: { directory: join(home, 'hist') }, history: { directory: join(home, 'operations') },
     mudancas: { push: { dataset: dataset as never } },
     acoes: { mover: mover as never, cancelar: cancelar as never, ler: ler as never },
+    propostas: {
+      criarGrupo: (async (_o: unknown, grupo: string, _d: string, dry: boolean) => { chamadas.push(`grupo ${grupo} ${dry ? 'dry' : 'real'}`); return { criado: !dry, jaExistia: false }; }) as never,
+      adicionarMembro: (async (_o: unknown, grupo: string, login: string, dry: boolean) => { chamadas.push(`membro ${grupo}:${login} ${dry ? 'dry' : 'real'}`); return { colleagueId: 'u1', adicionado: !dry, jaEstava: false }; }) as never,
+      liberarVersao: (async (_o: unknown, processId: string, dry: boolean) => { chamadas.push(`liberar ${processId} ${dry ? 'dry' : 'real'}`); return { versao: 4, liberada: !dry, mensagem: 'OK' }; }) as never,
+    },
   });
   const url = new URL(app.url), headers = { authorization: `Bearer ${url.hash.slice(1)}` };
   const post = (caminho: string, corpo: unknown, extra: Record<string, string> = {}) => fetch(url.origin + caminho, { method: 'POST', headers: { ...headers, origin: url.origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
@@ -53,7 +58,7 @@ async function fixture(t: test.TestContext, falhaNoDataset = false) {
   const contexto = async () => ({ 'x-fluigctl-context': (await (await get('/api/context')).json()).revision as string });
   const proporDataset = (servidor = 'hml') => criarProposta({ ator: 'agente', projeto: root, servidor, tipo: 'publicar', titulo: `Publicar dataset datasets/dsA.js em ${servidor}`, pedido: { itens: ['dataset:datasets/dsA.js'] }, digitais: { 'dataset:datasets/dsA.js': digitalDoItem(root, root, 'dataset:datasets/dsA.js') } });
   const proporMover = (servidor = 'hml') => criarProposta({ ator: 'agente', projeto: root, servidor, tipo: 'solicitacao', titulo: `Mover a solicitação 77 em ${servidor}`, pedido: { acao: 'mover', numero: 77, para: 7, de: 8, comentario: 'refaturar' }, digitais: {} });
-  return { post, cadastrar, contexto, chamadas, root, escreve, proporDataset, proporMover };
+  return { post, get, origin: url.origin, headers, cadastrar, contexto, chamadas, root, escreve, proporDataset, proporMover };
 }
 
 test('propostas na tela: listar, simular não escreve, aprovar executa pelo caminho de sempre e fecha a proposta', async (t) => {
@@ -218,4 +223,62 @@ test('propostas na tela: a lista diz se o agente está esperando a decisão, e l
   assert.equal((await h.post('/api/propostas/limpar', { x: 1 })).status, 400);
   assert.deepEqual(await (await h.post('/api/propostas/limpar', {})).json(), { removidas: 1 });
   assert.deepEqual((await lista()).map((x) => x.id), [a.id], 'a pendente continua');
+});
+
+test('propostas v2 na tela: revisão (lint + diff), arquivo commitado, grupo, versão, política na UI e SSE (/api/events)', async (t) => {
+  const h = await fixture(t);
+  const cfgAntes = process.env['XDG_CONFIG_HOME'];
+  process.env['XDG_CONFIG_HOME'] = join(h.root, '..', 'cfg-pol');
+  t.after(() => { if (cfgAntes === undefined) delete process.env['XDG_CONFIG_HOME']; else process.env['XDG_CONFIG_HOME'] = cfgAntes; });
+
+  const lista = await h.cadastrar('prod', true); const ctx = await h.contexto();
+  h.escreve('datasets/dsA.js', 'const fn = () => 1;\n');
+  const p = h.proporDataset('prod');
+
+  // Revisão traz lint e diff do arquivo proposto.
+  const rev = await (await h.post('/api/propostas/revisao', { id: p.id }, ctx)).json();
+  assert.deepEqual(rev.arquivos, ['datasets/dsA.js']);
+  assert.ok(rev.lint.erros >= 1, 'ES6 arrow detectado no lint da revisão');
+  assert.match(rev.diff, /datasets\/dsA\.js/);
+
+  // Arquivo commitado também pode ser simulado e executado via proposta.
+  execFileSync('git', ['-C', h.root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A'], { stdio: 'pipe' });
+  execFileSync('git', ['-C', h.root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'commitado'], { stdio: 'pipe' });
+  const simCommit = await (await h.post('/api/propostas/executar', { id: p.id, server: 'prod', revision: lista.revision, simular: true }, ctx)).json();
+  assert.equal(simCommit.resultados[0].estado, 'ok');
+
+  // Grupo e liberação de versão: simulam e executam (com senha em produção).
+  const pg = criarProposta({ ator: 'agente', projeto: h.root, servidor: 'prod', tipo: 'grupo', titulo: 'Criar grupo suporte', pedido: { acao: 'criar', grupo: 'suporte' }, digitais: {} });
+  const simG = await (await h.post('/api/propostas/executar', { id: pg.id, server: 'prod', revision: lista.revision, simular: true }, ctx)).json();
+  assert.match(simG.resumo, /seria criado/);
+  assert.equal((await h.post('/api/propostas/executar', { id: pg.id, server: 'prod', revision: lista.revision, simular: false }, ctx)).status, 400, 'prod exige senha');
+  const okG = await (await h.post('/api/propostas/executar', { id: pg.id, server: 'prod', revision: lista.revision, simular: false, senha: SENHA }, ctx)).json();
+  assert.equal(okG.proposta.estado, 'executada');
+
+  const pv = criarProposta({ ator: 'agente', projeto: h.root, servidor: 'prod', tipo: 'versao', titulo: 'Liberar processo p', pedido: { acao: 'liberar', processId: 'p' }, digitais: {} });
+  const okV = await (await h.post('/api/propostas/executar', { id: pv.id, server: 'prod', revision: lista.revision, simular: false, senha: SENHA }, ctx)).json();
+  assert.equal(okV.proposta.estado, 'executada');
+  assert.ok(h.chamadas.includes('grupo suporte dry') && h.chamadas.includes('grupo suporte real') && h.chamadas.includes('liberar p real'));
+
+  // Política na UI: GET e POST com validação estrita.
+  assert.equal((await (await h.get('/api/politica')).json()).aprovacao, 'producao');
+  assert.equal((await h.post('/api/politica', { aprovacao: 'invalida' })).status, 400);
+  assert.equal((await h.post('/api/politica', { aprovacao: 'todas' }, { origin: 'http://evil.example' })).status, 403);
+  const pol = await (await h.post('/api/politica', { aprovacao: 'todas' })).json();
+  assert.equal(pol.aprovacao, 'todas');
+  assert.equal((await (await h.get('/api/politica')).json()).aprovacao, 'todas');
+
+  // SSE (/api/events): exige auth, envia comentário inicial e notifica mudanças.
+  assert.equal((await fetch(h.origin + '/api/events')).status, 401);
+  const ctrl = new AbortController();
+  const sseRes = await fetch(h.origin + '/api/events', { headers: h.headers, signal: ctrl.signal });
+  assert.equal(sseRes.status, 200);
+  assert.match(sseRes.headers.get('content-type') ?? '', /text\/event-stream/);
+  const reader = sseRes.body!.getReader(), dec = new TextDecoder();
+  const primeiro = dec.decode((await reader.read()).value);
+  assert.match(primeiro, /: conectado/);
+  await h.post('/api/politica', { aprovacao: 'producao' });
+  const evento = dec.decode((await reader.read()).value);
+  assert.match(evento, /event: estado/);
+  ctrl.abort();
 });

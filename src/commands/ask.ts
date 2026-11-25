@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 
 import { detectarAtor } from '../diario.js';
 import { ErroFluigctl } from '../errors.js';
-import { criarPergunta, lerPergunta, listarPerguntas, MAX_OPCAO, MAX_OPCOES, MAX_TEXTO, type Pergunta } from '../perguntas.js';
+import { criarPergunta, lerPergunta, limparEsperaPergunta, listarPerguntas, MAX_OPCAO, MAX_OPCOES, MAX_TEXTO, registrarEsperaPergunta, type Pergunta } from '../perguntas.js';
 import { emitirJson } from '../saida-json.js';
 
 export const USO_ASK = `  fluigctl ask "<pergunta>" [--opcoes a,b,c] [--server <nome>] [--wait [--timeout 600]] [--json]
@@ -21,7 +21,9 @@ const mostrar = (p: Pergunta): string => [`Pergunta ${p.id} · ${p.estado} · ${
 export async function esperarPergunta(id: string, timeoutS: number, esperar: (ms: number) => Promise<void> = (ms) => new Promise<void>((r) => setTimeout(r, ms))): Promise<Pergunta> {
   const fim = Date.now() + timeoutS * 1000;
   let p = atual(id);
-  while (p.estado === 'pendente' && Date.now() < fim) { await esperar(2000); p = lerPergunta(id) ?? p; }
+  try {
+    while (p.estado === 'pendente' && Date.now() < fim) { registrarEsperaPergunta(id); await esperar(2000); p = lerPergunta(id) ?? p; }
+  } finally { limparEsperaPergunta(id); }
   if (p.estado === 'pendente') throw new ErroFluigctl(`a pergunta ${id} continua sem resposta depois de ${timeoutS}s: a pessoa não respondeu`, 6);
   return p;
 }

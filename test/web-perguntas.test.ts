@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { lerDiario } from '../src/diario.js';
-import { criarPergunta, lerPergunta } from '../src/perguntas.js';
+import { criarPergunta, lerPergunta, limparEsperaPergunta, registrarEsperaPergunta } from '../src/perguntas.js';
 import { startWebApp } from '../src/web/server.js';
 
 async function fixture(t: test.TestContext) {
@@ -27,8 +27,12 @@ async function fixture(t: test.TestContext) {
 test('perguntas na tela: listar, responder com uma opção ou texto, dispensar, e nada se decide duas vezes', async (t) => {
   const h = await fixture(t);
   const a = h.perguntar(), b = h.perguntar({ texto: 'Pode mexer no formulário?' }), c = h.perguntar({ texto: 'Uma terceira' });
+  registrarEsperaPergunta(a.id);
   const ls = await (await h.post('listar', {})).json();
   assert.deepEqual(ls.perguntas.map((x: { id: string }) => x.id).sort(), [a.id, b.id, c.id].sort());
+  assert.equal(ls.perguntas.find((x: { id: string }) => x.id === a.id).agenteEsperando, true);
+  assert.equal(ls.perguntas.find((x: { id: string }) => x.id === b.id).agenteEsperando, false);
+  limparEsperaPergunta(a.id);
   const r = await (await h.post('responder', { id: a.id, resposta: 'hml' })).json();
   assert.deepEqual([r.pergunta.estado, r.pergunta.resposta], ['respondida', 'hml']);
   assert.equal(lerPergunta(a.id)!.estado, 'respondida');

@@ -1,7 +1,8 @@
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 
-import { changedArtifacts, comandoSugerido, type Artefato } from '../commands/changed.js';
+import { changedArtifacts, classificar, comandoSugerido, type Artefato } from '../commands/changed.js';
 import { pushDataset, type ResultadoPushDataset } from '../commands/push-dataset.js';
 import { pushDiagram, type ResultadoPushDiagram } from '../commands/push-diagram.js';
 import { pushForm, type ResultadoPushForm } from '../commands/push-form.js';
@@ -130,10 +131,11 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
     },
 
     /** Simula (não escreve) ou publica os itens escolhidos, na ordem. A publicação em produção exige a senha digitada. */
-    async executar(project: Projeto, body: unknown) {
+    async executar(project: Projeto, body: unknown, opcoes: { permitirCommitados?: boolean } = {}) {
       const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha', 'pastas', 'novos']);
       if (typeof b['simular'] !== 'boolean') return fail(400, 'Diga se é só simulação.');
       const simular = b['simular'];
+      const permitirCommitados = opcoes.permitirCommitados === true;
       if (!Array.isArray(b['itens']) || b['itens'].length < 1 || b['itens'].length > 100 || b['itens'].some((i) => typeof i !== 'string' || i.length > 500)) return fail(400, 'Escolha de 1 a 100 itens.');
       const escolhidos = new Set(b['itens'] as string[]);
       // Pasta de destino de cada formulário novo: id do item -> documentId da pasta no servidor.
@@ -177,6 +179,16 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
       ocupada = true;
       try {
         const { raiz, itens } = lista(project, desdeDe(b['desde']), String(b['server']));
+        if (permitirCommitados) {
+          const baseRef = desdeDe(b['desde']) ?? 'HEAD';
+          for (const id of escolhidos) {
+            if (itens.some((x) => x.item.id === id)) continue;
+            const a = artefatoDoDiscoPorId(raiz, id, baseRef);
+            const item = a ? itemDe(a, String(b['server'])) : undefined;
+            if (a && item) itens.push({ a, item });
+          }
+          itens.sort((x, y) => x.item.ordem - y.item.ordem || x.item.rotulo.localeCompare(y.item.rotulo));
+        }
         const faltando = [...escolhidos].filter((id) => !itens.some((x) => x.item.id === id));
         if (faltando.length) return fail(409, 'Algum item escolhido não está mais entre as mudanças. Atualize a lista.');
         const naoSuportado = itens.filter((x) => escolhidos.has(x.item.id) && !x.item.suportado);
@@ -213,6 +225,26 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
 }
 
 interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string; pasta: number | undefined; novo: OpcoesDoNovo; pastas: PastasDeps; conferido: boolean }
+
+/** Resolve um item `tipo:caminho` já commitado no disco (usado quando uma proposta inclui artefatos fora do working tree). */
+function artefatoDoDiscoPorId(raiz: string, id: string, base: string): Artefato | undefined {
+  const i = id.indexOf(':');
+  if (i <= 0) return undefined;
+  const tipo = id.slice(0, i), alvo = id.slice(i + 1).replace(/\/+$/, '');
+  if (!alvo || /\.\./.test(alvo)) return undefined;
+  if (tipo === 'process') {
+    const pasta = join(raiz, 'workflow', 'scripts');
+    if (!existsSync(pasta)) return undefined;
+    const scripts = readdirSync(pasta).filter((n) => n.endsWith('.js')).map((n) => `workflow/scripts/${n}`);
+    return classificar(raiz, scripts, base).find((a) => a.tipo === 'process' && a.processId === alvo);
+  }
+  const abs = join(raiz, alvo);
+  if (!existsSync(abs)) return undefined;
+  const arquivos = statSync(abs).isDirectory()
+    ? readdirSync(abs).sort().filter((n) => n !== '.metadata' && n !== 'node_modules' && !n.startsWith('.')).map((n) => `${alvo}/${n}`)
+    : [alvo];
+  return classificar(raiz, arquivos, base).find((a) => a.tipo === tipo && (a.tipo === 'form' || a.tipo === 'widget' || a.tipo === 'layout' ? a.pasta === alvo : 'arquivo' in a && a.arquivo === alvo));
+}
 
 /** Um artefato: chama o mesmo código do `push` do terminal, com `dryRun` na simulação, e resume o que aconteceria (ou aconteceu). */
 async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<string> {

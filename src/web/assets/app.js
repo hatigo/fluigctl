@@ -1644,7 +1644,40 @@ import { initArtifactPublisher } from '/artifacts.js';
   apisRmArea = initApis({ $, api, conexao: () => $('rmf-server').value, prefixo: 'apisrm', rota: '/api/rm/apis', servidores: () => api('/api/rm/servers'), opcaoCli: 'rm', rotuloConexao: 'Conexão RM' });
   $('rmf-server').addEventListener('change', () => apisRmArea?.contextChanged());
   pendentesArea = initPendentes({ $, api, conexao: () => workspace?.server, projeto: () => workspace?.project.path });
-  atividadeArea = initAtividade({ $, api, ehProducao: (nome) => !!catalogServers?.servers.find((s) => s.name === nome)?.prod });
+  atividadeArea = initAtividade({ $, api, ehProducao: (nome) => !!catalogServers?.servers.find((s) => s.name === nome)?.prod, projeto: () => workspace?.project.path });
+  // Canal SSE autenticado por cabeçalho Bearer (sem token em URL): atualiza Pendentes, Política e Atividade na hora.
+  (function ouvirEventos() {
+    let atraso = 1500;
+    async function conectar() {
+      try {
+        const res = await fetch('/api/events', { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
+        if (!res.ok || !res.body) throw new Error('sse');
+        atraso = 1500;
+        const leitor = res.body.getReader(), dec = new TextDecoder();
+        let resto = '';
+        for (;;) {
+          const { done, value } = await leitor.read();
+          if (done) break;
+          resto += dec.decode(value, { stream: true });
+          const blocos = resto.split('\n\n');
+          resto = blocos.pop() ?? '';
+          for (const bloco of blocos) {
+            const linha = bloco.split('\n').find((l) => l.startsWith('data:'));
+            if (!linha) continue;
+            try {
+              const { canal } = JSON.parse(linha.slice(5).trim());
+              if (canal === 'pendentes') pendentesArea?.recarregar();
+              else if (canal === 'atividade') atividadeArea?.recarregar();
+              else if (canal === 'politica') pendentesArea?.recarregarPolitica();
+            } catch { /* quadro ignorado */ }
+          }
+        }
+      } catch { /* fallback: o polling das abas cobre enquanto reconecta */ }
+      setTimeout(() => { if (!document.hidden) void conectar(); else document.addEventListener('visibilitychange', () => void conectar(), { once: true }); }, atraso);
+      atraso = Math.min(atraso * 2, 15_000);
+    }
+    void conectar();
+  })();
   rmArea = initRm({ $, api, askConfirmation, workspace: () => workspace, session: token, onActivity: contextActivity, contextReady: () => !!workspace && !contextBusy && !importArea?.blocks(), onReceiptClose: returnFromOperationReceipt });
   importArea = initDatasetImport({ $, api, askConfirmation, workspace: () => workspace, session: token,
     ready: () => !!workspace && !contextBusy && !fileBusy && !catalogBusy && !serverBusy && !exportBusy && !exportUnresolved && !rmArea?.blocksContext(),

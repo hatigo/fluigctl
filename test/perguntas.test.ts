@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { comandoAsk, comandoQuestions, esperarPergunta } from '../src/commands/ask.js';
-import { arquivarPerguntasDecididas, criarPergunta, lerPergunta, listarPerguntas, pastaDasPerguntas, responderPergunta } from '../src/perguntas.js';
+import { agenteEsperandoPergunta, arquivarPerguntasDecididas, criarPergunta, ESPERA_PERGUNTA_VALE_MS, lerPergunta, limparEsperaPergunta, listarPerguntas, pastaDasPerguntas, registrarEsperaPergunta, responderPergunta } from '../src/perguntas.js';
 
 function estadoNovo(t: test.TestContext): string {
   const antes = process.env['XDG_STATE_HOME'];
@@ -43,12 +43,19 @@ test('perguntas: criar, listar (pendentes primeiro), responder uma vez só, perm
   void writeFileSync;
 });
 
-test('esperarPergunta: devolve quando a pessoa decide e dá o código 6 quando o tempo acaba', async (t) => {
+test('esperarPergunta: devolve quando a pessoa decide, mantém sinal de espera vivo e dá código 6 quando o tempo acaba', async (t) => {
   estadoNovo(t);
   const p = nova();
-  let voltas = 0;
-  const r = await esperarPergunta(p.id, 60, async () => { if (++voltas === 2) responderPergunta(p.id, 'respondida', 'hml'); });
-  assert.deepEqual([voltas, r.estado, r.resposta], [2, 'respondida', 'hml']);
+  assert.equal(agenteEsperandoPergunta(p.id), false);
+  registrarEsperaPergunta(p.id);
+  assert.equal(agenteEsperandoPergunta(p.id), true);
+  assert.equal(agenteEsperandoPergunta(p.id, Date.now() + ESPERA_PERGUNTA_VALE_MS + 1000), false);
+  limparEsperaPergunta(p.id);
+  assert.equal(agenteEsperandoPergunta(p.id), false);
+
+  let voltas = 0, vistoVivo = false;
+  const r = await esperarPergunta(p.id, 60, async () => { vistoVivo = vistoVivo || agenteEsperandoPergunta(p.id); if (++voltas === 2) responderPergunta(p.id, 'respondida', 'hml'); });
+  assert.deepEqual([voltas, r.estado, r.resposta, vistoVivo, agenteEsperandoPergunta(p.id)], [2, 'respondida', 'hml', true, false]);
   const q = nova();
   await assert.rejects(esperarPergunta(q.id, 1, async () => { await new Promise((r2) => setTimeout(r2, 1100)); }), (e: Error & { codigo?: number }) => e.codigo === 6 && /não respondeu/.test(e.message));
   await assert.rejects(esperarPergunta('ffffffff', 1), /não achei a pergunta/);

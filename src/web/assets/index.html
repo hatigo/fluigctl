@@ -632,13 +632,20 @@
       </div>
     </section>
     <section id="pendentes-panel" role="tabpanel" aria-labelledby="pendentes-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Pendentes</h1><p>O que um agente propôs (<code>fluigctl propose</code>) ou perguntou (<code>fluigctl ask</code>) e espera você. Uma pergunta se responde com um clique ou com texto. Uma proposta não é enviada antes de você aprovar: simule para ver o que mudaria agora e aprove, recuse ou peça um ajuste (o seu comentário vai para o agente). Em produção, aprovar pede a senha digitada. Se um arquivo mudou depois da proposta, ela não pode ser aprovada.</p></div></div>
-      <p><button id="pend-nova-mensagem" type="button" class="button-small">Nova mensagem para o agente…</button> <button id="pend-limpar" type="button" class="button-small" hidden>Limpar decididas</button></p>
+      <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Pendentes</h1><p>O que um agente propôs (<code>fluigctl propose</code>) ou perguntou (<code>fluigctl ask</code>) e espera você. Uma pergunta se responde com um clique ou com texto. Uma proposta não é enviada antes de você aprovar: revise o lint/diff, simule para ver o que mudaria agora e aprove, recuse ou peça um ajuste (o seu comentário vai para o agente). Em produção, aprovar pede a senha digitada. Se um arquivo mudou depois da proposta, ela não pode ser aprovada.</p></div></div>
+      <div class="sql-bar pend-barra">
+        <label>Política do agente<select id="pend-politica" aria-label="Política de aprovação do agente"><option value="producao">Aprovar em produção (padrão)</option><option value="todas">Aprovar todos os servidores</option><option value="nenhuma">Sem propostas (só terminal em prod)</option></select></label>
+        <label class="diag-check"><input id="pend-so-projeto" type="checkbox"> Só este projeto</label>
+        <button id="pend-nova-mensagem" type="button" class="button-small">Nova mensagem para o agente…</button>
+        <button id="pend-limpar" type="button" class="button-small" hidden>Limpar decididas</button>
+      </div>
+      <p id="pend-politica-status" class="feedback" role="status" hidden></p>
       <p id="pend-resumo" class="directory-note" role="status"></p>
       <ul id="pend-lista" class="atv-lista" aria-label="Propostas dos agentes"></ul>
       <h2 class="diag-subtitle" id="pend-tarefas-titulo" hidden>Suas mensagens para o agente</h2>
+      <p id="pend-inbox-presenca" class="pend-presenca" hidden></p>
       <ul id="pend-tarefas" class="atv-lista" aria-label="Mensagens que você deixou para o agente"></ul>
-      <p id="pend-vazio" class="empty-state" hidden>Nada por aqui. Quando o agente tiver uma pergunta, ela aparece aqui. Em produção, o que o agente quiser escrever aparece aqui para você aprovar (<code>fluigctl policy --aprovacao todas</code> estende isso a todos os servidores).</p>
+      <p id="pend-vazio" class="empty-state" hidden>Nada por aqui. Quando o agente tiver uma pergunta, ela aparece aqui. Em produção, o que o agente quiser escrever aparece aqui para você aprovar (use <strong>Política do agente</strong> acima para estender a todos os servidores).</p>
     </section>
     <section id="atividade-panel" role="tabpanel" aria-labelledby="atividade-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Atividade</h1><p>O que o fluigctl fez neste computador: por agentes, por você no terminal e por esta tela. Atualiza sozinho enquanto esta aba está aberta. Só mostra o que foi feito; não guarda código nem senhas.</p></div></div>
@@ -646,6 +653,7 @@
         <label>Quem<select id="atv-quem" aria-label="Quem fez"><option value="">Todos</option><option value="agente">Agente</option><option value="humano">Você, no terminal</option><option value="tela">Esta tela</option></select></label>
         <label class="diag-check"><input id="atv-escritas" type="checkbox"> Só o que escreve</label>
         <label class="diag-check"><input id="atv-erros" type="checkbox"> Só erros</label>
+        <label class="diag-check"><input id="atv-projeto" type="checkbox"> Só este projeto</label>
         <button id="atv-pausa" type="button" class="button-small" aria-pressed="false">Pausar</button>
       </div>
       <p id="atv-resumo" class="directory-note" role="status"></p>

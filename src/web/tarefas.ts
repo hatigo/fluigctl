@@ -1,5 +1,5 @@
 import { registrar as registrarNoDiario } from '../diario.js';
-import { cancelarTarefa, criarTarefa, lerTarefa, listarTarefas, MAX_ANEXO, MAX_TEXTO, type Tarefa, type TipoDeTarefa } from '../tarefas.js';
+import { agenteEsperandoInbox, cancelarTarefa, criarTarefa, lerTarefa, listarTarefas, MAX_ANEXO, MAX_TEXTO, type Tarefa, type TipoDeTarefa } from '../tarefas.js';
 import { ProjectError, type openProject } from './project.js';
 
 /**
@@ -20,7 +20,7 @@ const TIPOS = ['investigar', 'revisar', 'nota'];
 export function tarefasDaTela() {
   const diario = (t: Tarefa, acao: string): void => registrarNoDiario({ ator: 'tela', comando: `Mensagem para o agente · ${acao}`, efeito: 'leitura', simulacao: false, ...(t.contexto.servidor ? { servidor: t.contexto.servidor } : {}), projeto: t.contexto.projeto, args: t.id, estado: 'ok', mensagem: `${t.tipo}: ${t.texto.slice(0, 100)}` });
   return {
-    listar(body: unknown) { so(body, []); return { tarefas: listarTarefas() }; },
+    listar(body: unknown) { so(body, []); return { tarefas: listarTarefas(), agenteEsperando: agenteEsperandoInbox() }; },
 
     criar(project: Projeto, body: unknown) {
       const b = so(body, ['tipo', 'texto', 'servidor', 'solicitacao', 'arquivo', 'anexo']);

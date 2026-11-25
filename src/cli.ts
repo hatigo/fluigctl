@@ -1809,6 +1809,21 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
     }
     return `fluigctl propose ${limpos.join(' ')}`;
   }
+  if (comando === 'group add' || comando === 'group add-member' || comando === 'process release') {
+    const limpos: string[] = [];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === '--server' || a === '-s' || (comando === 'group add' && a === '--description')) {
+        if (argv[i + 1] === undefined) return undefined;
+        limpos.push(a, argv[++i]!);
+        continue;
+      }
+      if (/^--server=/.test(a) || (comando === 'group add' && /^--description=/.test(a)) || a === '--json') { limpos.push(a); continue; }
+      if (a.startsWith('-')) return undefined;
+      limpos.push(a);
+    }
+    return `fluigctl propose ${limpos.join(' ')}`;
+  }
   return undefined;
 }
 

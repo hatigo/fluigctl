@@ -42,11 +42,25 @@ const MAX_BYTES_DO_ARQUIVO = 1_000_000;
 const MANTER_AO_ENXUGAR = 1000;
 const MAX_BYTES_DA_LINHA = 3500;
 
-/** Quem está chamando: `FLUIGCTL_ATOR` manda; o Claude Code se anuncia; sem terminal na entrada é um agente ou um script. */
+/** Variáveis de ambiente que agentes e runners de automação definem, mesmo quando rodam dentro de um PTY. */
+export const VARIAVEIS_DE_AGENTE = [
+  'CLAUDECODE',
+  'CURSOR_AGENT',
+  'CODEX_CI',
+  'CODEX_SANDBOX',
+  'GEMINI_CLI',
+  'ANTIGRAVITY_AGENT',
+  'OPENCODE',
+  'AIDER',
+  'WINDSURF_AGENT',
+  'CI',
+] as const;
+
+/** Quem está chamando: `FLUIGCTL_ATOR` manda; agentes e CI se anunciam por ambiente; sem terminal na entrada é um agente ou um script. */
 export function detectarAtor(ambiente: NodeJS.ProcessEnv = process.env, stdinEhTerminal: boolean = !!process.stdin.isTTY): Ator {
   const forcado = ambiente['FLUIGCTL_ATOR'];
   if (forcado === 'agente' || forcado === 'humano') return forcado;
-  if (ambiente['CLAUDECODE']) return 'agente';
+  if (VARIAVEIS_DE_AGENTE.some((k) => { const v = ambiente[k]; return typeof v === 'string' && v.length > 0 && v !== '0' && v.toLowerCase() !== 'false'; })) return 'agente';
   return stdinEhTerminal ? 'humano' : 'agente';
 }
 

@@ -10,13 +10,19 @@
  */
 export function initPendentes({ $, api, conexao, projeto }) {
   const ABERTA_MS = 4000, FECHADA_MS = 10_000, VISIVEIS = 5;
-  let propostas = [], perguntas = [], tarefas = [], timer = null, aberta = false, lendo = false, catalogo = null, todasDecididas = false, confirmandoLimpeza = false;
+  const tituloBase = document.title;
+  let propostas = [], perguntas = [], tarefas = [], inboxVivo = false, timer = null, aberta = false, lendo = false, catalogo = null, todasDecididas = false, confirmandoLimpeza = false;
   const simulado = new Map(); // id -> { ok, texto, producao } da última simulação desta tela
+  const revisoes = new Map(); // id -> resultado de /api/propostas/revisao
 
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
   const ESTADO = { pendente: 'Aguardando você', executada: 'Executada', falhou: 'Falhou', recusada: 'Recusada', ajuste: 'Ajuste pedido', respondida: 'Respondida', dispensada: 'Dispensada' };
   const QUEM = { agente: 'Agente', humano: 'Você, no terminal', tela: 'Tela' };
   const ehProducao = (nome) => !!catalogo?.servers.find((s) => s.name === nome)?.prod;
+  const mesmoProjeto = (p) => {
+    const atual = projeto?.();
+    return !atual || !p || p === atual;
+  };
   const quando = (iso) => {
     const ms = Date.now() - new Date(iso).getTime();
     if (!Number.isFinite(ms) || ms < 0) return iso;
@@ -25,10 +31,11 @@ export function initPendentes({ $, api, conexao, projeto }) {
 
   async function revisao() { if (!catalogo) catalogo = await api('/api/servers'); return catalogo.revision; }
 
-  /** O que a simulação diz, em texto: um item por linha (publicar) ou o plano da solicitação. */
+  /** O que a simulação diz, em texto: um item por linha (publicar) ou o plano da solicitação/grupo/versão. */
   function textoDaSimulacao(p, r) {
     // O resumo de um item que dá certo já diz "seria ..."; o que não dá certo ganha o motivo na frente.
     if (p.tipo === 'publicar') return r.resultados.map((x) => `${{ ok: '', erro: 'Falhou · ', 'nao-executado': 'Não executado · ', pasta: 'Falta a pasta · ' }[x.estado] ?? `${x.estado} · `}${x.rotulo}: ${x.resumo}`).join('\n');
+    if (p.tipo === 'grupo' || p.tipo === 'versao') return r.resumo || p.titulo;
     if (r.acao === 'cancelar') return `Cancelar a solicitação ${r.numero} (${r.processId} v${r.versao}).\nCancelar é definitivo: o motivo fica no histórico.`;
     return `Solicitação ${r.numero}\nDe: "${r.de.nome}" (estado ${r.de.estado}, com ${r.de.responsavel || 'ninguém'})\nPara: etapa ${r.para}${r.assumida ? '\nAntes de mover, assume a tarefa do grupo.' : ''}`;
   }
@@ -86,6 +93,7 @@ export function initPendentes({ $, api, conexao, projeto }) {
     meta.append(el('span', '', `${QUEM[p.ator] || p.ator} · ${quando(p.criadaEm)}`), el('span', 'badge', p.servidor));
     if (ehProducao(p.servidor)) { const prod = el('span', 'badge', 'PRODUÇÃO'); prod.dataset.tone = 'warning'; meta.append(prod); }
     li.append(meta);
+    if (p.motivo) li.append(el('p', 'pend-motivo', `Motivo: ${p.motivo}`));
     if (p.estado === 'pendente') {
       const vivo = !!p.agenteEsperando;
       const presenca = el('p', 'pend-presenca', vivo ? 'O agente está esperando sua decisão e recebe a resposta na hora.' : 'O agente não está esperando agora. Se você pedir ajuste, o texto fica na caixa dele e você pode copiá-lo para colar no terminal.');
@@ -95,6 +103,41 @@ export function initPendentes({ $, api, conexao, projeto }) {
       const d = el('details', 'pend-itens'); d.append(el('summary', '', `Ver os ${p.pedido.itens.length} itens`));
       const ul = el('ul'); for (const id of p.pedido.itens) { const x = nomeDoItem(id); const i = el('li'); i.append(el('span', 'pend-item-tipo', x.tipo), document.createTextNode(` ${x.caminho}`)); ul.append(i); }
       d.append(ul); li.append(d);
+    }
+    if (p.tipo === 'publicar' && p.estado === 'pendente' && (!p.projeto || projeto() === p.projeto)) {
+      const rev = el('details', 'pend-revisao');
+      rev.append(el('summary', '', 'Revisar lint e diff'));
+      const corpo = el('div', 'pend-revisao-corpo');
+      const pintarRevisao = (dados) => {
+        corpo.replaceChildren();
+        const resumoLint = el('strong', '', dados.lint.erros || dados.lint.avisos ? `Lint: ${dados.lint.erros} erro(s), ${dados.lint.avisos} aviso(s)` : 'Lint: nenhum problema encontrado');
+        corpo.append(resumoLint);
+        if (dados.lint.achados.length) {
+          const ul = el('ul', 'pend-lint-lista');
+          for (const a of dados.lint.achados) ul.append(el('li', '', `${a.arquivo}:${a.linha} · ${a.severidade} · ${a.regra} · ${a.mensagem}`));
+          if (dados.lint.truncado) ul.append(el('li', '', 'Há mais achados: veja em Qualidade.'));
+          corpo.append(ul);
+        }
+        if (dados.diff) {
+          const pre = el('pre', 'diag-log pend-diff', dados.diff + (dados.diffTruncado ? '\n… (diff cortado)' : ''));
+          pre.tabIndex = 0;
+          corpo.append(pre);
+        } else {
+          corpo.append(el('p', 'directory-note', 'Sem diff pendente no git para estes arquivos (já commitados ou fora do working tree).'));
+        }
+      };
+      if (revisoes.has(p.id)) pintarRevisao(revisoes.get(p.id));
+      rev.addEventListener('toggle', async () => {
+        if (!rev.open || revisoes.has(p.id)) return;
+        corpo.textContent = 'Carregando lint e diff…';
+        try {
+          const dados = await api('/api/propostas/revisao', { method: 'POST', body: { id: p.id } });
+          revisoes.set(p.id, dados);
+          pintarRevisao(dados);
+        } catch (erro) { corpo.textContent = erro.message; }
+      });
+      rev.append(corpo);
+      li.append(rev);
     }
     if (p.estado !== 'pendente') {
       if (p.resultado) li.append(el(p.estado === 'falhou' ? 'div' : 'p', p.estado === 'falhou' ? 'atv-erro' : 'pend-resultado', `${p.estado === 'recusada' ? 'Motivo' : p.estado === 'ajuste' ? 'Ajuste pedido' : 'Resultado'}: ${p.resultado}`));
@@ -192,6 +235,12 @@ export function initPendentes({ $, api, conexao, projeto }) {
     meta.append(el('span', '', `${QUEM[q.ator] || q.ator} · ${quando(q.criadaEm)}`));
     if (q.servidor) meta.append(el('span', 'badge', q.servidor));
     li.append(meta);
+    if (q.estado === 'pendente') {
+      const vivo = !!q.agenteEsperando;
+      const presenca = el('p', 'pend-presenca', vivo ? 'O agente está aguardando sua resposta agora.' : 'O agente não está em espera ativa no momento (ele lê a resposta quando consultar).');
+      presenca.dataset.vivo = String(vivo);
+      li.append(presenca);
+    }
     if (q.estado !== 'pendente') {
       li.append(el('p', 'directory-note', q.estado === 'respondida' ? `Sua resposta: ${q.resposta}` : 'Você dispensou esta pergunta.'));
       return li;
@@ -257,11 +306,18 @@ export function initPendentes({ $, api, conexao, projeto }) {
   const emUso = () => !!document.activeElement?.closest?.('#pend-lista input');
 
   /** Propostas e perguntas juntas: o que espera você primeiro, e dentro de cada grupo o mais novo. */
-  const itens = () => [...propostas.map((x) => ({ tipo: 'proposta', x })), ...perguntas.map((x) => ({ tipo: 'pergunta', x }))]
-    .sort((a, b) => Number(b.x.estado === 'pendente') - Number(a.x.estado === 'pendente') || b.x.criadaEm.localeCompare(a.x.criadaEm));
+  const filtrarProjeto = () => !!$('pend-so-projeto')?.checked;
+  const itens = () => {
+    const soEste = filtrarProjeto();
+    return [
+      ...propostas.filter((x) => !soEste || mesmoProjeto(x.projeto)).map((x) => ({ tipo: 'proposta', x })),
+      ...perguntas.filter((x) => !soEste || mesmoProjeto(x.projeto)).map((x) => ({ tipo: 'pergunta', x })),
+    ].sort((a, b) => Number(b.x.estado === 'pendente') - Number(a.x.estado === 'pendente') || b.x.criadaEm.localeCompare(a.x.criadaEm));
+  };
 
   function render(forcar = false) {
     const todos = itens(), pendentes = todos.filter((i) => i.x.estado === 'pendente').length;
+    const totalPendentesGlobal = propostas.filter((x) => x.estado === 'pendente').length + perguntas.filter((x) => x.estado === 'pendente').length;
     $('pend-resumo').textContent = todos.length ? `${pendentes} aguardando você · ${todos.length - pendentes} decidida(s)` : 'Nada por aqui ainda.';
     $('pend-vazio').hidden = todos.length > 0;
     // Redesenhar enquanto a pessoa digita (senha, comentário ou resposta) apagaria o que ela digitou.
@@ -284,9 +340,28 @@ export function initPendentes({ $, api, conexao, projeto }) {
       $('pend-lista').replaceChildren(...nos);
     }
     const menu = $('pend-novas');
-    menu.textContent = pendentes ? `${pendentes} aguardando você` : '';
-    $('pend-tarefas-titulo').hidden = tarefas.length === 0;
-    $('pend-tarefas').replaceChildren(...tarefas.map(cardDeTarefa));
+    menu.textContent = totalPendentesGlobal ? `${totalPendentesGlobal} aguardando você` : '';
+    document.title = totalPendentesGlobal > 0 ? `(${totalPendentesGlobal}) ${tituloBase}` : tituloBase;
+    const soEste = filtrarProjeto();
+    const tarefasVisiveis = tarefas.filter((t) => !soEste || mesmoProjeto(t.contexto?.projeto));
+    $('pend-tarefas-titulo').hidden = tarefasVisiveis.length === 0;
+    const inboxEl = $('pend-inbox-presenca');
+    if (inboxEl) {
+      inboxEl.hidden = !inboxVivo && tarefasVisiveis.length === 0;
+      inboxEl.dataset.vivo = String(inboxVivo);
+      inboxEl.textContent = inboxVivo ? 'Há um agente escutando a caixa de entrada (fluigctl inbox wait): mensagens novas chegam na hora.' : '';
+      if (!inboxVivo) inboxEl.hidden = true;
+    }
+    $('pend-tarefas').replaceChildren(...tarefasVisiveis.map(cardDeTarefa));
+  }
+
+  async function lerPoliticaTela() {
+    const sel = $('pend-politica');
+    if (!sel) return;
+    try {
+      const p = await api('/api/politica');
+      sel.value = p.aprovacao;
+    } catch { /* segue com o valor atual */ }
   }
 
   /** `forcar`: depois de uma ação da pessoa o cartão muda de estado, mesmo com o foco ainda num campo dele. */
@@ -296,7 +371,7 @@ export function initPendentes({ $, api, conexao, projeto }) {
     try {
       catalogo = await api('/api/servers');
       const [pr, pe, ta] = await Promise.all([api('/api/propostas/listar', { method: 'POST', body: {} }), api('/api/perguntas/listar', { method: 'POST', body: {} }), api('/api/tarefas/listar', { method: 'POST', body: {} })]);
-      propostas = pr.propostas; perguntas = pe.perguntas; tarefas = ta.tarefas; render(forcar);
+      propostas = pr.propostas; perguntas = pe.perguntas; tarefas = ta.tarefas; inboxVivo = !!ta.agenteEsperando; render(forcar);
     } catch { /* a lista é só leitura: a tela segue sem ela */ }
     finally { lendo = false; }
   }
@@ -306,6 +381,19 @@ export function initPendentes({ $, api, conexao, projeto }) {
     timer = setTimeout(async () => { if (document.visibilityState === 'visible') await ler(); agendar(); }, aberta ? ABERTA_MS : FECHADA_MS);
   }
 
+  $('pend-so-projeto')?.addEventListener('change', () => render(true));
+  $('pend-politica')?.addEventListener('change', async (event) => {
+    const sel = event.currentTarget, status = $('pend-politica-status');
+    sel.disabled = true;
+    try {
+      const r = await api('/api/politica', { method: 'POST', body: { aprovacao: sel.value } });
+      sel.value = r.aprovacao;
+      if (status) { status.hidden = false; status.dataset.tone = 'success'; status.textContent = `Política atualizada para "${r.aprovacao}".`; setTimeout(() => { status.hidden = true; }, 4000); }
+    } catch (erro) {
+      await lerPoliticaTela();
+      if (status) { status.hidden = false; status.dataset.tone = 'error'; status.textContent = erro.message; }
+    } finally { sel.disabled = false; }
+  });
   // Limpar tira as decididas da lista (ficam guardadas fora da tela); pede um segundo clique para confirmar.
   $('pend-limpar').addEventListener('click', async () => {
     const b = $('pend-limpar');
@@ -319,13 +407,14 @@ export function initPendentes({ $, api, conexao, projeto }) {
     b.disabled = false; await ler(true);
   });
   $('pend-nova-mensagem').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'nota', ...(conexao() ? { servidor: conexao() } : {}) } })));
-  void ler(); agendar();
+  void lerPoliticaTela(); void ler(); agendar();
   return {
-    /** Uma mensagem acabou de ser enviada de outro lugar da tela: a lista mostra já. */
+    /** Uma mensagem acabou de ser enviada ou um evento SSE chegou: atualiza já. */
     recarregar() { void ler(true); },
-    show() { aberta = true; void ler(); agendar(); },
+    recarregarPolitica() { void lerPoliticaTela(); },
+    show() { aberta = true; void lerPoliticaTela(); void ler(); agendar(); },
     hide() { aberta = false; agendar(); },
-    /** A conexão do Contexto mudou: os botões de cada proposta dependem dela. */
-    contextChanged() { if (aberta) render(); },
+    /** A conexão ou o projeto do Contexto mudou: os botões e o filtro dependem deles. */
+    contextChanged() { revisoes.clear(); if (aberta) render(true); },
   };
 }
