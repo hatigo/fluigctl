@@ -2,10 +2,10 @@
  * Leitura do fim do server.log do Fluig, para o fluigctl (`fluigctl logs`). Instalado por
  * `fluigctl logs install`; nao edite no servidor.
  *
- * ATENCAO: sem chave nem restricao de usuario. Qualquer usuario que possa consultar datasets deste
- * servidor consegue ler o server.log, que pode ter dados de usuarios e de processos. A escolha de instalar
- * assim e de quem instala. Le so o arquivo server.log da pasta de logs do servidor (jboss.server.log.dir);
- * nenhum caminho vem de fora.
+ * Controle de acesso: exige usuario autenticado (WKUser) que seja administrador ativo do Fluig
+ * (colleague.adminUser = true) ou membro do grupo "fluigctl" (colleagueGroup). Usuarios comuns recebem
+ * STATUS=ERROR sem abrir o server.log. OPERACAO=VERSAO devolve apenas o numero da versao. Le so o arquivo
+ * server.log da pasta de logs do servidor (jboss.server.log.dir); nenhum caminho vem de fora.
  *
  * Constraints (initialValue):
  *   OPERACAO      "VERSAO" devolve so a versao deste script (coluna VERSAO).
@@ -19,7 +19,8 @@
  * (POSICAO para a proxima chamada; ROTACIONADO=1 se o arquivo foi trocado; PULADO = bytes que nao couberam em 4 MB);
  * depois, uma linha TIPO=LOG por entrada. Em falha, uma linha STATUS=ERROR / MESSAGE=<texto> (nunca lanca).
  */
-var VERSAO_FLUIGCTL_LOG = "1";
+var VERSAO_FLUIGCTL_LOG = "2";
+var GRUPO_PERMITIDO = "fluigctl";
 var LINHAS_PADRAO = 200;
 var LINHAS_MAXIMO = 5000;
 var BYTES_MAXIMO = 4 * 1024 * 1024;
@@ -36,6 +37,7 @@ function createDataset(fields, constraints, sortFields) {
             versao.addRow([VERSAO_FLUIGCTL_LOG]);
             return versao;
         }
+        verificarPermissao();
         var pasta = java.lang.System.getProperty("jboss.server.log.dir");
         if (pasta == null) throw "Nao achei a pasta de logs do servidor (jboss.server.log.dir).";
         var arquivo = new java.io.File(String(pasta), ARQUIVO_DE_LOG);
@@ -62,6 +64,42 @@ function createDataset(fields, constraints, sortFields) {
     } catch (e) {
         log.error("### dsFluigctlLog - erro: " + e);
         return datasetDeErro(e);
+    }
+}
+
+function verificarPermissao() {
+    var bruto = typeof getValue == "function" ? getValue("WKUser") : null;
+    var usuario = bruto == null ? "" : String(bruto).trim();
+    if (usuario == "") throw "Acesso negado: usuario nao identificado (WKUser vazio).";
+    if (ehAdministrador(usuario) || estaNoGrupo(usuario, GRUPO_PERMITIDO)) return;
+    throw "Acesso negado para o usuario " + usuario + ": e preciso ser administrador do Fluig ou pertencer ao grupo " + GRUPO_PERMITIDO + ".";
+}
+
+function ehAdministrador(usuario) {
+    if (typeof DatasetFactory == "undefined" || DatasetFactory == null || typeof ConstraintType == "undefined" || ConstraintType == null) return false;
+    try {
+        var c1 = DatasetFactory.createConstraint("colleaguePK.colleagueId", usuario, usuario, ConstraintType.MUST);
+        var c2 = DatasetFactory.createConstraint("active", "true", "true", ConstraintType.MUST);
+        var ds = DatasetFactory.getDataset("colleague", ["adminUser"], [c1, c2], null);
+        if (ds == null || ds.rowsCount < 1) return false;
+        var admin = ds.getValue(0, "adminUser");
+        return admin === true || String(admin).toLowerCase() == "true";
+    } catch (e) {
+        log.error("dsFluigctlLog verificar admin: " + e);
+        return false;
+    }
+}
+
+function estaNoGrupo(usuario, grupo) {
+    if (grupo == "" || typeof DatasetFactory == "undefined" || DatasetFactory == null || typeof ConstraintType == "undefined" || ConstraintType == null) return false;
+    try {
+        var c1 = DatasetFactory.createConstraint("colleagueGroupPK.colleagueId", usuario, usuario, ConstraintType.MUST);
+        var c2 = DatasetFactory.createConstraint("colleagueGroupPK.groupId", grupo, grupo, ConstraintType.MUST);
+        var ds = DatasetFactory.getDataset("colleagueGroup", null, [c1, c2], null);
+        return ds != null && ds.rowsCount > 0;
+    } catch (e) {
+        log.error("dsFluigctlLog verificar grupo: " + e);
+        return false;
     }
 }
 

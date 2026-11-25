@@ -137,8 +137,6 @@ export function classificar(raiz: string, arquivos: readonly string[], base: str
       eventosGlobais.set(partes.at(-1)!.replace(/\.js$/, ''), arquivo);
     } else if (partes[0] === 'mechanisms' && arquivo.endsWith('.js')) {
       mecanismos.set(partes.at(-1)!.replace(/\.js$/, ''), arquivo);
-    } else if (partes[0] === 'wcm' && partes[1] === 'widget' && partes.length >= 4) {
-      widgets.add(`wcm/widget/${partes[2]}`);
     } else if (partes[0] === 'wcm' && partes[1] === 'layout' && partes.length >= 4) {
       layouts.add(`wcm/layout/${partes[2]}`);
     }

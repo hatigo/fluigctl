@@ -68,6 +68,18 @@ test('digital: muda quando o arquivo muda, e some junto com ele', (t) => {
   assert.equal(digitalDoItem(proj, proj, 'dataset:datasets/naoExiste.js'), 'ausente');
   assert.match(digitalDoItem(proj, proj, 'process:p'), /^[a-f0-9]{64}$/, 'os scripts do processo contam');
   assert.equal(digitalDoItem(proj, proj, 'process:outro'), 'ausente');
+
+  // Diagrama inclui os scripts do mesmo prefixo na impressão digital; processo renomeado resolve o prefixo pelo .process.
+  mkdirSync(join(proj, 'workflow', 'diagrams'), { recursive: true });
+  writeFileSync(join(proj, 'workflow', 'diagrams', 'ArquivoAntigo.process'), '<bpmn2:BpmnProcess id="proc_renomeado" name="Renomeado"/>\n');
+  writeFileSync(join(proj, 'workflow', 'scripts', 'ArquivoAntigo.servicetask1.js'), 'function servicetask1() { return 1; }\n');
+  const digDiag = digitalDoItem(proj, proj, 'diagram:workflow/diagrams/ArquivoAntigo.process');
+  const digProc = digitalDoItem(proj, proj, 'process:proc_renomeado');
+  assert.match(digDiag, /^[a-f0-9]{64}$/);
+  assert.match(digProc, /^[a-f0-9]{64}$/, 'processo renomeado encontra os scripts pelo nome do .process');
+  writeFileSync(join(proj, 'workflow', 'scripts', 'ArquivoAntigo.servicetask1.js'), 'function servicetask1() { return 2; }\n');
+  assert.notEqual(digitalDoItem(proj, proj, 'diagram:workflow/diagrams/ArquivoAntigo.process'), digDiag, 'alterar o script invalida a digital do diagrama');
+  assert.notEqual(digitalDoItem(proj, proj, 'process:proc_renomeado'), digProc, 'alterar o script invalida a digital do processo renomeado');
 });
 
 test('política: o padrão é aprovar só produção; gravar os três valores; arquivo estragado exige aprovação em vez de abrir mão dela', (t) => {
@@ -235,4 +247,34 @@ test('pedido de ajuste: ler a proposta (show ou wait) marca a mensagem da caixa 
   assert.match(saida.join('\n'), /próximo passo: .*proponha de novo/s, 'o agente lê o que fazer em seguida');
   assert.equal(lerTarefa(t1.id)!.estado, 'lida');
   assert.equal(lerTarefa(outra.id)!.estado, 'nova', 'outras mensagens não são tocadas');
+});
+
+test('propose de subpasta normaliza projeto para a raiz do repo e aceita --since; gate não sugere propose inválido e barra pull widget --instalar-helper e sql run --rm', (t) => {
+  const { proj, rodar, estado } = projetoGit(t);
+  const cfg = join(proj, '..', 'cfg');
+  writeFileSync(join(cfg, 'fluigctl', 'rm.json'), JSON.stringify({ version: 1, rms: { 'rm-prod': { url: 'http://rm.invalid:8051/wsDataServer', username: 'u', passwordEnv: 'X_RM_SEM_USO', prod: true } } }), { mode: 0o600 });
+
+  // Rodar propose dentro de datasets/ ainda grava projeto = raiz do repositório.
+  const sub = spawnSync(process.execPath, [new URL('../../bin/fluigctl.js', import.meta.url).pathname, 'propose', 'push', 'dataset', 'dsA.js', '--server', 'hml', '--since', 'HEAD', '--json'], { cwd: join(proj, 'datasets'), env: { ...process.env, XDG_STATE_HOME: estado, XDG_CONFIG_HOME: cfg }, input: '', encoding: 'utf8' });
+  assert.equal(sub.status, 0, sub.stderr);
+  assert.equal((JSON.parse(sub.stdout) as { projeto: string }).projeto, proj);
+
+  // Push com --keep-version sugere propose limpo (sem --keep-version).
+  const form = rodar(['push', 'form', 'forms/f', '--server', 'producao', '--keep-version']);
+  assert.equal(form.status, 5);
+  assert.match(form.stderr, /fluigctl propose push form forms\/f --server producao/);
+  assert.doesNotMatch(form.stderr, /--keep-version/);
+
+  // Comandos/flags sem suporte no propose não sugerem `fluigctl propose ...` quebrado.
+  for (const cmd of [
+    ['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--create'],
+    ['group', 'add', 'suporte', '--server', 'producao'],
+    ['process', 'release', 'p', '--server', 'producao'],
+    ['pull', 'widget', 'wdgX', '--server', 'producao', '--instalar-helper'],
+    ['sql', 'run', '--rm', 'rm-prod', '--query', 'SELECT 1'],
+  ]) {
+    const r = rodar(cmd);
+    assert.equal(r.status, 5, cmd.join(' '));
+    assert.match(r.stderr, /não tem proposta no fluigctl propose/, cmd.join(' '));
+  }
 });

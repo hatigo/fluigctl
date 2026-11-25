@@ -131,7 +131,11 @@ export function initProcessos({ $, api, conexao, abrir, selectedPath, trocou, pu
     const { saida, mostrar } = conferencia(p);
     conferirBotao.addEventListener('click', async () => {
       conferirBotao.disabled = true; conferirBotao.textContent = 'Conferindo…';
-      try { const r = await api('/api/processos/conferir', { method: 'POST', body: { chave: p.chave } }); conferido.set(p.chave, r); mostrar(r); }
+      try {
+        const corpo = { chave: p.chave, ...(conexao() ? { server: conexao(), revision: await revisao() } : {}) };
+        const r = await api('/api/processos/conferir', { method: 'POST', body: corpo });
+        conferido.set(p.chave, r); mostrar(r);
+      }
       catch (erro) { saida.hidden = false; saida.textContent = erro.message; }
       finally { conferirBotao.disabled = false; conferirBotao.textContent = 'Conferir código'; }
     });

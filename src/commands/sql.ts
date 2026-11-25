@@ -19,7 +19,7 @@ export const USO_SQL = `  fluigctl sql run (--rm <nome> | --server <nome>) (--qu
       (ZZ.FLCTL.<6 letras>, uma por pessoa e máquina) e a executa. Não roda em RM de produção (é escrita);
       para ler produção, grave a consulta como sentença e use "sentence run", que é livre
       --server: no banco do Fluig, por um dataset (dsFluigctlSql) que o "sql install" instala. Esse dataset
-      não tem chave nem restrição de usuário: quem consulta datasets do servidor consegue rodar SELECT nele
+      só autoriza administradores ativos do Fluig ou membros do grupo "fluigctl"
   fluigctl sql install --server <nome> [--dry-run]
       instala (ou atualiza) o dataset dsFluigctlSql no servidor Fluig. É um dataset do próprio fluigctl e só lê:
       não pede senha, nem em produção (o "sql run --server" em produção também só lê)`;

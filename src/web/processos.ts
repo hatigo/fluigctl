@@ -193,12 +193,25 @@ export function processosDaTela(settings: ReturnType<typeof serverSettings>, opt
     },
 
     /** A conferência de código só dos arquivos de um processo (diagrama não entra: não é código). */
-    conferir(project: Projeto, body: unknown) {
+    async conferir(project: Projeto, body: unknown) {
       const b = so(body, ['chave', 'server', 'revision']);
       if (typeof b['chave'] !== 'string' || !b['chave'] || b['chave'].length > 200) return fail(400, 'Processo inválido.');
-      const lista = processosDoProjeto(project);
-      const p = lista.processos.find((x) => x.chave === b['chave']);
+      let lista = processosDoProjeto(project);
+      let p = lista.processos.find((x) => x.chave === b['chave']);
       if (!p) return fail(404, 'Esse processo não existe mais. Atualize a lista.');
+      // Quando o diagrama aponta o formulário por número e há conexão, resolve a pasta para incluir o HTML e os JS/events dele no lint.
+      if (b['server'] !== undefined && p.formulario.situacao === 'sem-conexao') {
+        const acesso = settings.access(b['server'], b['revision']);
+        try {
+          const nomes = new Map((await lerFormularios(acesso.server, acesso.password)).map((f) => [f.documentId, f.documentDescription]));
+          acesso.validate();
+          lista = processosDoProjeto(project, nomes);
+          p = lista.processos.find((x) => x.chave === b['chave']) ?? p;
+        } catch (e) {
+          if (e instanceof ProjectError) throw e;
+          // Se a leitura da lista de formulários falhar, confere pelo menos os scripts locais.
+        }
+      }
       const alvos = p.arquivos.filter((a) => a.tipo !== 'diagrama' && /\.(js|html?)$/i.test(a.path)).map((a) => a.path);
       if (!alvos.length) return { conferidos: 0, erros: 0, avisos: 0, achados: [], truncado: false };
       try {

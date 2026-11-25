@@ -113,7 +113,7 @@ Read the reference only when the task needs it; the rules above and below are en
 | to pull artifacts back from a server | [references/pulling.md](references/pulling.md) |
 | to compare two servers, back one up, read its log, find where something is used | [references/around-a-push.md](references/around-a-push.md) |
 | what the server refuses and why | [references/server-rules.md](references/server-rules.md) |
-| to look at a request that is stuck or failing in a running system | the `fluig-suporte` skill |
+| to look at a request that is stuck or failing in a running system | the `fluig-support` skill |
 | to write the artifact itself (naming, Rhino, datasets, forms, service tasks) | the `fluig-patterns` skill |
 
 ## Service-task error handling pattern

@@ -105,6 +105,11 @@ test('propostas na tela: conexão errada, outro projeto e arquivo que mudou depo
   }
   const depois = (await (await h.post('/api/propostas/listar', {}, ctx)).json()).propostas.find((x: { id: string }) => x.id === p.id);
   assert.equal(depois.desatualizada, true, 'a lista avisa antes do clique');
+  // Proposta com digital ausente nunca passa na conferência.
+  const ausente = criarProposta({ ator: 'agente', projeto: h.root, servidor: 'hml', tipo: 'publicar', titulo: 'ausente', pedido: { itens: ['dataset:datasets/naoExiste.js'] }, digitais: { 'dataset:datasets/naoExiste.js': 'ausente' } });
+  const listaAusente = (await (await h.post('/api/propostas/listar', {}, ctx)).json()).propostas.find((x: { id: string }) => x.id === ausente.id);
+  assert.equal(listaAusente.desatualizada, true, 'digital ausente é sempre desatualizada');
+  assert.equal((await h.post('/api/propostas/executar', { id: ausente.id, server: 'hml', revision: lista.revision, simular: true }, ctx)).status, 409);
   assert.deepEqual(h.chamadas, []);
   assert.equal(lerProposta(p.id)!.estado, 'pendente', 'continua pendente: dá para recusar');
 });

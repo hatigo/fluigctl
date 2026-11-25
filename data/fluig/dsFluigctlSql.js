@@ -2,9 +2,9 @@
  * Consulta SQL somente leitura no banco do Fluig, para o fluigctl (`fluigctl sql run --server`, e a aba
  * "Consulta SQL" de `fluigctl ui`). Instalado por `fluigctl sql install`; nao edite no servidor.
  *
- * ATENCAO: sem chave nem restricao de usuario. Qualquer usuario que possa consultar datasets deste
- * servidor consegue executar um SELECT em todo o banco (inclusive dados de outros usuarios). A escolha de
- * instalar assim e de quem instala.
+ * Controle de acesso: exige usuario autenticado (WKUser) que seja administrador ativo do Fluig
+ * (colleague.adminUser = true) ou membro do grupo "fluigctl" (colleagueGroup). Usuarios comuns recebem
+ * STATUS=ERROR sem abrir conexao com o banco. OPERACAO=VERSAO devolve apenas o numero da versao.
  *
  * Constraints (initialValue):
  *   QUERY_B64  SQL em base64 (UTF-8). Um unico SELECT ou WITH.
@@ -17,7 +17,8 @@
  * O validador de SQL e uma LISTA DE PALAVRAS, nao uma garantia: o que ela esquecer passa. O banco e acessado com o usuario do
  * datasource do Fluig (normalmente com escrita); a barreira de verdade e restringir esse usuario a leitura.
  */
-var VERSAO_FLUIGCTL_SQL = "2";
+var VERSAO_FLUIGCTL_SQL = "3";
+var GRUPO_PERMITIDO = "fluigctl";
 var LIMITE_PADRAO = 5000;
 var LIMITE_MAXIMO = 20000;
 var TEMPO_LIMITE_SEGUNDOS = 60;
@@ -36,6 +37,7 @@ function createDataset(fields, constraints, sortFields) {
             versao.addRow([VERSAO_FLUIGCTL_SQL]);
             return versao;
         }
+        verificarPermissao();
         var codificado = String(constraintValue(constraints, "QUERY_B64", ""));
         if (codificado == "") throw "Informe a constraint QUERY_B64 com o SQL em base64.";
         var sql = decodificar(codificado);
@@ -48,6 +50,42 @@ function createDataset(fields, constraints, sortFields) {
     } catch (e) {
         log.error("### dsFluigctlSql - erro: " + e);
         return datasetDeErro(e);
+    }
+}
+
+function verificarPermissao() {
+    var bruto = typeof getValue == "function" ? getValue("WKUser") : null;
+    var usuario = bruto == null ? "" : String(bruto).trim();
+    if (usuario == "") throw "Acesso negado: usuario nao identificado (WKUser vazio).";
+    if (ehAdministrador(usuario) || estaNoGrupo(usuario, GRUPO_PERMITIDO)) return;
+    throw "Acesso negado para o usuario " + usuario + ": e preciso ser administrador do Fluig ou pertencer ao grupo " + GRUPO_PERMITIDO + ".";
+}
+
+function ehAdministrador(usuario) {
+    if (typeof DatasetFactory == "undefined" || DatasetFactory == null || typeof ConstraintType == "undefined" || ConstraintType == null) return false;
+    try {
+        var c1 = DatasetFactory.createConstraint("colleaguePK.colleagueId", usuario, usuario, ConstraintType.MUST);
+        var c2 = DatasetFactory.createConstraint("active", "true", "true", ConstraintType.MUST);
+        var ds = DatasetFactory.getDataset("colleague", ["adminUser"], [c1, c2], null);
+        if (ds == null || ds.rowsCount < 1) return false;
+        var admin = ds.getValue(0, "adminUser");
+        return admin === true || String(admin).toLowerCase() == "true";
+    } catch (e) {
+        log.error("dsFluigctlSql verificar admin: " + e);
+        return false;
+    }
+}
+
+function estaNoGrupo(usuario, grupo) {
+    if (grupo == "" || typeof DatasetFactory == "undefined" || DatasetFactory == null || typeof ConstraintType == "undefined" || ConstraintType == null) return false;
+    try {
+        var c1 = DatasetFactory.createConstraint("colleagueGroupPK.colleagueId", usuario, usuario, ConstraintType.MUST);
+        var c2 = DatasetFactory.createConstraint("colleagueGroupPK.groupId", grupo, grupo, ConstraintType.MUST);
+        var ds = DatasetFactory.getDataset("colleagueGroup", null, [c1, c2], null);
+        return ds != null && ds.rowsCount > 0;
+    } catch (e) {
+        log.error("dsFluigctlSql verificar grupo: " + e);
+        return false;
     }
 }
 

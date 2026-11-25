@@ -315,7 +315,7 @@ export function initPendentes({ $, api, conexao, projeto }) {
       return;
     }
     confirmandoLimpeza = false; b.disabled = true;
-    try { await api('/api/propostas/limpar', { method: 'POST', body: {} }); } catch { /* a lista segue como estava */ }
+    try { await Promise.all([api('/api/propostas/limpar', { method: 'POST', body: {} }), api('/api/perguntas/limpar', { method: 'POST', body: {} })]); } catch { /* a lista segue como estava */ }
     b.disabled = false; await ler(true);
   });
   $('pend-nova-mensagem').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'nota', ...(conexao() ? { servidor: conexao() } : {}) } })));

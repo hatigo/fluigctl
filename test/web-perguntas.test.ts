@@ -42,12 +42,15 @@ test('perguntas na tela: listar, responder com uma opção ou texto, dispensar, 
   const diario = lerDiario({ limite: 1000 }).entradas.filter((e) => e.ator === 'tela' && e.comando.startsWith('Pergunta ·'));
   assert.deepEqual(diario.map((e) => [e.comando, e.args]), [['Pergunta · responder', a.id], ['Pergunta · dispensar', b.id]]);
   assert.equal(lerPergunta(c.id)!.estado, 'pendente');
+  assert.equal((await h.post('limpar', { extra: 1 })).status, 400);
+  assert.deepEqual(await (await h.post('limpar', {})).json(), { removidas: 2 });
+  assert.deepEqual((await (await h.post('listar', {})).json()).perguntas.map((x: { id: string }) => x.id), [c.id], 'limpar tira só as decididas');
 });
 
 test('perguntas na tela: as rotas exigem sessão e origem, e recusam campo fora do contrato e resposta ruim', async (t) => {
   const h = await fixture(t);
   const p = h.perguntar();
-  for (const rota of ['listar', 'responder', 'dispensar']) {
+  for (const rota of ['listar', 'limpar', 'responder', 'dispensar']) {
     assert.equal((await h.post(rota, {}, { origin: 'http://evil.example' })).status, 403, `${rota} com outra origem`);
     assert.equal((await h.post(rota, {}, undefined, {})).status, 401, `${rota} sem sessão`);
   }

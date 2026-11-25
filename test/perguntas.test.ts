@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { comandoAsk, comandoQuestions, esperarPergunta } from '../src/commands/ask.js';
-import { criarPergunta, lerPergunta, listarPerguntas, pastaDasPerguntas, responderPergunta } from '../src/perguntas.js';
+import { arquivarPerguntasDecididas, criarPergunta, lerPergunta, listarPerguntas, pastaDasPerguntas, responderPergunta } from '../src/perguntas.js';
 
 function estadoNovo(t: test.TestContext): string {
   const antes = process.env['XDG_STATE_HOME'];
@@ -35,6 +35,9 @@ test('perguntas: criar, listar (pendentes primeiro), responder uma vez só, perm
   const d = responderPergunta(b.id, 'dispensada', '');
   assert.deepEqual([d.estado, d.resposta], ['dispensada', undefined]);
   assert.deepEqual(listarPerguntas().map((p) => p.estado).sort(), ['dispensada', 'respondida']);
+  const c = nova({ texto: 'fica pendente' });
+  assert.equal(arquivarPerguntasDecididas(), 2, 'arquiva respondida e dispensada');
+  assert.deepEqual(listarPerguntas().map((p) => p.id), [c.id], 'a pendente continua');
   assert.equal(lerPergunta('../../x'), undefined);
   for (const ruim of [{ texto: '' }, { texto: 'x'.repeat(501) }, { opcoes: ['a', 'a'] }, { opcoes: Array(7).fill(0).map((_, i) => `o${i}`) }, { opcoes: ['x'.repeat(81)] }]) assert.throws(() => nova(ruim), /pergunta tem de|opções/, JSON.stringify(ruim).slice(0, 40));
   void writeFileSync;

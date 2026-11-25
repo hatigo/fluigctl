@@ -39,22 +39,29 @@ function mostrar(p: Proposta): string {
 }
 
 function proporPublicacao(argv: string[], cwd: string): Proposta {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, desde: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, desde: { type: 'string' }, since: { type: 'string' }, json: { type: 'boolean', default: false } } });
   const tipo = positionals[0] as (typeof TIPOS)[number] | undefined;
   const alvos = positionals.slice(1);
   if (!tipo || !TIPOS.includes(tipo) || alvos.length === 0 || !values.server) throw new ErroFluigctl(`uso: fluigctl propose push <${TIPOS.join('|')}> <caminho>... --server <nome>`, 2);
+  if (values.desde !== undefined && values.since !== undefined && values.desde !== values.since) throw new ErroFluigctl('use só um entre --desde e --since', 2);
+  const desde = values.desde ?? values.since;
   resolveServer(loadConfig(), values.server);
-  const { raiz, artefatos } = changedArtifacts(cwd, values.desde);
+  const { raiz, artefatos } = changedArtifacts(cwd, desde);
   const itens: string[] = [], digitais: Record<string, string> = {};
   for (const alvo of alvos) {
     const rel = tipo === 'process' ? alvo : posix(relative(raiz, resolve(cwd, alvo))).replace(/\/+$/, '');
     const achado = artefatos.find((a) => a.tipo === tipo && (a.tipo === 'process' ? a.processId === rel : a.tipo === 'form' || a.tipo === 'widget' || a.tipo === 'layout' ? a.pasta === rel : 'arquivo' in a && a.arquivo === rel));
     const item = achado ? itemDe(achado, values.server) : undefined;
-    if (!item) throw new ErroFluigctl(`${alvo} não está entre as mudanças do git${values.desde ? ` desde ${values.desde}` : ' (sem commit)'}: só se propõe o que mudou. Confira com fluigctl changed`, 6);
-    if (!itens.includes(item.id)) { itens.push(item.id); digitais[item.id] = digitalDoItem(raiz, cwd, item.id); }
+    if (!item) throw new ErroFluigctl(`${alvo} não está entre as mudanças do git${desde ? ` desde ${desde}` : ' (sem commit)'}: só se propõe o que mudou. Confira com fluigctl changed`, 6);
+    if (!itens.includes(item.id)) {
+      const digital = digitalDoItem(raiz, raiz, item.id);
+      if (digital === 'ausente') throw new ErroFluigctl(`${alvo} não tem arquivos no disco para propor`, 6);
+      itens.push(item.id);
+      digitais[item.id] = digital;
+    }
   }
-  const pedido: PedidoDePublicacao = { itens, ...(values.desde ? { desde: values.desde } : {}) };
-  return criarProposta({ ator: detectarAtor(), projeto: cwd, servidor: values.server, tipo: 'publicar', titulo: `Publicar ${tipo} ${alvos.join(', ')} em ${values.server}`, pedido, digitais });
+  const pedido: PedidoDePublicacao = { itens, ...(desde ? { desde } : {}) };
+  return criarProposta({ ator: detectarAtor(), projeto: raiz, servidor: values.server, tipo: 'publicar', titulo: `Publicar ${tipo} ${alvos.join(', ')} em ${values.server}`, pedido, digitais });
 }
 
 function proporSolicitacao(argv: string[], cwd: string): Proposta {

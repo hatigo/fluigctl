@@ -38,8 +38,8 @@ test('leitor: confere a versão uma vez, manda só os filtros pedidos e entende 
 test('leitor: dataset ausente, desatualizado, erro do servidor, resposta sem posição e filtros inválidos', async () => {
   const com = (consultar: Parameters<typeof abrirLeitorDeLog>[0]['consultar']) => abrirLeitorDeLog({ server: servidor, nome: 'hml', senha: 's', ...(consultar ? { consultar } : {}) });
   await assert.rejects(com(async () => undefined).ler({}), (e) => e instanceof ErroLogFluig && e.codigo === 3 && /não está instalado.*fluigctl logs install --server hml/.test(e.message));
-  await assert.rejects(com(async () => resposta([{ VERSAO: '0' }], ['VERSAO'])).ler({}), (e) => e instanceof ErroLogFluig && e.codigo === 3 && /versão 0; o fluigctl usa a 1/.test(e.message));
-  const naVersao = (resto: () => unknown) => async (r: Array<{ campo: string }>) => (r[0]?.campo === 'OPERACAO' ? resposta([{ VERSAO: '1' }], ['VERSAO']) : (resto() as ReturnType<typeof resposta>));
+  await assert.rejects(com(async () => resposta([{ VERSAO: '0' }], ['VERSAO'])).ler({}), (e) => e instanceof ErroLogFluig && e.codigo === 3 && new RegExp(`versão 0; o fluigctl usa a ${versaoDoScriptLog()}`).test(e.message));
+  const naVersao = (resto: () => unknown) => async (r: Array<{ campo: string }>) => (r[0]?.campo === 'OPERACAO' ? resposta([{ VERSAO: versaoDoScriptLog() }], ['VERSAO']) : (resto() as ReturnType<typeof resposta>));
   await assert.rejects(com(naVersao(() => resposta([{ STATUS: 'ERROR', MESSAGE: 'Nao achei o server.log' }], ['STATUS', 'MESSAGE']))).ler({}), (e) => e instanceof ErroLogFluig && e.codigo === 7 && /recusou a leitura do log: Nao achei/.test(e.message));
   await assert.rejects(com(naVersao(() => resposta([log('x')]))).ler({}), /sem a posição do arquivo/);
   for (const [p, motivo] of [[{ linhas: 0 }, /--lines/], [{ linhas: 5001 }, /--lines/], [{ nivel: 'BANANA' }, /--level/], [{ desdeMin: 0 }, /--since/], [{ grep: 'x'.repeat(201) }, /--grep/]] as const) {

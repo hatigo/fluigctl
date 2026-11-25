@@ -309,6 +309,7 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
         if (url.search) throw new ProjectError(400, 'Parâmetros inválidos.');
         const corpo = () => jsonBody(req, 4 * 1024);
         if (url.pathname === '/api/perguntas/listar') return reply(res, 200, perguntasWeb.listar(await corpo()));
+        if (url.pathname === '/api/perguntas/limpar') return reply(res, 200, perguntasWeb.limpar(await corpo()));
         if (url.pathname === '/api/perguntas/responder') return reply(res, 200, perguntasWeb.responder(await corpo()));
         if (url.pathname === '/api/perguntas/dispensar') return reply(res, 200, perguntasWeb.dispensar(await corpo()));
       }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, fsyncSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 
 import type { Ator } from './diario.js';
 import { ErroFluigctl } from './errors.js';
@@ -136,6 +136,21 @@ export function arquivarDecididas(): number {
   return n;
 }
 
+/** O prefixo dos scripts em `workflow/scripts/` para um `processId`: o nome do `.process` com esse id, ou o próprio id. */
+function prefixoDeScripts(raizProjeto: string, processId: string): string {
+  const pasta = join(raizProjeto, 'workflow', 'diagrams');
+  if (!existsSync(pasta)) return processId;
+  const achados: string[] = [];
+  for (const n of readdirSync(pasta).sort()) {
+    if (!n.endsWith('.process')) continue;
+    try {
+      const id = /<bpmn2:BpmnProcess id="([^"]*)"/.exec(readFileSync(join(pasta, n), 'latin1'))?.[1];
+      if (id === processId) achados.push(basename(n, '.process'));
+    } catch { /* ignora arquivo ilegível */ }
+  }
+  return achados.length === 1 ? achados[0]! : processId;
+}
+
 /**
  * Impressão digital do que um item publicaria: o conteúdo (e os nomes) dos arquivos. `raizGit` é a raiz do repositório (os ids de item
  * são relativos a ela) e `raizProjeto` a pasta do projeto (os scripts de um processo moram em `workflow/scripts/`).
@@ -148,10 +163,19 @@ export function digitalDoItem(raizGit: string, raizProjeto: string, id: string):
     if (!existsSync(caminho)) return;
     if (statSync(caminho).isDirectory()) { for (const n of readdirSync(caminho).sort()) if (n !== 'node_modules' && n !== '.git') coletar(join(caminho, n)); } else arquivos.push(caminho);
   };
+  const coletarScripts = (pasta: string, prefixo: string): void => {
+    if (!existsSync(pasta)) return;
+    for (const n of readdirSync(pasta).sort()) if (n.startsWith(`${prefixo}.`) && n.endsWith('.js')) arquivos.push(join(pasta, n));
+  };
   if (tipo === 'process') {
-    const pasta = join(raizProjeto, 'workflow', 'scripts');
-    if (existsSync(pasta)) for (const n of readdirSync(pasta).sort()) if (n.startsWith(`${alvo}.`)) arquivos.push(join(pasta, n));
+    coletarScripts(join(raizProjeto, 'workflow', 'scripts'), prefixoDeScripts(raizProjeto, alvo));
+  } else if (tipo === 'diagram') {
+    const caminhoDiagrama = join(raizGit, alvo);
+    coletar(caminhoDiagrama);
+    // push diagram publica o .process e os scripts do mesmo prefixo juntos: ambos entram na impressão digital.
+    if (arquivos.length > 0) coletarScripts(join(dirname(dirname(caminhoDiagrama)), 'scripts'), basename(caminhoDiagrama).replace(/\.process$/i, ''));
   } else coletar(join(raizGit, alvo));
+  arquivos.sort((a, b) => relative(raizGit, a).localeCompare(relative(raizGit, b)));
   const h = createHash('sha256');
   for (const a of arquivos) { h.update(relative(raizGit, a)); h.update('\0'); h.update(readFileSync(a)); h.update('\0'); }
   return arquivos.length ? h.digest('hex') : 'ausente';

@@ -9,11 +9,14 @@ import { validarSomenteConsulta } from '../src/rm/sentenca.js';
 const script = readFileSync(caminhoDoDataset(), 'utf8');
 
 /** Um JDBC de mentira que anota o que o script faz com a conexão. */
-function ambiente(opcoes: { linhas?: unknown[][]; colunas?: Array<{ nome: string; tipo: number }>; falhaAoExecutar?: string } = {}) {
+function ambiente(opcoes: { linhas?: unknown[][]; colunas?: Array<{ nome: string; tipo: number }>; falhaAoExecutar?: string; usuario?: string | null; admin?: boolean | string; grupos?: string[] } = {}) {
   const eventos: string[] = [];
   const leitores = { abertos: 0, fechados: 0 };
   const colunas = opcoes.colunas ?? [{ nome: 'A', tipo: 12 }];
   const linhas = opcoes.linhas ?? [['x']];
+  const usuarioAtual = opcoes.usuario === undefined ? 'admin' : opcoes.usuario;
+  const ehAdmin = opcoes.admin === undefined ? true : opcoes.admin;
+  const grupos = opcoes.grupos ?? [];
   let cursor = -1;
   const resultado = {
     getMetaData: () => ({ getColumnCount: () => colunas.length, getColumnLabel: (i: number) => colunas[i - 1]!.nome, getColumnType: (i: number) => colunas[i - 1]!.tipo }),
@@ -48,6 +51,23 @@ function ambiente(opcoes: { linhas?: unknown[][]; colunas?: Array<{ nome: string
   const linhasDoDataset: unknown[][] = [], colunasDoDataset: string[] = [];
   const contexto = {
     log: { info: () => undefined, error: (m: string) => eventos.push(`log.error ${m}`) },
+    getValue: (k: string) => (k === 'WKUser' ? usuarioAtual : null),
+    ConstraintType: { MUST: 1 },
+    DatasetFactory: {
+      createConstraint: (fieldName: string, initialValue: string, finalValue: string, type: number) => ({ fieldName, initialValue, finalValue, type }),
+      getDataset: (nome: string, _fields: unknown, constraints: Array<{ fieldName: string; initialValue: string }>) => {
+        if (nome === 'colleague') {
+          const id = constraints.find((c) => c.fieldName === 'colleaguePK.colleagueId')?.initialValue;
+          if (!id || id !== usuarioAtual) return { rowsCount: 0, getValue: () => null };
+          return { rowsCount: 1, getValue: (_i: number, c: string) => (c === 'adminUser' ? ehAdmin : null) };
+        }
+        if (nome === 'colleagueGroup') {
+          const g = constraints.find((c) => c.fieldName === 'colleagueGroupPK.groupId')?.initialValue;
+          return { rowsCount: g && grupos.includes(g) ? 1 : 0, getValue: () => null };
+        }
+        return { rowsCount: 0, getValue: () => null };
+      },
+    },
     DatasetBuilder: { newDataset: () => ({ addColumn: (c: string) => colunasDoDataset.push(c), addRow: (r: unknown[]) => linhasDoDataset.push(r) }) },
     java: {
       util: { Base64: { getDecoder: () => ({ decode: (b: string) => Buffer.from(b, 'base64') }) } },
@@ -76,16 +96,38 @@ test('o script é ES5 puro e ASCII, e a versão dele é a que o fluigctl espera'
     assert.ok(!re.test(semComentarios.replace(/'[^'\n]*'|"[^"\n]*"/g, '""')), `usa ${nome}`);
   }
   assert.ok(!/[^\x00-\x7f]/.test(script), 'comentários e textos do servidor em ASCII');
-  assert.equal(versaoDoScript(script), '2');
-  assert.match(script, /sem chave nem restricao de usuario/i, 'o aviso de que não há proteção está no topo');
+  assert.equal(versaoDoScript(script), '3');
+  assert.match(script, /Controle de acesso:.*adminUser.*fluigctl/is, 'o cabeçalho documenta o controle de acesso');
 });
 
 test('OPERACAO=VERSAO devolve só a versão, sem tocar no banco', () => {
-  const amb = ambiente();
+  const amb = ambiente({ usuario: null, admin: false });
   const r = amb.consultar({ OPERACAO: 'versao' });
   assert.deepEqual(r.colunas, ['VERSAO']);
-  assert.deepEqual(r.linhas, [['2']]);
+  assert.deepEqual(r.linhas, [['3']]);
   assert.deepEqual(amb.eventos, []);
+});
+
+test('controle de acesso: libera administrador ou membro do grupo fluigctl e bloqueia o resto antes de tocar no banco', () => {
+  const comum = ambiente({ usuario: 'joao', admin: false, grupos: ['outro'] });
+  const negado = comum.consultar({ QUERY_B64: b64('SELECT 1') });
+  assert.deepEqual(negado.colunas, ['STATUS', 'MESSAGE']);
+  assert.match(String(negado.linhas[0]![1]), /Acesso negado para o usuario joao/);
+  assert.ok(!comum.eventos.some((e) => e.startsWith('jndi') || e.startsWith('sql')), 'não abriu o banco');
+
+  const semUser = ambiente({ usuario: null, admin: false });
+  const negadoSemUser = semUser.consultar({ QUERY_B64: b64('SELECT 1') });
+  assert.deepEqual(negadoSemUser.colunas, ['STATUS', 'MESSAGE']);
+  assert.match(String(negadoSemUser.linhas[0]![1]), /WKUser vazio/);
+  assert.ok(!semUser.eventos.some((e) => e.startsWith('jndi')));
+
+  const grupo = ambiente({ usuario: 'suporte', admin: false, grupos: ['fluigctl'] });
+  const okGrupo = grupo.consultar({ QUERY_B64: b64('SELECT 1') });
+  assert.deepEqual(okGrupo.colunas, ['A']);
+  assert.ok(grupo.eventos.includes('sql SELECT 1'));
+
+  const adminTexto = ambiente({ usuario: 'adm', admin: 'true' });
+  assert.deepEqual(adminTexto.consultar({ QUERY_B64: b64('SELECT 1') }).colunas, ['A']);
 });
 
 test('executa o SQL com a conexão só leitura, sem commit, com limite e tempo, e sempre desfaz e fecha', () => {

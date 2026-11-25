@@ -94,9 +94,16 @@ export function descreverComando(argv: readonly string[]): { comando: string; ef
   }
   const comando = palavras.join(' ');
   const servidor = valores.get('server') ?? valores.get('s') ?? valores.get('rm') ?? (valores.get('from') && valores.get('to') ? `${valores.get('from')}→${valores.get('to')}` : valores.get('from'));
+  const efeito: Efeito = comando === 'api call'
+    ? (valores.has('rm') ? efeitoDosOperandosRm(operandos) : efeitoDosOperandos(operandos))
+    : comando === 'pull widget' && argv.includes('--instalar-helper')
+      ? 'servidor'
+      : comando === 'sql run' && valores.has('rm')
+        ? 'servidor'
+        : efeitoDoComando(comando);
   return {
     comando,
-    efeito: comando === 'api call' ? (valores.has('rm') ? efeitoDosOperandosRm(operandos) : efeitoDosOperandos(operandos)) : efeitoDoComando(comando),
+    efeito,
     simulacao: argv.includes('--dry-run'),
     ...(servidor ? { servidor } : {}),
     args: curto([...operandos.slice(0, 3), ...opcoes].join(' '), 300),

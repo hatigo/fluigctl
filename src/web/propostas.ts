@@ -50,7 +50,7 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
         if (!project || p.estado !== 'pendente' || p.tipo !== 'publicar' || resolve(p.projeto) !== resolve(project.root)) return p;
         try {
           const raiz = raizDoRepositorio(project.root);
-          return { ...p, desatualizada: (p.pedido as PedidoDePublicacao).itens.some((item) => digitalDoItem(raiz, project.root, item) !== p.digitais[item]) };
+          return { ...p, desatualizada: (p.pedido as PedidoDePublicacao).itens.some((item) => { const d = digitalDoItem(raiz, project.root, item); return d === 'ausente' || p.digitais[item] === 'ausente' || d !== p.digitais[item]; }) };
         } catch { return p; }
       });
       return { propostas };
@@ -111,7 +111,8 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes) {
           if (resolve(p.projeto) !== resolve(project.root)) return fail(409, `Essa proposta é do projeto ${p.projeto}: abra esse workspace.`);
           const raiz = raizDoRepositorio(project.root);
           for (const item of pedido.itens) {
-            if (digitalDoItem(raiz, project.root, item) !== p.digitais[item]) return fail(409, `${item.replace(/^[a-z]+:/, '')} mudou depois que o agente propôs. Peça uma nova proposta para aprovar o que está agora.`);
+            const atual = digitalDoItem(raiz, project.root, item);
+            if (atual === 'ausente' || p.digitais[item] === 'ausente' || atual !== p.digitais[item]) return fail(409, `${item.replace(/^[a-z]+:/, '')} mudou depois que o agente propôs. Peça uma nova proposta para aprovar o que está agora.`);
           }
           const res = await mudancas.executar(project, { ...base, itens: pedido.itens, ...(pedido.desde ? { desde: pedido.desde } : {}) });
           r = res as unknown as Record<string, unknown>;

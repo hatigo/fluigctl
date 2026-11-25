@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { ErroConsultaFluig, type OpcoesConsultaFluig } from '../src/fluig/consulta-sql.js';
+import { ErroConsultaFluig, versaoDoScript, type OpcoesConsultaFluig } from '../src/fluig/consulta-sql.js';
 import { ErroFluigctl } from '../src/errors.js';
 import { startWebApp } from '../src/web/server.js';
 
@@ -56,7 +56,7 @@ test('SQL no Fluig pela web: dataset faltando é um estado (não erro) e a insta
   assert.equal(r.needsInstall, true);
   assert.match(r.message, /não está instalado/);
   const i = await (await h.post('/api/fluig/sql/install', { server: 'hml', revision: lista.revision }, ctx)).json();
-  assert.deepEqual({ installed: i.installed, action: i.action, dataset: i.dataset, version: i.version }, { installed: true, action: 'create', dataset: 'dsFluigctlSql', version: '2' });
+  assert.deepEqual({ installed: i.installed, action: i.action, dataset: i.dataset, version: i.version }, { installed: true, action: 'create', dataset: 'dsFluigctlSql', version: versaoDoScript() });
   assert.deepEqual(h.chamadas, ['install']);
 });
 

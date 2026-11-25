@@ -129,3 +129,20 @@ test('abas por processo: conferir confere só os arquivos de código daquele pro
   assert.equal((await h.post('/api/processos/conferir', { chave: 'nao-existe' })).status, 404);
   assert.equal((await h.post('/api/processos/conferir', {})).status, 400);
 });
+
+test('abas por processo: conferir inclui os arquivos do formulário quando o cardIndex é numérico e há conexão', async (t) => {
+  const h = await montar(t, (root) => {
+    escrever(root, 'workflow/diagrams/p.process', diagrama('p', '16'));
+    escrever(root, 'workflow/scripts/p.servicetask1.js', 'var ok = 1;\n');
+    escrever(root, 'forms/formB/formB.html', '<html><body><input name="x" disabled></body></html>');
+  }, [{ documentId: 16, documentDescription: 'formB' }]);
+  const semConexao = await (await h.post('/api/processos/conferir', { chave: 'p' })).json();
+  assert.equal(semConexao.conferidos, 1, 'sem conexão confere só o script');
+  assert.equal(semConexao.erros, 0);
+
+  const revision = await h.servidor();
+  const comConexao = await (await h.post('/api/processos/conferir', { chave: 'p', server: 'hml', revision })).json();
+  assert.equal(comConexao.conferidos, 2, 'com conexão inclui o formulário resolvido pelo servidor');
+  assert.equal(comConexao.erros, 1);
+  assert.ok(comConexao.achados.some((a: { regra: string; arquivo: string }) => a.regra === 'campo-desabilitado' && a.arquivo.includes('formB.html')));
+});

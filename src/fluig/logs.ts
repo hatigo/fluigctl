@@ -8,8 +8,8 @@ import { login } from './session.js';
 
 /**
  * O server.log do Fluig. O Fluig não expõe o log por API, então o fluigctl instala um dataset customizado
- * (`data/fluig/dsFluigctlLog.js`) que lê o fim do `server.log` e o consulta pelo REST de datasets. O dataset não
- * tem chave nem restrição de usuário (decisão de quem instala): veja o aviso no topo do script.
+ * (`data/fluig/dsFluigctlLog.js`) que lê o fim do `server.log` e o consulta pelo REST de datasets. O script
+ * restringe o acesso a administradores ativos ou membros do grupo `fluigctl`.
  */
 export const DATASET_LOG = 'dsFluigctlLog';
 export const DESCRICAO_DATASET_LOG = 'fluigctl: leitura do server.log (instalado pelo fluigctl; nao edite)';

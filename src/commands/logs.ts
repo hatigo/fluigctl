@@ -11,8 +11,8 @@ export const USO_LOGS = `  fluigctl logs --server <nome> [--lines N] [--grep tex
       mostra o fim do server.log do Fluig: as últimas N entradas (padrão 200; uma entrada é a linha com data e as
       linhas de continuação, como a pilha de uma exceção), só as com o texto, do nível para cima, dos últimos
       minutos. --follow acompanha o que o servidor escreve (Ctrl+C encerra). O log vem de um dataset
-      (dsFluigctlLog) que o "logs install" instala. Esse dataset não tem chave nem restrição de usuário:
-      quem consulta datasets do servidor consegue ler o server.log, que pode ter dados de usuários
+      (dsFluigctlLog) que o "logs install" instala. Esse dataset só autoriza administradores ativos do Fluig
+      ou membros do grupo "fluigctl" (o server.log pode ter dados de usuários)
 ${USO_LOGS_RESUMO}
   fluigctl logs install --server <nome> [--dry-run]
       instala (ou atualiza) o dataset dsFluigctlLog no servidor Fluig. É um dataset do próprio fluigctl e só lê: instalar não pede senha, nem em produção`;

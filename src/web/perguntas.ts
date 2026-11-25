@@ -1,5 +1,5 @@
 import { registrar as registrarNoDiario } from '../diario.js';
-import { lerPergunta, listarPerguntas, MAX_TEXTO, responderPergunta, type Pergunta } from '../perguntas.js';
+import { arquivarPerguntasDecididas, lerPergunta, listarPerguntas, MAX_TEXTO, responderPergunta, type Pergunta } from '../perguntas.js';
 import { ProjectError } from './project.js';
 
 /**
@@ -39,6 +39,11 @@ export function perguntasDaTela() {
       const nova = responderPergunta(p.id, 'dispensada', '');
       diario(p, 'dispensar');
       return { pergunta: nova };
+    },
+    /** Tira da lista as perguntas já respondidas ou dispensadas (ficam guardadas fora da tela). As pendentes não mexem. */
+    limpar(body: unknown) {
+      so(body, []);
+      return { removidas: arquivarPerguntasDecididas() };
     },
   };
 }

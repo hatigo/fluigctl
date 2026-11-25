@@ -10,8 +10,7 @@ import { login } from './session.js';
 /**
  * SQL no banco do Fluig. O Fluig não expõe SQL, então o fluigctl instala um dataset customizado
  * (`data/fluig/dsFluigctlSql.js`) que executa um SELECT na conexão do próprio Fluig (`java:/jdbc/AppDS`) e
- * o consulta pelo REST de datasets. O dataset não tem chave nem restrição de usuário (decisão de quem
- * instala): veja o aviso no topo do script.
+ * o consulta pelo REST de datasets. O script restringe o acesso a administradores ativos ou membros do grupo `fluigctl`.
  */
 export const DATASET_SQL = 'dsFluigctlSql';
 export const DESCRICAO_DATASET_SQL = 'fluigctl: consulta SQL somente leitura (instalado pelo fluigctl; nao edite)';

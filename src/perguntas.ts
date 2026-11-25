@@ -98,3 +98,13 @@ export function responderPergunta(id: string, estado: 'respondida' | 'dispensada
   gravar(nova);
   return nova;
 }
+
+/** Tira da lista as perguntas já respondidas ou dispensadas (ficam guardadas como `.removida`, fora da tela). Devolve quantas. */
+export function arquivarPerguntasDecididas(): number {
+  let n = 0;
+  for (const p of listarPerguntas()) {
+    if (p.estado === 'pendente') continue;
+    try { renameSync(caminhoDe(p.id), `${caminhoDe(p.id)}.removida`); n++; } catch { /* melhor esforço */ }
+  }
+  return n;
+}

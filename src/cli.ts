@@ -111,7 +111,7 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
 
   fluigctl skill [ls [--json] | install [--copy] [--force] | uninstall]
       põe (ou tira) as skills que ensinam um agente a publicar com o fluigctl
-      (fluig-deploy) e a escrever no padrão dos projetos (fluig-patterns);
+      (fluig-deploy), a escrever no padrão dos projetos (fluig-patterns) e a dar suporte (fluig-support);
       sem argumento, diz onde elas estão e onde daria para instalar
 
   fluigctl diagram open <arquivo.process> [--no-open] [--foreground]
@@ -1773,6 +1773,45 @@ async function main(argv: string[]): Promise<void> {
   throw new ErroFluigctl(`comando desconhecido: ${comando}\n\n${USO}`, 2);
 }
 
+/** Monta o comando `fluigctl propose ...` equivalente quando a escrita tem proposta; `undefined` quando não tem (ou usa flags fora da proposta). */
+function comandoDeProposta(comando: string, argv: readonly string[]): string | undefined {
+  const pushSuportados = new Set(['push dataset', 'push form', 'push process', 'push diagram', 'push event', 'push mechanism', 'push widget', 'push layout']);
+  if (pushSuportados.has(comando)) {
+    const ignoraveis = new Set(['--keep-version', '--new-version', '--no-lint']);
+    const limpos: string[] = [];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (ignoraveis.has(a)) continue;
+      if (a === '--server' || a === '-s' || a === '--desde' || a === '--since') {
+        if (argv[i + 1] === undefined) return undefined;
+        limpos.push(a, argv[++i]!);
+        continue;
+      }
+      if (/^--(server|desde|since)=/.test(a) || a === '--json') { limpos.push(a); continue; }
+      if (a.startsWith('-')) return undefined;
+      limpos.push(a);
+    }
+    return `fluigctl propose ${limpos.join(' ')}`;
+  }
+  if (comando === 'request move' || comando === 'request cancel') {
+    const limpos: string[] = [];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === '--wait') continue;
+      if (a === '--server' || a === '-s' || a === '--to' || a === '--from' || a === '--comment') {
+        if (argv[i + 1] === undefined) return undefined;
+        limpos.push(a, argv[++i]!);
+        continue;
+      }
+      if (/^--(server|to|from|comment)=/.test(a) || a === '--json') { limpos.push(a); continue; }
+      if (a.startsWith('-')) return undefined;
+      limpos.push(a);
+    }
+    return `fluigctl propose ${limpos.join(' ')}`;
+  }
+  return undefined;
+}
+
 /** Deixa uma linha no diário de execução (quem, o quê, onde, resultado); o que abre algo que fica de pé registra só o início. */
 async function comDiario(argv: string[]): Promise<void> {
   const primeira = argv[0];
@@ -1788,9 +1827,13 @@ async function comDiario(argv: string[]): Promise<void> {
     const aprovacao = lerPolitica().aprovacao;
     const producao = servidorEhProducao(d.servidor);
     if (aprovacao === 'todas' || (aprovacao === 'producao' && producao)) {
-      const erro = new ErroFluigctl(d.comando === 'api call'
+      const proposta = comandoDeProposta(d.comando, argv);
+      const mensagem = d.comando === 'api call'
         ? `esta chamada escreve ${producao ? 'em produção ' : ''}e é da pessoa: um agente não a executa (o api call não tem proposta). Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs`
-        : `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa, propõe. Proponha com: fluigctl propose ${argv.join(' ')}  — e peça para ela aprovar em fluigctl ui → Pendentes (em produção, com a senha digitada)`, 5);
+        : proposta
+          ? `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e peça para ela aprovar em fluigctl ui → Pendentes (em produção, com a senha digitada)`
+          : `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa (este comando não tem proposta no fluigctl propose). Mostre o plano (use --dry-run quando houver) e entregue o comando exato para ela executar no terminal${producao ? ' com a senha digitada' : ''}`;
+      const erro = new ErroFluigctl(mensagem, 5);
       registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: `exige aprovação da pessoa (${producao ? 'produção' : 'política todas'})`, ms: 0 });
       throw erro;
     }

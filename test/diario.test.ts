@@ -42,6 +42,10 @@ test('descrever: as palavras do comando, operandos curtos, o servidor e a simula
   assert.equal(descreverComando(['compare', '--from', 'a', '--to', 'b']).servidor, 'a→b');
   assert.equal(descreverComando(['db', 'fluig', 'table', 'PROCES_WORKFLOW']).comando, 'db fluig table');
   assert.equal(descreverComando(['lint']).comando, 'lint');
+  assert.equal(descreverComando(['pull', 'widget', 'wdgA', '--server', 'hml', '--instalar-helper']).efeito, 'servidor');
+  assert.equal(descreverComando(['pull', 'widget', 'wdgA', '--server', 'hml']).efeito, 'arquivos');
+  assert.equal(descreverComando(['sql', 'run', '--rm', 'rm-hml', '--query', 'SELECT 1']).efeito, 'servidor');
+  assert.equal(descreverComando(['sql', 'run', '--server', 'hml', '--query', 'SELECT 1']).efeito, 'leitura');
 });
 
 test('descrever: texto livre e segredos nunca vão para o diário', () => {
