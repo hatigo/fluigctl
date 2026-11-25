@@ -13,6 +13,7 @@ import { comandoDiagram, comandoForm } from './commands/form-diagram-cli.js';
 import { USO_INBOX, comandoInbox } from './commands/inbox.js';
 import { USO_LINT, comandoLint } from './commands/lint.js';
 import { USO_LOGS, comandoLogs } from './commands/logs.js';
+import { USO_MCP, comandoMcp } from './commands/mcp.js';
 import { USO_NOVO, comandoMecanismoNovo, comandoScriptNovo } from './commands/novo.js';
 import { USO_PRAZOS } from './commands/prazos.js';
 import { USO_ABERTAS } from './commands/process-abertas.js';
@@ -149,6 +150,7 @@ ${USO_ACTIVITY}
 ${USO_PROPOSE}
 ${USO_ASK}
 ${USO_INBOX}
+${USO_MCP}
 
 ${USO_COMPARE}
 
@@ -268,6 +270,7 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'ask') return comandoAsk(argv.slice(1));
   if (comando === 'questions') return comandoQuestions(argv.slice(1));
   if (comando === 'inbox') return comandoInbox(argv.slice(1));
+  if (comando === 'mcp') return comandoMcp(argv.slice(1));
   if (comando === 'policy') return comandoPolicy(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));

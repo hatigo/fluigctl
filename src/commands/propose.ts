@@ -172,14 +172,17 @@ function proporProcesso(argv: string[], cwd: string): Proposta {
   return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'versao', titulo: `Liberar versão em edição de ${processId} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
 }
 
+export function proporViaArgs(argv: string[], cwd: string = process.cwd()): Proposta {
+  if (argv[0] === 'push') return proporPublicacao(argv.slice(1), cwd);
+  if (argv[0] === 'request') return proporSolicitacao(argv.slice(1), cwd);
+  if (argv[0] === 'group') return proporGrupo(argv.slice(1), cwd);
+  if (argv[0] === 'process') return proporProcesso(argv.slice(1), cwd);
+  throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process ...\n\n${USO_PROPOSE}`, 2);
+}
+
 export function comandoPropose(argv: string[], cwd: string = process.cwd()): void {
   const json = argv.includes('--json');
-  let p: Proposta;
-  if (argv[0] === 'push') p = proporPublicacao(argv.slice(1), cwd);
-  else if (argv[0] === 'request') p = proporSolicitacao(argv.slice(1), cwd);
-  else if (argv[0] === 'group') p = proporGrupo(argv.slice(1), cwd);
-  else if (argv[0] === 'process') p = proporProcesso(argv.slice(1), cwd);
-  else throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process ...\n\n${USO_PROPOSE}`, 2);
+  const p = proporViaArgs(argv, cwd);
   if (json) { console.log(JSON.stringify(p, null, 2)); return; }
   console.log(`${mostrar(p)}\n\nQuem decide é a pessoa: fluigctl ui → Pendentes (mostra o que muda, simula e, em produção, pede a senha digitada).\nPara saber a decisão (e receber um pedido de ajuste na hora), deixe rodando em SEGUNDO PLANO: fluigctl proposals wait ${p.id} --timeout 3600\n(ele termina quando a pessoa aprova, recusa ou pede ajuste, e acorda você com o texto; sem isso, a mensagem só chega se a pessoa a levar até você). Para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
 }

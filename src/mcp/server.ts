@@ -1,0 +1,665 @@
+import { readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+
+import { checarProjeto } from '../commands/check.js';
+import { montarContexto } from '../commands/context.js';
+import { lerParametro, lerRestricao, rodarDataset } from '../commands/dataset-run.js';
+import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from '../commands/prazos.js';
+import { versoesDoProcesso } from '../commands/process-versions.js';
+import { proporViaArgs } from '../commands/propose.js';
+import { diagnosticar } from '../commands/request-diagnose.js';
+import { lerSolicitacao } from '../commands/request.js';
+import { raizDoPacote } from '../commands/skill.js';
+import { levantarStatus, type Sondas } from '../commands/status.js';
+import { lerProjeto } from '../commands/usages.js';
+import { loadConfig, resolvePassword, resolveServer } from '../config.js';
+import { registrar, type Efeito } from '../diario.js';
+import { ErroFluigctl } from '../errors.js';
+import { criarPergunta, lerPergunta, listarPerguntas } from '../perguntas.js';
+import { lerProposta, listarPropostas } from '../propostas.js';
+import { concluirTarefa, lerTarefa, listarTarefas, marcarLida } from '../tarefas.js';
+import { IndiceDoProjeto, usosEmArvore } from '../usages/usos.js';
+
+/**
+ * Servidor MCP (Model Context Protocol) sobre stdio (JSON-RPC 2.0 delimitado por quebra de linha),
+ * sem dependências externas. Expõe apenas ferramentas de leitura e cooperação (propostas, perguntas e inbox):
+ * nenhuma escrita direta em servidores Fluig/RM acontece por aqui — mudanças em servidor passam por `fluig_propose`
+ * e aprovação da pessoa em `fluigctl ui → Pendentes`.
+ */
+
+const VERSOES_SUPORTADAS = new Set(['2025-03-26', '2024-11-05']);
+const VERSAO_PADRAO = '2025-03-26';
+
+export interface RequisicaoRpc {
+  jsonrpc?: unknown;
+  id?: string | number | null;
+  method?: unknown;
+  params?: unknown;
+}
+
+export interface RespostaRpc {
+  jsonrpc: '2.0';
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string; data?: unknown };
+}
+
+interface ToolDef {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: {
+    readOnlyHint: boolean;
+    destructiveHint: boolean;
+    idempotentHint: boolean;
+    openWorldHint: boolean;
+  };
+  efeito: Efeito;
+  handler: (args: Record<string, unknown>, deps: McpDeps) => Promise<unknown> | unknown;
+}
+
+export interface McpDeps {
+  cwd: string;
+  sondasStatus?: Sondas;
+  rodarDatasetFn?: typeof rodarDataset;
+  lerSolicitacaoFn?: typeof lerSolicitacao;
+  versoesFn?: typeof versoesDoProcesso;
+  agora?: () => number;
+}
+
+function versaoPacote(): string {
+  try {
+    return (JSON.parse(readFileSync(join(raizDoPacote(), 'package.json'), 'utf8')) as { version?: string }).version ?? '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+}
+
+const str = (v: unknown, campo: string): string => {
+  if (typeof v !== 'string' || !v.trim()) throw new ErroFluigctl(`parâmetro "${campo}" deve ser texto não vazio`, 2);
+  return v.trim();
+};
+
+const optStr = (v: unknown, campo: string): string | undefined => {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'string') throw new ErroFluigctl(`parâmetro "${campo}" deve ser texto`, 2);
+  return v.trim() || undefined;
+};
+
+const optBool = (v: unknown, campo: string): boolean | undefined => {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'boolean') throw new ErroFluigctl(`parâmetro "${campo}" deve ser booleano`, 2);
+  return v;
+};
+
+const optInt = (v: unknown, campo: string, min = 1): number | undefined => {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min) {
+    throw new ErroFluigctl(`parâmetro "${campo}" deve ser inteiro >= ${min}`, 2);
+  }
+  return v;
+};
+
+const optStrArray = (v: unknown, campo: string): string[] | undefined => {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) {
+    throw new ErroFluigctl(`parâmetro "${campo}" deve ser lista de textos`, 2);
+  }
+  return v as string[];
+};
+
+function pastaProjeto(args: Record<string, unknown>, deps: McpDeps): string {
+  const p = optStr(args['projeto'], 'projeto');
+  return p ? resolve(deps.cwd, p) : deps.cwd;
+}
+
+const TOOLS: ToolDef[] = [
+  {
+    name: 'fluig_context',
+    description: 'Retorna o contexto completo do workspace Fluig sem tocar rede nem credenciais: versão, política, ramo git, artefatos alterados, servidores cadastrados (com marca de produção), propostas/perguntas pendentes e mensagens novas da pessoa.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projeto: { type: 'string', description: 'Pasta do projeto (opcional; padrão: pasta atual do servidor MCP).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    efeito: 'leitura',
+    handler: (args, deps) => montarContexto(pastaProjeto(args, deps), deps.agora ? deps.agora() : Date.now()),
+  },
+  {
+    name: 'fluig_check',
+    description: 'Verificação unificada sem rede antes de propor ou publicar: lista artefatos Fluig alterados no git e executa lint completo (ES5 Rhino, console.*, assinaturas de eventos, colleague sem filtro, campos cruzados e estrutura/padrão de diagramas .process).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projeto: { type: 'string', description: 'Pasta do projeto (opcional).' },
+        alvos: { type: 'array', items: { type: 'string' }, description: 'Arquivos ou pastas específicos a conferir (opcional).' },
+        changed: { type: 'boolean', description: 'Conferir apenas alterações do git.' },
+        all: { type: 'boolean', description: 'Conferir todo o projeto, ignorando o filtro de alterações do git.' },
+        since: { type: 'string', description: 'Referência git base (ex.: main) para comparar alterações.' },
+        servidor: { type: 'string', description: 'Nome do servidor para montar os comandos sugeridos.' },
+        strict: { type: 'boolean', description: 'Tratar avisos como falha (ok: false).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    efeito: 'leitura',
+    handler: (args, deps) => {
+      const alvos = optStrArray(args['alvos'], 'alvos');
+      const changed = optBool(args['changed'], 'changed');
+      const all = optBool(args['all'], 'all');
+      const since = optStr(args['since'], 'since');
+      const server = optStr(args['servidor'], 'servidor');
+      const strict = optBool(args['strict'], 'strict');
+      return checarProjeto({
+        base: pastaProjeto(args, deps),
+        ...(alvos ? { alvos } : {}),
+        ...(changed !== undefined ? { changed } : {}),
+        ...(all !== undefined ? { all } : {}),
+        ...(since ? { since } : {}),
+        ...(server ? { server } : {}),
+        ...(strict !== undefined ? { strict } : {}),
+      });
+    },
+  },
+  {
+    name: 'fluig_usages',
+    description: 'Encontra onde um dataset, código de sentença RM, mecanismo ou processo é usado no repositório local (chamadas getDataset, mensagens, comentários e texto).',
+    inputSchema: {
+      type: 'object',
+      required: ['nome'],
+      properties: {
+        nome: { type: 'string', description: 'Nome do dataset, código da sentença RM, mecanismo ou processo (sem espaços).' },
+        projeto: { type: 'string', description: 'Pasta do projeto (opcional).' },
+        indireto: { type: 'boolean', description: 'Seguir usos indiretos através de datasets intermediários.' },
+        soCodigo: { type: 'boolean', description: 'Ocultar menções em logs, throws e comentários.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    efeito: 'leitura',
+    handler: (args, deps) => {
+      const nome = str(args['nome'], 'nome');
+      if (/\s/.test(nome) || nome.length > 200) throw new ErroFluigctl('o nome não pode ter espaços e tem até 200 caracteres', 2);
+      const raiz = pastaProjeto(args, deps);
+      try { if (!statSync(raiz).isDirectory()) throw new Error(); } catch { throw new ErroFluigctl(`não encontrei a pasta ${raiz}`, 3); }
+      const { arquivos, ignorados } = lerProjeto(raiz);
+      const indice = new IndiceDoProjeto(arquivos);
+      const indireto = optBool(args['indireto'], 'indireto') ?? false;
+      const soCodigo = optBool(args['soCodigo'], 'soCodigo') ?? false;
+      const arvore = usosEmArvore(indice, nome, indireto ? 4 : 1);
+      const filtrar = (no: typeof arvore): typeof arvore => ({
+        ...no,
+        usos: soCodigo ? no.usos.filter((u) => u.tipo !== 'mensagem' && u.tipo !== 'comentario') : no.usos,
+        indiretos: no.indiretos.map(filtrar),
+      });
+      return { ...filtrar(arvore), arquivosLidos: arquivos.length, ignorados, chamadasDinamicas: indice.dinamicas() };
+    },
+  },
+  {
+    name: 'fluig_status',
+    description: 'Verifica quais servidores Fluig e RM cadastrados respondem, tempo de resposta, divergências de cadastro e versão dos datasets auxiliares (dsFluigctlSql/dsFluigctlLog). Só leitura; produção fica fora por padrão salvo se nomeada ou producao=true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        servidores: { type: 'array', items: { type: 'string' }, description: 'Nomes específicos de servidores (opcional).' },
+        producao: { type: 'boolean', description: 'Incluir servidores de produção (abre sessão de leitura).' },
+        datasets: { type: 'boolean', description: 'Conferir versões dos datasets auxiliares (padrão: true).' },
+        timeoutSegundos: { type: 'integer', description: 'Timeout por servidor em segundos (1 a 60; padrão: 10).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    efeito: 'leitura',
+    handler: async (args, deps) => {
+      const nomes = optStrArray(args['servidores'], 'servidores');
+      const producao = optBool(args['producao'], 'producao');
+      const datasets = optBool(args['datasets'], 'datasets');
+      const timeoutSeg = optInt(args['timeoutSegundos'], 'timeoutSegundos', 1);
+      if (timeoutSeg !== undefined && timeoutSeg > 60) throw new ErroFluigctl('timeoutSegundos vai de 1 a 60', 2);
+      return levantarStatus(
+        {
+          ...(nomes ? { nomes } : {}),
+          ...(producao !== undefined ? { producao } : {}),
+          ...(datasets !== undefined ? { datasets } : {}),
+          ...(timeoutSeg !== undefined ? { timeoutMs: timeoutSeg * 1000 } : {}),
+        },
+        deps.sondasStatus,
+        deps.agora,
+      );
+    },
+  },
+  {
+    name: 'fluig_dataset_run',
+    description: 'Consulta um dataset num servidor Fluig e retorna as linhas. Atenção: o script do dataset executa no servidor — evite datasets que realizam gravação.',
+    inputSchema: {
+      type: 'object',
+      required: ['nome', 'servidor'],
+      properties: {
+        nome: { type: 'string', description: 'Nome do dataset (ex.: colleague, dsSTG...).' },
+        servidor: { type: 'string', description: 'Alias do servidor cadastrado no fluigctl.' },
+        where: { type: 'array', items: { type: 'string' }, description: 'Filtros por coluna: campo=valor, campo!=valor, campo~valor, campo=ini..fim.' },
+        param: { type: 'array', items: { type: 'string' }, description: 'Constraints passadas como parâmetro: nome=valor.' },
+        fields: { type: 'array', items: { type: 'string' }, description: 'Lista de colunas a retornar.' },
+        order: { type: 'array', items: { type: 'string' }, description: 'Lista de colunas para ordenação.' },
+        limit: { type: 'integer', description: 'Limite máximo de linhas (1 a 500).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    efeito: 'leitura',
+    handler: async (args, deps) => {
+      const nome = str(args['nome'], 'nome');
+      const servidorNome = str(args['servidor'], 'servidor');
+      const where = optStrArray(args['where'], 'where') ?? [];
+      const param = optStrArray(args['param'], 'param') ?? [];
+      const fields = optStrArray(args['fields'], 'fields');
+      const order = optStrArray(args['order'], 'order');
+      const limit = optInt(args['limit'], 'limit', 1);
+      if (limit !== undefined && limit > 500) throw new ErroFluigctl('limit vai de 1 a 500', 2);
+      const servidor = resolveServer(loadConfig(), servidorNome);
+      const senha = resolvePassword(servidor);
+      const rodar = deps.rodarDatasetFn ?? rodarDataset;
+      const r = await rodar(
+        {
+          server: servidor,
+          senha,
+          campos: fields,
+          restricoes: where.map(lerRestricao),
+          parametros: param.map(lerParametro),
+          ordem: order,
+          limite: limit,
+        },
+        nome,
+      );
+      return { dataset: nome, servidor: servidorNome, total: r.linhas.length, colunas: r.colunas, linhas: r.linhas, avisos: r.avisos };
+    },
+  },
+  {
+    name: 'fluig_request_diagnose',
+    description: 'Diagnostica uma solicitação do Fluig (somente leitura): onde está parada, falhas de service tasks limpas, laços de retentativa, defasagem de versão e próximos passos.',
+    inputSchema: {
+      type: 'object',
+      required: ['numero', 'servidor'],
+      properties: {
+        numero: { type: 'integer', description: 'Número da solicitação (processInstanceId).' },
+        servidor: { type: 'string', description: 'Alias do servidor cadastrado no fluigctl.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    efeito: 'leitura',
+    handler: async (args, deps) => {
+      const numero = optInt(args['numero'], 'numero', 1);
+      if (numero === undefined) throw new ErroFluigctl('parâmetro "numero" é obrigatório', 2);
+      const servidorNome = str(args['servidor'], 'servidor');
+      const servidor = resolveServer(loadConfig(), servidorNome);
+      const semTerminal = () => Promise.reject(new Error('sem terminal interativo no servidor MCP'));
+      const o = { server: servidor, senha: resolvePassword(servidor), prompt: semTerminal };
+      const ler = deps.lerSolicitacaoFn ?? lerSolicitacao;
+      const versoes = deps.versoesFn ?? versoesDoProcesso;
+      const sol = await ler(o, numero);
+      let versaoEmUso: number | undefined;
+      try {
+        versaoEmUso = (await versoes(o, sol.processId)).find((v) => v.emUso)?.versao;
+      } catch { /* diagnóstico segue sem versão em uso */ }
+      let prazos;
+      try { prazos = prazosDe(lerArquivoDePrazos(arquivoDePrazos()), servidorNome, sol.processId); } catch { /* padrão */ }
+      return diagnosticar(sol, deps.agora ? deps.agora() : Date.now(), {
+        servidor: servidorNome,
+        ...(versaoEmUso === undefined ? {} : { versaoEmUso }),
+        ...(prazos ? { prazos } : {}),
+      });
+    },
+  },
+  {
+    name: 'fluig_propose',
+    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar em fluigctl ui → Pendentes (nunca escreve no servidor diretamente). Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), mover/cancelar solicitação, criar grupo/adicionar membro e liberar versão de processo.',
+    inputSchema: {
+      type: 'object',
+      required: ['acao', 'servidor'],
+      properties: {
+        acao: {
+          type: 'string',
+          enum: ['push', 'request_move', 'request_cancel', 'group_add', 'group_add_member', 'process_release'],
+          description: 'Operação proposta.',
+        },
+        servidor: { type: 'string', description: 'Alias do servidor alvo.' },
+        motivo: { type: 'string', description: 'Explicação curta do porquê da proposta (mostrada no card da UI).' },
+        projeto: { type: 'string', description: 'Pasta do projeto (opcional).' },
+        tipoArtefato: { type: 'string', enum: ['dataset', 'form', 'process', 'diagram', 'event', 'mechanism', 'widget', 'layout'], description: 'Para acao=push: tipo único (opcional; omita para propor vários tipos juntos).' },
+        alvos: { type: 'array', items: { type: 'string' }, description: 'Para acao=push: caminhos relativos ou processId(s) a publicar.' },
+        desde: { type: 'string', description: 'Para acao=push: referência git base (ex.: main).' },
+        commitado: { type: 'boolean', description: 'Para acao=push: permitir propor arquivos já commitados no disco.' },
+        numero: { type: 'integer', description: 'Para request_move/request_cancel: número da solicitação.' },
+        para: { type: 'integer', description: 'Para request_move: número da etapa de destino.' },
+        de: { type: 'integer', description: 'Para request_move: etapa de origem esperada (opcional).' },
+        comentario: { type: 'string', description: 'Para request_move/request_cancel: comentário (obrigatório em cancel).' },
+        grupo: { type: 'string', description: 'Para group_add/group_add_member: id do grupo.' },
+        descricao: { type: 'string', description: 'Para group_add: descrição do grupo.' },
+        login: { type: 'string', description: 'Para group_add_member: login do usuário.' },
+        processId: { type: 'string', description: 'Para process_release: id do processo.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    efeito: 'leitura',
+    handler: (args, deps) => {
+      const acao = str(args['acao'], 'acao');
+      const servidor = str(args['servidor'], 'servidor');
+      const motivo = optStr(args['motivo'], 'motivo');
+      const cwd = pastaProjeto(args, deps);
+      const argv: string[] = [];
+      if (acao === 'push') {
+        const tipoArtefato = optStr(args['tipoArtefato'], 'tipoArtefato');
+        const alvos = optStrArray(args['alvos'], 'alvos') ?? [];
+        if (alvos.length === 0) throw new ErroFluigctl('acao=push exige "alvos" com ao menos um caminho', 2);
+        argv.push('push');
+        if (tipoArtefato) argv.push(tipoArtefato);
+        argv.push(...alvos, '--server', servidor);
+        const desde = optStr(args['desde'], 'desde');
+        if (desde) argv.push('--desde', desde);
+        if (optBool(args['commitado'], 'commitado')) argv.push('--commitado');
+      } else if (acao === 'request_move') {
+        const numero = optInt(args['numero'], 'numero', 1);
+        const para = optInt(args['para'], 'para', 1);
+        if (numero === undefined || para === undefined) throw new ErroFluigctl('request_move exige "numero" e "para"', 2);
+        argv.push('request', 'move', String(numero), '--to', String(para), '--server', servidor);
+        const de = optInt(args['de'], 'de', 1);
+        if (de !== undefined) argv.push('--from', String(de));
+        const comentario = optStr(args['comentario'], 'comentario');
+        if (comentario) argv.push('--comment', comentario);
+      } else if (acao === 'request_cancel') {
+        const numero = optInt(args['numero'], 'numero', 1);
+        const comentario = str(args['comentario'], 'comentario');
+        if (numero === undefined) throw new ErroFluigctl('request_cancel exige "numero" e "comentario"', 2);
+        argv.push('request', 'cancel', String(numero), '--comment', comentario, '--server', servidor);
+      } else if (acao === 'group_add') {
+        const grupo = str(args['grupo'], 'grupo');
+        argv.push('group', 'add', grupo, '--server', servidor);
+        const descricao = optStr(args['descricao'], 'descricao');
+        if (descricao) argv.push('--description', descricao);
+      } else if (acao === 'group_add_member') {
+        const grupo = str(args['grupo'], 'grupo');
+        const login = str(args['login'], 'login');
+        argv.push('group', 'add-member', grupo, login, '--server', servidor);
+      } else if (acao === 'process_release') {
+        const processId = str(args['processId'], 'processId');
+        argv.push('process', 'release', processId, '--server', servidor);
+      } else {
+        throw new ErroFluigctl(`acao desconhecida: ${acao}`, 2);
+      }
+      if (motivo) argv.push('--motivo', motivo);
+      const proposta = proporViaArgs(argv, cwd);
+      return {
+        proposta,
+        instrucao: 'Proposta registrada localmente (nada foi enviado ao servidor). Peça à pessoa para revisar e aprovar em fluigctl ui → Pendentes.',
+      };
+    },
+  },
+  {
+    name: 'fluig_proposals',
+    description: 'Lista propostas (pendentes primeiro) ou consulta uma proposta específica pelo id para ver se a pessoa aprovou, recusou ou pediu ajuste.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Id de 8 hex caracteres de uma proposta específica (opcional).' },
+        todas: { type: 'boolean', description: 'Incluir todas as propostas decididas (padrão: pendentes + 10 recentes).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    efeito: 'leitura',
+    handler: (args) => {
+      const id = optStr(args['id'], 'id');
+      if (id) {
+        const p = lerProposta(id);
+        if (!p) throw new ErroFluigctl(`não achei a proposta ${id}`, 3);
+        return p;
+      }
+      const todas = listarPropostas();
+      return optBool(args['todas'], 'todas')
+        ? todas
+        : [...todas.filter((p) => p.estado === 'pendente'), ...todas.filter((p) => p.estado !== 'pendente').slice(0, 10)];
+    },
+  },
+  {
+    name: 'fluig_ask',
+    description: 'Envia uma pergunta para a pessoa responder em fluigctl ui → Pendentes (com opções prontas como botões) ou consulta uma pergunta já feita pelo id. Nunca autoriza escrita em produção.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Se informado, apenas consulta o estado/resposta desta pergunta.' },
+        texto: { type: 'string', description: 'Texto da pergunta (obrigatório ao criar nova pergunta).' },
+        opcoes: { type: 'array', items: { type: 'string' }, description: 'Até 6 opções curtas de resposta rápida.' },
+        servidor: { type: 'string', description: 'Servidor relacionado à pergunta (opcional).' },
+        projeto: { type: 'string', description: 'Pasta do projeto (opcional).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    efeito: 'leitura',
+    handler: (args, deps) => {
+      const id = optStr(args['id'], 'id');
+      if (id) {
+        const q = lerPergunta(id);
+        if (!q) throw new ErroFluigctl(`não achei a pergunta ${id}`, 3);
+        return q;
+      }
+      const texto = str(args['texto'], 'texto');
+      const opcoes = optStrArray(args['opcoes'], 'opcoes');
+      const servidor = optStr(args['servidor'], 'servidor');
+      return criarPergunta({
+        ator: 'agente',
+        projeto: pastaProjeto(args, deps),
+        texto,
+        ...(opcoes ? { opcoes } : {}),
+        ...(servidor ? { servidor } : {}),
+      });
+    },
+  },
+  {
+    name: 'fluig_inbox',
+    description: 'Gerencia a caixa de entrada de mensagens deixadas pela pessoa na interface (fluigctl ui): listar, marcar como lida ou concluir com resultado curto.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        acao: { type: 'string', enum: ['list', 'read', 'done'], description: 'Ação (padrão: list).' },
+        id: { type: 'string', description: 'Id da mensagem (obrigatório em read/done).' },
+        resultado: { type: 'string', description: 'Resumo curto do que foi feito (opcional em done).' },
+        todas: { type: 'boolean', description: 'Em list: incluir mensagens já concluídas/canceladas.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    efeito: 'leitura',
+    handler: (args) => {
+      const acao = optStr(args['acao'], 'acao') ?? 'list';
+      if (acao === 'list') {
+        const todas = listarTarefas();
+        return optBool(args['todas'], 'todas')
+          ? todas
+          : todas.filter((t) => t.estado === 'nova' || t.estado === 'lida');
+      }
+      const id = str(args['id'], 'id');
+      if (acao === 'read') {
+        if (!lerTarefa(id)) throw new ErroFluigctl(`não achei a mensagem ${id}`, 3);
+        return marcarLida(id);
+      }
+      if (acao === 'done') {
+        return concluirTarefa(id, optStr(args['resultado'], 'resultado') ?? '');
+      }
+      throw new ErroFluigctl(`acao inválida: ${acao}`, 2);
+    },
+  },
+];
+
+const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
+
+const RESOURCES = [
+  {
+    uri: 'fluig://context',
+    name: 'Contexto do workspace Fluig',
+    description: 'Resumo completo sem rede (política, git, servidores, pendências e atividade recente).',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'fluig://pendentes',
+    name: 'Propostas e perguntas pendentes',
+    description: 'Propostas de escrita e perguntas aguardando decisão da pessoa em fluigctl ui.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'fluig://inbox',
+    name: 'Mensagens da pessoa (inbox)',
+    description: 'Mensagens novas e em andamento deixadas pela pessoa na interface.',
+    mimeType: 'application/json',
+  },
+] as const;
+
+export function criarManipuladorMcp(deps: McpDeps) {
+  const versao = versaoPacote();
+
+  return async function lidar(req: RequisicaoRpc): Promise<RespostaRpc | null> {
+    if (!req || typeof req !== 'object' || req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
+      return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Requisição JSON-RPC 2.0 inválida.' } };
+    }
+    const temId = req.id !== undefined;
+    const id = (req.id ?? null) as string | number | null;
+    const ok = (result: unknown): RespostaRpc | null => (temId ? { jsonrpc: '2.0', id, result } : null);
+    const err = (code: number, message: string, data?: unknown): RespostaRpc | null =>
+      temId ? { jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } } : null;
+
+    if (req.method === 'notifications/initialized' || req.method === 'notifications/cancelled') return null;
+    if (req.method === 'ping') return ok({});
+
+    if (req.method === 'initialize') {
+      const p = (req.params && typeof req.params === 'object' ? req.params : {}) as Record<string, unknown>;
+      const solicitada = typeof p['protocolVersion'] === 'string' ? p['protocolVersion'] : VERSAO_PADRAO;
+      const protocolVersion = VERSOES_SUPORTADAS.has(solicitada) ? solicitada : VERSAO_PADRAO;
+      return ok({
+        protocolVersion,
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: 'fluigctl', version: versao },
+        instructions: 'Servidor MCP do fluigctl. Ferramentas de leitura são diretas; toda alteração em servidor Fluig passa por fluig_propose para aprovação da pessoa em fluigctl ui → Pendentes.',
+      });
+    }
+
+    if (req.method === 'tools/list') {
+      return ok({
+        tools: TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations })),
+      });
+    }
+
+    if (req.method === 'tools/call') {
+      const p = (req.params && typeof req.params === 'object' ? req.params : {}) as Record<string, unknown>;
+      const nome = typeof p['name'] === 'string' ? p['name'] : '';
+      const tool = TOOLS_BY_NAME.get(nome);
+      if (!tool) return err(-32602, `Ferramenta desconhecida: ${nome}`);
+      const rawArgs = p['arguments'];
+      if (rawArgs !== undefined && (typeof rawArgs !== 'object' || rawArgs === null || Array.isArray(rawArgs))) {
+        return err(-32602, 'arguments deve ser um objeto JSON.');
+      }
+      const args = (rawArgs ?? {}) as Record<string, unknown>;
+      const inicio = Date.now();
+      const servidor = typeof args['servidor'] === 'string' ? args['servidor'] : undefined;
+      try {
+        const resultado = await tool.handler(args, deps);
+        registrar({
+          ator: 'agente',
+          comando: `mcp ${tool.name}`,
+          efeito: tool.efeito,
+          simulacao: false,
+          ...(servidor ? { servidor } : {}),
+          projeto: deps.cwd,
+          args: '',
+          estado: 'ok',
+          codigo: 0,
+          ms: Date.now() - inicio,
+        });
+        return ok({
+          content: [{ type: 'text', text: JSON.stringify(resultado, null, 2) }],
+          structuredContent: typeof resultado === 'object' && resultado !== null && !Array.isArray(resultado)
+            ? resultado
+            : { resultado },
+        });
+      } catch (erro) {
+        const msg = erro instanceof Error ? erro.message : String(erro);
+        const codigo = erro instanceof ErroFluigctl ? erro.codigo : 1;
+        registrar({
+          ator: 'agente',
+          comando: `mcp ${tool.name}`,
+          efeito: tool.efeito,
+          simulacao: false,
+          ...(servidor ? { servidor } : {}),
+          projeto: deps.cwd,
+          args: '',
+          estado: 'erro',
+          codigo,
+          mensagem: msg.split('\n')[0] ?? '',
+          ms: Date.now() - inicio,
+        });
+        return ok({
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ ok: false, codigo, erro: msg }, null, 2) }],
+        });
+      }
+    }
+
+    if (req.method === 'resources/list') {
+      return ok({ resources: RESOURCES });
+    }
+
+    if (req.method === 'resources/read') {
+      const p = (req.params && typeof req.params === 'object' ? req.params : {}) as Record<string, unknown>;
+      const uri = typeof p['uri'] === 'string' ? p['uri'] : '';
+      let dados: unknown;
+      if (uri === 'fluig://context') {
+        dados = montarContexto(deps.cwd, deps.agora ? deps.agora() : Date.now());
+      } else if (uri === 'fluig://pendentes') {
+        dados = {
+          propostas: listarPropostas().filter((x) => x.estado === 'pendente'),
+          perguntas: listarPerguntas().filter((x) => x.estado === 'pendente'),
+        };
+      } else if (uri === 'fluig://inbox') {
+        dados = listarTarefas().filter((t) => t.estado === 'nova' || t.estado === 'lida');
+      } else {
+        return err(-32602, `Recurso desconhecido: ${uri}`);
+      }
+      return ok({
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(dados, null, 2) }],
+      });
+    }
+
+    return err(-32601, `Método não suportado: ${req.method}`);
+  };
+}
+
+export async function iniciarServidorMcp(
+  entrada: NodeJS.ReadableStream = process.stdin,
+  saida: NodeJS.WritableStream = process.stdout,
+  deps: McpDeps = { cwd: process.cwd() },
+): Promise<void> {
+  const lidar = criarManipuladorMcp(deps);
+  const rl = createInterface({ input: entrada, crlfDelay: Infinity });
+  const escrever = (resp: RespostaRpc): void => {
+    saida.write(JSON.stringify(resp) + '\n');
+  };
+
+  for await (const linha of rl) {
+    const limpa = linha.trim();
+    if (!limpa) continue;
+    let msg: RequisicaoRpc;
+    try {
+      msg = JSON.parse(limpa) as RequisicaoRpc;
+    } catch {
+      escrever({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido.' } });
+      continue;
+    }
+    const resp = await lidar(msg);
+    if (resp) escrever(resp);
+  }
+}
