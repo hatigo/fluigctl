@@ -1,7 +1,7 @@
-import { appendFileSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { appendFileSync, closeSync, fsyncSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { garantirPastaSegura, pastaDeEstado } from './estado-local.js';
 import { efeitoDosOperandos } from './fluig/api-catalogo.js';
 import { efeitoDosOperandosRm } from './rm/api-catalogo.js';
 
@@ -33,8 +33,7 @@ export interface EntradaDoDiario {
 }
 
 export function pastaDoDiario(): string {
-  const xdg = process.env['XDG_STATE_HOME'];
-  return join(xdg && xdg.length > 0 ? xdg : join(homedir(), '.local', 'state'), 'fluigctl', 'atividade');
+  return pastaDeEstado('atividade');
 }
 const arquivoDoDiario = (): string => join(pastaDoDiario(), 'diario.jsonl');
 
@@ -125,10 +124,7 @@ export function descreverComando(argv: readonly string[]): { comando: string; ef
 }
 
 function garantirPasta(): void {
-  const pasta = pastaDoDiario();
-  mkdirSync(pasta, { recursive: true, mode: 0o700 });
-  const info = lstatSync(pasta);
-  if (!info.isDirectory() || info.isSymbolicLink() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))) throw new Error('pasta do diário insegura');
+  garantirPastaSegura(pastaDoDiario(), 'do diário');
 }
 
 /** Mantém só as últimas linhas quando o arquivo passa do limite; o arquivo novo é outro (inode), e quem lia por posição recomeça. */

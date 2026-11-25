@@ -5,6 +5,7 @@ export class ErroFluigctl extends Error {
   constructor(
     message: string,
     readonly codigo: CodigoSaida,
+    readonly detalhes?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'ErroFluigctl';

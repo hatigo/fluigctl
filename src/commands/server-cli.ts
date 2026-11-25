@@ -1,0 +1,250 @@
+import { parseArgs } from 'node:util';
+
+import {
+  configPath,
+  envFilePath,
+  loadConfig,
+  resolvePassword,
+  resolveServer,
+  saveConfig,
+  serverUrl,
+} from '../config.js';
+import { gravarNoEnv } from '../env-file.js';
+import { ErroFluigctl } from '../errors.js';
+import { findUserByLogin, login } from '../fluig/session.js';
+import { avisoGit, garantirIgnorado } from '../gitignore.js';
+import { importCandidates, scanServersJson } from '../import.js';
+import { emitirJson, saidaJson } from '../saida-json.js';
+import { machineIds, senhaNosArquivos } from '../vscode-credentials.js';
+import { addServer, listServers, removeServer, setProd } from './server.js';
+import { testServer } from './server-test.js';
+import { serverUi } from './server-ui.js';
+
+export async function comandoServer(argv: string[], usoGeral: string): Promise<void> {
+  const sub = argv[0];
+  const resto = argv.slice(1);
+
+  if (sub === 'ls') {
+    // Uma opção que o ls não conhece (um --jsno de digitação) não pode passar em silêncio: quem lê a saída por programa receberia texto.
+    if (resto.length > 0) throw new ErroFluigctl('uso: fluigctl server ls [--json]', 2);
+    if (saidaJson()) {
+      const config = loadConfig();
+      emitirJson(Object.keys(config.servers).sort().map((nome) => { const s = resolveServer(config, nome); return { nome, url: serverUrl(s), host: s.host, port: s.port, ssl: s.ssl, usuario: s.username, companyId: s.companyId, userCode: s.userCode, producao: !!s.prod }; }));
+      return;
+    }
+    console.log(listServers(loadConfig()));
+    return;
+  }
+
+  if (sub === 'add') {
+    const { values, positionals } = parseArgs({
+      args: resto,
+      allowPositionals: true,
+      options: {
+        host: { type: 'string' },
+        port: { type: 'string' },
+        ssl: { type: 'boolean', default: false },
+        user: { type: 'string' },
+        prod: { type: 'boolean', default: false },
+      },
+    });
+
+    const nome = positionals[0];
+    if (!nome || !values.host || !values.user) {
+      throw new ErroFluigctl('uso: fluigctl server add <nome> --host H --user U [--ssl] [--port P] [--prod]', 2);
+    }
+
+    const porta = values.port ? Number(values.port) : values.ssl ? 443 : 80;
+    if (!Number.isInteger(porta) || porta <= 0) {
+      throw new ErroFluigctl(`porta inválida: ${values.port}`, 2);
+    }
+
+    const provisorio = addServer(loadConfig(), nome, {
+      host: values.host,
+      port: porta,
+      ssl: values.ssl,
+      username: values.user,
+      companyId: 0,
+      userCode: '',
+      ...(values.prod ? { prod: true } : {}),
+    });
+
+    const servidor = provisorio.servers[nome]!;
+    const senha = resolvePassword(servidor);
+    const url = serverUrl(servidor);
+
+    const cookie = await login(url, servidor.username, senha);
+    const usuario = await findUserByLogin(url, cookie, servidor.username);
+
+    servidor.companyId = usuario.companyId;
+    servidor.userCode = usuario.userCode;
+
+    saveConfig(provisorio);
+    console.log(
+      `${nome} cadastrado: ${url} · companyId=${usuario.companyId} · ` +
+        `userCode=${usuario.userCode} · senha em ${servidor.passwordEnv}` +
+        (servidor.prod ? ' · PRODUÇÃO' : ''),
+    );
+    return;
+  }
+
+  if (sub === 'import') {
+    const { values, positionals } = parseArgs({
+      args: resto,
+      allowPositionals: true,
+      options: {
+        write: { type: 'boolean', default: false },
+        'with-passwords': { type: 'boolean', default: false },
+      },
+    });
+
+    const dir = positionals[0];
+    if (!dir) throw new ErroFluigctl('uso: fluigctl server import <dir> [--write] [--with-passwords]', 2);
+
+    const arquivos = await scanServersJson(dir);
+    const { candidatos, ignorados } = importCandidates(arquivos);
+
+    if (candidatos.length === 0) {
+      console.log(`nenhum servidor encontrado em ${dir}`);
+      for (const i of ignorados) console.log(`  ignorado  ${i}`);
+      return;
+    }
+
+    let config = loadConfig();
+    const novos: string[] = [];
+    const jaExistiam: string[] = [];
+
+    for (const c of candidatos) {
+      if (config.servers[c.nome]) {
+        jaExistiam.push(c.nome);
+        continue;
+      }
+      config = addServer(config, c.nome, c.servidor);
+      novos.push(c.nome);
+      console.log(
+        `  ${values.write ? '+' : '·'} ${c.nome.padEnd(28)} ${serverUrl(c.servidor)}` +
+          `  ${c.servidor.username}` +
+          (c.servidor.prod ? '  PRODUÇÃO' : '') +
+          (c.precisaIdentidade ? '  (sem companyId/userCode — rode server test)' : ''),
+      );
+    }
+
+    for (const nome of jaExistiam) console.log(`  = ${nome} (já cadastrado, mantido)`);
+    for (const i of ignorados) console.log(`  ignorado  ${i}`);
+
+    const semMarca = candidatos.filter((c) => !c.servidor.prod).map((c) => c.nome);
+    if (semMarca.length > 0) {
+      console.log(
+        `\nCONFIRA: estes NÃO foram marcados como produção, e portanto não terão\n` +
+          `gate de senha. A marca vem do nome do servidor, que é um palpite.\n` +
+          semMarca.map((n) => `  ${n}`).join('\n') +
+          `\nCorrija o que estiver errado com: fluigctl server set-prod <nome>`,
+      );
+    }
+
+    console.log('');
+    for (const a of arquivos) {
+      const aviso = avisoGit(a.path, garantirIgnorado(a.path, values.write));
+      if (aviso) console.log(`  git  ${aviso}`);
+    }
+
+    if (values.write) {
+      saveConfig(config);
+      console.log(`\n${novos.length} servidor(es) gravados em ${configPath()}.`);
+    } else {
+      console.log(`\n${novos.length} servidor(es) a importar. Repita com --write para gravar.`);
+    }
+
+    if (!values['with-passwords']) {
+      if (values.write && novos.length > 0) {
+        console.log('Nenhuma senha foi importada. Defina as variáveis, ou repita com --with-passwords:');
+        for (const nome of novos) console.log(`  export ${config.servers[nome]!.passwordEnv}='...'`);
+      }
+      return;
+    }
+
+    const ids = machineIds();
+    const destino = envFilePath();
+    const semSenha: string[] = [];
+    console.log(`\nSenhas (${destino}, permissão 600):`);
+    for (const c of candidatos) {
+      const servidor = config.servers[c.nome];
+      if (!servidor) continue;
+      const achada = senhaNosArquivos(servidor, arquivos, ids);
+      if (!achada) {
+        semSenha.push(c.nome);
+        continue;
+      }
+      const como = values.write ? gravarNoEnv(destino, servidor.passwordEnv, achada.senha) : 'a copiar';
+      console.log(
+        `  ${c.nome.padEnd(28)} ${servidor.passwordEnv}  ${como}` +
+          (servidor.prod ? '  (produção: o push continua exigindo a senha digitada no terminal)' : ''),
+      );
+    }
+    for (const nome of semSenha) {
+      console.log(`  ${nome.padEnd(28)} sem senha que esta máquina decifre (cifrada noutra máquina?)`);
+    }
+    if (!values.write) console.log('Repita com --write para copiar.');
+    return;
+  }
+
+  if (sub === 'rm') {
+    const nome = resto[0];
+    if (!nome) throw new ErroFluigctl('uso: fluigctl server rm <nome>', 2);
+    saveConfig(removeServer(loadConfig(), nome));
+    console.log(`${nome} removido de ${configPath()}`);
+    return;
+  }
+
+  if (sub === 'set-prod') {
+    const { values, positionals } = parseArgs({
+      args: resto,
+      allowPositionals: true,
+      options: { off: { type: 'boolean', default: false } },
+    });
+
+    const nome = positionals[0];
+    if (!nome) throw new ErroFluigctl('uso: fluigctl server set-prod <nome> [--off]', 2);
+
+    saveConfig(setProd(loadConfig(), nome, !values.off));
+    console.log(
+      values.off
+        ? `${nome} deixou de ser produção — push passa a rodar sem confirmação.`
+        : `${nome} marcado como produção — push passa a exigir a senha no terminal.`,
+    );
+    return;
+  }
+
+  if (sub === 'ui') {
+    const { values } = parseArgs({
+      args: resto,
+      allowPositionals: true,
+      options: { dir: { type: 'string' } },
+    });
+    return serverUi(values.dir === undefined ? {} : { dir: values.dir });
+  }
+
+  if (sub === 'test') {
+    const nome = resto[0];
+    if (!nome) throw new ErroFluigctl('uso: fluigctl server test <nome>', 2);
+
+    const servidor = resolveServer(loadConfig(), nome);
+    const resultado = await testServer(servidor, resolvePassword(servidor));
+
+    if (saidaJson()) {
+      emitirJson({ servidor: nome, url: serverUrl(servidor), login: true, ping: resultado.pingOk, userCode: resultado.userCode, companyId: resultado.companyId, divergencias: resultado.divergencias });
+      if (!resultado.pingOk) throw new ErroFluigctl('a sessão não validou no ping', 7);
+      return;
+    }
+    console.log(`${nome}: ${serverUrl(servidor)}`);
+    console.log(`  login    ok`);
+    console.log(`  ping     ${resultado.pingOk ? 'ok' : 'FALHOU (sessão não validou)'}`);
+    console.log(`  usuário  ${resultado.userCode} · companyId ${resultado.companyId}`);
+    for (const d of resultado.divergencias) console.log(`  aviso    ${d}`);
+
+    if (!resultado.pingOk) throw new ErroFluigctl('a sessão não validou no ping', 7);
+    return;
+  }
+
+  throw new ErroFluigctl(`subcomando desconhecido: server ${sub ?? ''}\n\n${usoGeral}`, 2);
+}

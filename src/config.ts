@@ -1,9 +1,9 @@
-import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { ErroFluigctl } from './errors.js';
+import { gravarJsonAtomico } from './estado-local.js';
 import { avisoGit, garantirIgnorado } from './gitignore.js';
 import { machineIds, senhaNosArquivos, serversJsonAcima } from './vscode-credentials.js';
 
@@ -176,9 +176,5 @@ export function loadConfig(path: string = configPath()): Config {
 }
 
 export function saveConfig(config: Config, path: string = configPath()): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-  renameSync(tmp, path);
-  chmodSync(path, 0o600);
+  gravarJsonAtomico(path, config);
 }

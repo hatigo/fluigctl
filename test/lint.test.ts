@@ -262,3 +262,47 @@ test('retorno-ignorado: o resultado de dsSetCardValue descartado, direto ou por 
   assert.deepEqual(lintarArquivo('forms/f/main.js', direto).filter((a) => a.regra === 'retorno-ignorado'), [], 'só vale no código do servidor');
   assert.ok(REGRAS.some((r) => r.id === 'retorno-ignorado'));
 });
+
+test('console-no-servidor: erro em Rhino, permitido no navegador ou quando console é declarado localmente', () => {
+  const ach = lintarArquivo(ds, 'function createDataset() {\n  console.log("x");\n  console.error("y");\n}');
+  assert.deepEqual(ach.map((a) => [a.regra, a.severidade, a.linha]), [['console-no-servidor', 'erro', 2], ['console-no-servidor', 'erro', 3]]);
+  assert.match(ach[0]!.mensagem, /log\.info/);
+  assert.deepEqual(lintarArquivo('forms/f/main.js', 'console.log("no navegador pode");'), []);
+  assert.deepEqual(lintarArquivo(ds, 'var console = { log: function () {} };\nconsole.log("polyfill");'), []);
+  assert.ok(REGRAS.some((r) => r.id === 'console-no-servidor'));
+});
+
+test('assinatura-evento: avisa parâmetros extras ou fora de ordem em eventos do Fluig; assinaturas válidas passam', () => {
+  const extra = lintarArquivo('forms/f/events/validateForm.js', 'function validateForm(form, customHTML) {\n  return true;\n}');
+  assert.deepEqual(extra.map((a) => [a.regra, a.severidade]), [['assinatura-evento', 'aviso']]);
+  assert.match(extra[0]!.mensagem, /máximo 1 parâmetro/);
+
+  const trocado1 = lintarArquivo('forms/f/events/displayFields.js', 'function displayFields(customHTML, form) {}');
+  assert.deepEqual(trocado1.map((a) => a.regra), ['assinatura-evento']);
+  assert.match(trocado1[0]!.mensagem, /displayFields\(form, customHTML\)/);
+
+  const trocado2 = lintarArquivo('workflow/scripts/p.servicetask12.js', 'function servicetask12(message, attempt) { log.info(message); }');
+  assert.deepEqual(trocado2.map((a) => a.regra), ['assinatura-evento']);
+
+  assert.deepEqual(lintarArquivo('forms/f/events/displayFields.js', 'function displayFields(form, customHTML) {}'), []);
+  assert.deepEqual(lintarArquivo('forms/f/events/validateForm.js', 'function validateForm(form) {}'), []);
+  assert.deepEqual(lintarArquivo('workflow/scripts/p.beforeTaskSave.js', 'function beforeTaskSave(colleagueId, nextSequenceId, userList) {}'), []);
+  assert.ok(REGRAS.some((r) => r.id === 'assinatura-evento'));
+});
+
+test('colleague-sem-filtro: getDataset de colleague/colleagueGroup sem constraints vira aviso; filtrado passa', () => {
+  const codigo = [
+    'function createDataset() {',
+    '  var a = DatasetFactory.getDataset("colleague", null, null, null);',
+    '  var b = DatasetFactory.getDataset("colleague", null, [], null);',
+    '  var c = DatasetFactory.getDataset("colleagueGroup");',
+    '  var d = DatasetFactory.getDataset("colleague", null, [c1], null);',
+    '  var e = DatasetFactory.getDataset("colleague", null, filtros, null);',
+    '  var f = DatasetFactory.getDataset("dsOutro", null, null, null);',
+    '}',
+  ].join('\n');
+  const ach = lintarArquivo(ds, codigo).filter((a) => a.regra === 'colleague-sem-filtro');
+  assert.deepEqual(ach.map((a) => [a.linha, a.severidade]), [[2, 'aviso'], [3, 'aviso'], [4, 'aviso']]);
+  assert.deepEqual(lintarArquivo('forms/f/main.js', 'DatasetFactory.getDataset("colleague", null, null, null);'), []);
+  assert.ok(REGRAS.some((r) => r.id === 'colleague-sem-filtro'));
+});

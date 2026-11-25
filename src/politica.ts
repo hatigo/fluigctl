@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { configPath, loadConfig, resolveServer } from './config.js';
 import { ErroFluigctl } from './errors.js';
+import { gravarJsonAtomico } from './estado-local.js';
 import { loadRmConfig, resolveRm } from './rm/config.js';
 
 /**
@@ -35,11 +36,7 @@ export function lerPolitica(arquivo: string = arquivoDaPolitica()): Politica {
 
 export function gravarPolitica(p: Politica, arquivo: string = arquivoDaPolitica()): void {
   if (!['nenhuma', 'producao', 'todas'].includes(p.aprovacao)) throw new ErroFluigctl('aprovacao é "nenhuma", "producao" ou "todas"', 2);
-  mkdirSync(dirname(arquivo), { recursive: true, mode: 0o700 });
-  const temporario = `${arquivo}.${process.pid}.tmp`;
-  writeFileSync(temporario, JSON.stringify({ aprovacao: p.aprovacao }, null, 2) + '\n', { mode: 0o600 });
-  renameSync(temporario, arquivo);
-  chmodSync(arquivo, 0o600);
+  gravarJsonAtomico(arquivo, { aprovacao: p.aprovacao });
 }
 
 /** O servidor Fluig ou o RM cadastrado com esse nome é de produção? (Um nome que não existe não é: o comando falha por conta própria.) */

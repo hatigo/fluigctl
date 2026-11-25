@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Ator } from './diario.js';
 import { ErroFluigctl } from './errors.js';
+import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, presencaAtiva, registrarPresenca } from './estado-local.js';
 
 /**
  * Perguntas: quando o agente precisa de uma decisão da pessoa no meio de um trabalho, ele **pergunta** (`fluigctl ask`) em vez de adivinhar,
@@ -33,29 +33,16 @@ export interface Pergunta {
 export const MAX_TEXTO = 500, MAX_OPCOES = 6, MAX_OPCAO = 80;
 
 export function pastaDasPerguntas(): string {
-  const xdg = process.env['XDG_STATE_HOME'];
-  return join(xdg && xdg.length > 0 ? xdg : join(homedir(), '.local', 'state'), 'fluigctl', 'perguntas');
+  return pastaDeEstado('perguntas');
 }
 
 const ID = /^[a-f0-9]{8}$/;
 const MAX_GUARDADAS = 200;
 
-function garantirPasta(): string {
-  const pasta = pastaDasPerguntas();
-  mkdirSync(pasta, { recursive: true, mode: 0o700 });
-  const info = lstatSync(pasta);
-  if (!info.isDirectory() || info.isSymbolicLink() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))) throw new ErroFluigctl('a pasta das perguntas não é segura (dono ou permissão)', 3);
-  return pasta;
-}
 const caminhoDe = (id: string): string => join(pastaDasPerguntas(), `${id}.json`);
 
 function gravar(p: Pergunta): void {
-  const pasta = garantirPasta();
-  const alvo = join(pasta, `${p.id}.json`), temporario = `${alvo}.${process.pid}.tmp`;
-  const fd = openSync(temporario, 'wx', 0o600);
-  try { writeFileSync(fd, JSON.stringify(p, null, 2) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(temporario, alvo);
-  chmodSync(alvo, 0o600);
+  gravarJsonAtomico(caminhoDe(p.id), p, { fsync: true, pastaSegura: 'das perguntas' });
 }
 
 const limpar = (t: string): string => t.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, ' ').trim();
@@ -83,7 +70,7 @@ export function criarPergunta(dados: { ator: Ator; projeto: string; texto: strin
   if (new Set(opcoes).size !== opcoes.length) throw new ErroFluigctl('as opções não podem se repetir', 2);
   const p: Pergunta = { id: randomBytes(4).toString('hex'), criadaEm: new Date().toISOString(), ator: dados.ator, projeto: dados.projeto, texto, opcoes, ...(dados.servidor ? { servidor: dados.servidor } : {}), estado: 'pendente' };
   gravar(p);
-  for (const velha of listarPerguntas().filter((x) => x.estado !== 'pendente').slice(MAX_GUARDADAS)) { try { renameSync(caminhoDe(velha.id), `${caminhoDe(velha.id)}.removida`); } catch { /* melhor esforço */ } }
+  arquivarArquivos(listarPerguntas().filter((x) => x.estado !== 'pendente').slice(MAX_GUARDADAS).map((x) => caminhoDe(x.id)));
   return p;
 }
 
@@ -101,23 +88,16 @@ export function responderPergunta(id: string, estado: 'respondida' | 'dispensada
 
 /** Tira da lista as perguntas já respondidas ou dispensadas (ficam guardadas como `.removida`, fora da tela). Devolve quantas. */
 export function arquivarPerguntasDecididas(): number {
-  let n = 0;
-  for (const p of listarPerguntas()) {
-    if (p.estado === 'pendente') continue;
-    try { renameSync(caminhoDe(p.id), `${caminhoDe(p.id)}.removida`); n++; } catch { /* melhor esforço */ }
-  }
-  return n;
+  return arquivarArquivos(listarPerguntas().filter((p) => p.estado !== 'pendente').map((p) => caminhoDe(p.id)));
 }
 
 /** O agente que espera a resposta (`ask --wait` / `questions wait`) toca `<id>.espera` para a tela avisar que ele está aguardando. */
 export const ESPERA_PERGUNTA_VALE_MS = 8000;
 const esperaDe = (id: string): string => join(pastaDasPerguntas(), `${id}.espera`);
 export function registrarEsperaPergunta(id: string): void {
-  if (!ID.test(id)) return;
-  try { garantirPasta(); writeFileSync(esperaDe(id), String(Date.now()), { mode: 0o600 }); } catch { /* a espera funciona sem o sinal */ }
+  if (ID.test(id)) registrarPresenca(esperaDe(id), 'das perguntas');
 }
-export function limparEsperaPergunta(id: string): void { try { unlinkSync(esperaDe(id)); } catch { /* já não existe */ } }
+export function limparEsperaPergunta(id: string): void { limparPresenca(esperaDe(id)); }
 export function agenteEsperandoPergunta(id: string, agora: number = Date.now()): boolean {
-  if (!ID.test(id)) return false;
-  try { return agora - statSync(esperaDe(id)).mtimeMs < ESPERA_PERGUNTA_VALE_MS; } catch { return false; }
+  return ID.test(id) && presencaAtiva(esperaDe(id), ESPERA_PERGUNTA_VALE_MS, agora);
 }

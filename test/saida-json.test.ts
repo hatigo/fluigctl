@@ -32,6 +32,7 @@ const OFFLINE: Array<[string[], (j: unknown) => void]> = [
   [['skill', 'ls'], (j) => { const o = j as { skills: string[]; instalacoes: unknown[] }; assert.ok(o.skills.length >= 3); assert.ok(Array.isArray(o.instalacoes)); }],
   [['skill'], (j) => assert.ok((j as { skills: string[] }).skills.length >= 3)],
   [['changed'], (j) => { const o = j as { total: number; artefatos: Array<{ tipo: string; comando: string }> }; assert.equal(o.total, 1); assert.equal(o.artefatos[0]!.tipo, 'dataset'); assert.match(o.artefatos[0]!.comando, /^fluigctl push dataset datasets\/dsA\.js --server <servidor> --dry-run$/); }],
+  [['check'], (j) => { const o = j as { ok: boolean; escopo: string; conferidos: number; erros: number; artefatos: unknown[] }; assert.equal(o.ok, true); assert.equal(o.escopo, 'changed'); assert.equal(o.conferidos, 1); assert.equal(o.erros, 0); assert.equal(o.artefatos.length, 1); }],
   [['request', 'prazos', 'list'], (j) => assert.equal(typeof j, 'object')],
   [['policy'], (j) => assert.deepEqual(Object.keys(j as object).sort(), ['aprovacao', 'arquivo'])],
   [['db', 'fluig', 'domains'], (j) => assert.ok(j !== null)],
@@ -57,7 +58,7 @@ test('contrato: todo comando de leitura da ajuda aceita --json (ou está na list
   const { rodar } = ambiente(t);
   const ajuda = rodar(['help']).stdout;
   const blocos = ajuda.split(/\n(?=  fluigctl )/).map((b) => ({ cabeca: (b.split('\n')[0] ?? '').replace('  fluigctl ', ''), texto: b }));
-  const LEITURA = ['changed', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'questions', 'inbox', 'policy'];
+  const LEITURA = ['changed', 'check', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'questions', 'inbox', 'policy'];
   const sem: string[] = [];
   const conferidos: string[] = [];
   for (const l of LEITURA) {
@@ -79,15 +80,30 @@ test('--json num comando que o trata por conta própria continua funcionando e n
   for (const args of [['rm', 'ls', '--naoexiste'], ['skill', 'ls', '--naoexiste']]) assert.equal(rodar([...args, '--json']).status, 2, `${args.join(' ')}: opção desconhecida`);
 });
 
-test('erros com --json: o código de saída e a mensagem no stderr, nada de JSON quebrado no stdout', (t) => {
-  const { rodar } = ambiente(t);
+test('erros com --json: o código de saída e a mensagem estruturada em JSON no stderr, nada de JSON quebrado no stdout', (t) => {
+  const { rodar, proj } = ambiente(t);
   const naoExiste = rodar(['group', 'show', 'x', '--server', 'nao-cadastrado', '--json']);
   assert.equal(naoExiste.status, 3);
   assert.match(naoExiste.stderr, /nao-cadastrado/);
   assert.equal(naoExiste.stdout, '');
+  const err3 = JSON.parse(naoExiste.stderr) as { ok: boolean; codigo: number; erro: string };
+  assert.equal(err3.ok, false);
+  assert.equal(err3.codigo, 3);
+  assert.match(err3.erro, /nao-cadastrado/);
+
   const semSenha = rodar(['server', 'test', 'hml', '--json']);
   assert.equal(semSenha.status, 4, 'a senha não está definida: código 4');
   assert.equal(semSenha.stdout, '');
+  assert.equal((JSON.parse(semSenha.stderr) as { codigo: number }).codigo, 4);
+
+  const bloqueado = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--json'], proj, { FLUIGCTL_ATOR: 'agente' });
+  assert.equal(bloqueado.status, 5);
+  assert.equal(bloqueado.stdout, '');
+  const err5 = JSON.parse(bloqueado.stderr) as { ok: boolean; codigo: number; producao: boolean; proposta: string };
+  assert.equal(err5.ok, false);
+  assert.equal(err5.codigo, 5);
+  assert.equal(err5.producao, true);
+  assert.match(err5.proposta, /^fluigctl propose push dataset datasets\/dsA\.js --server producao/);
 });
 
 test('contexto: sem rede nem senha, com o que um agente precisa saber de uma vez', (t) => {

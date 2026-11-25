@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ErroFluigctl } from './errors.js';
+import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, presencaAtiva, registrarPresenca } from './estado-local.js';
 
 /**
  * Tarefas: o caminho contrário das perguntas. A pessoa, olhando a tela, deixa uma mensagem para o agente ("investigue a solicitação 14693",
@@ -41,26 +41,13 @@ const ID = /^[a-f0-9]{8}$/;
 const MAX_GUARDADAS = 200;
 
 export function pastaDasTarefas(): string {
-  const xdg = process.env['XDG_STATE_HOME'];
-  return join(xdg && xdg.length > 0 ? xdg : join(homedir(), '.local', 'state'), 'fluigctl', 'tarefas');
+  return pastaDeEstado('tarefas');
 }
 
-function garantirPasta(): string {
-  const pasta = pastaDasTarefas();
-  mkdirSync(pasta, { recursive: true, mode: 0o700 });
-  const info = lstatSync(pasta);
-  if (!info.isDirectory() || info.isSymbolicLink() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))) throw new ErroFluigctl('a pasta das tarefas não é segura (dono ou permissão)', 3);
-  return pasta;
-}
 const caminhoDe = (id: string): string => join(pastaDasTarefas(), `${id}.json`);
 
 function gravar(t: Tarefa): void {
-  const pasta = garantirPasta();
-  const alvo = join(pasta, `${t.id}.json`), temporario = `${alvo}.${process.pid}.tmp`;
-  const fd = openSync(temporario, 'wx', 0o600);
-  try { writeFileSync(fd, JSON.stringify(t, null, 2) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(temporario, alvo);
-  chmodSync(alvo, 0o600);
+  gravarJsonAtomico(caminhoDe(t.id), t, { fsync: true, pastaSegura: 'das tarefas' });
 }
 
 /** Linha única: quebra de linha e caracteres de controle viram espaço (o texto da pessoa não vira estrutura). */
@@ -99,7 +86,7 @@ export function criarTarefa(dados: { tipo: TipoDeTarefa; texto: string; contexto
   }
   const t: Tarefa = { id: randomBytes(4).toString('hex'), criadaEm: new Date().toISOString(), tipo: dados.tipo, texto, contexto, ...(anexo ? { anexo } : {}), estado: 'nova' };
   gravar(t);
-  for (const velha of listarTarefas().filter((x) => x.estado === 'concluida' || x.estado === 'cancelada').slice(MAX_GUARDADAS)) { try { renameSync(caminhoDe(velha.id), `${caminhoDe(velha.id)}.removida`); } catch { /* melhor esforço */ } }
+  arquivarArquivos(listarTarefas().filter((x) => x.estado === 'concluida' || x.estado === 'cancelada').slice(MAX_GUARDADAS).map((x) => caminhoDe(x.id)));
   return t;
 }
 
@@ -133,10 +120,8 @@ export function cancelarTarefa(id: string): Tarefa {
 /** O agente que escuta a caixa (`inbox wait`) toca `inbox.espera` para a tela avisar que mensagens chegam na hora. */
 export const ESPERA_INBOX_VALE_MS = 8000;
 const esperaInbox = (): string => join(pastaDasTarefas(), 'inbox.espera');
-export function registrarEsperaInbox(): void {
-  try { garantirPasta(); writeFileSync(esperaInbox(), String(Date.now()), { mode: 0o600 }); } catch { /* melhor esforço */ }
-}
-export function limparEsperaInbox(): void { try { unlinkSync(esperaInbox()); } catch { /* já não existe */ } }
+export function registrarEsperaInbox(): void { registrarPresenca(esperaInbox(), 'das tarefas'); }
+export function limparEsperaInbox(): void { limparPresenca(esperaInbox()); }
 export function agenteEsperandoInbox(agora: number = Date.now()): boolean {
-  try { return agora - statSync(esperaInbox()).mtimeMs < ESPERA_INBOX_VALE_MS; } catch { return false; }
+  return presencaAtiva(esperaInbox(), ESPERA_INBOX_VALE_MS, agora);
 }

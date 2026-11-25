@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, fsyncSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 
 import type { Ator } from './diario.js';
 import { ErroFluigctl } from './errors.js';
+import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, presencaAtiva, registrarPresenca } from './estado-local.js';
 
 /**
  * Propostas: o agente não escreve sozinho, ele **propõe** e a pessoa aprova na tela (`fluigctl ui`, aba Pendentes). Uma proposta guarda o que
@@ -51,30 +51,16 @@ export interface Proposta {
 }
 
 export function pastaDasPropostas(): string {
-  const xdg = process.env['XDG_STATE_HOME'];
-  return join(xdg && xdg.length > 0 ? xdg : join(homedir(), '.local', 'state'), 'fluigctl', 'propostas');
+  return pastaDeEstado('propostas');
 }
 
 const ID = /^[a-f0-9]{8}$/;
 const MAX_PROPOSTAS = 200;
 
-function garantirPasta(): string {
-  const pasta = pastaDasPropostas();
-  mkdirSync(pasta, { recursive: true, mode: 0o700 });
-  const info = lstatSync(pasta);
-  if (!info.isDirectory() || info.isSymbolicLink() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))) throw new ErroFluigctl('a pasta das propostas não é segura (dono ou permissão)', 3);
-  return pasta;
-}
-
 const caminhoDe = (id: string): string => join(pastaDasPropostas(), `${id}.json`);
 
 function gravar(p: Proposta): void {
-  const pasta = garantirPasta();
-  const alvo = join(pasta, `${p.id}.json`), temporario = `${alvo}.${process.pid}.tmp`;
-  const fd = openSync(temporario, 'wx', 0o600);
-  try { writeFileSync(fd, JSON.stringify(p, null, 2) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(temporario, alvo);
-  chmodSync(alvo, 0o600);
+  gravarJsonAtomico(caminhoDe(p.id), p, { fsync: true, pastaSegura: 'das propostas' });
 }
 
 const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
@@ -98,8 +84,7 @@ export function criarProposta(dados: Omit<Proposta, 'id' | 'criadaEm' | 'estado'
   const p: Proposta = { ...resto, ...(motivo ? { motivo } : {}), id: randomBytes(4).toString('hex'), criadaEm: new Date().toISOString(), estado: 'pendente' };
   gravar(p);
   // Poucas e recentes: as decididas mais velhas saem quando passa do limite.
-  const todas = listarPropostas();
-  for (const velha of todas.filter((x) => x.estado !== 'pendente').slice(MAX_PROPOSTAS)) { try { renameSync(caminhoDe(velha.id), `${caminhoDe(velha.id)}.removida`); } catch { /* melhor esforço */ } }
+  arquivarArquivos(listarPropostas().filter((x) => x.estado !== 'pendente').slice(MAX_PROPOSTAS).map((x) => caminhoDe(x.id)));
   return p;
 }
 
@@ -126,23 +111,16 @@ export function vincularTarefaDoAjuste(id: string, tarefaId: string): void {
 export const ESPERA_VALE_MS = 8000;
 const esperaDe = (id: string): string => join(pastaDasPropostas(), `${id}.espera`);
 export function registrarEspera(id: string): void {
-  if (!ID.test(id)) return;
-  try { garantirPasta(); writeFileSync(esperaDe(id), String(Date.now()), { mode: 0o600 }); } catch { /* a espera funciona sem o sinal */ }
+  if (ID.test(id)) registrarPresenca(esperaDe(id), 'das propostas');
 }
-export function limparEspera(id: string): void { try { unlinkSync(esperaDe(id)); } catch { /* já não existe */ } }
+export function limparEspera(id: string): void { limparPresenca(esperaDe(id)); }
 export function agenteEsperando(id: string, agora: number = Date.now()): boolean {
-  if (!ID.test(id)) return false;
-  try { return agora - statSync(esperaDe(id)).mtimeMs < ESPERA_VALE_MS; } catch { return false; }
+  return ID.test(id) && presencaAtiva(esperaDe(id), ESPERA_VALE_MS, agora);
 }
 
 /** Tira da lista as propostas já decididas (ficam guardadas como `.removida`, fora da tela). Devolve quantas. */
 export function arquivarDecididas(): number {
-  let n = 0;
-  for (const p of listarPropostas()) {
-    if (p.estado === 'pendente') continue;
-    try { renameSync(caminhoDe(p.id), `${caminhoDe(p.id)}.removida`); n++; } catch { /* melhor esforço */ }
-  }
-  return n;
+  return arquivarArquivos(listarPropostas().filter((p) => p.estado !== 'pendente').map((p) => caminhoDe(p.id)));
 }
 
 /** O prefixo dos scripts em `workflow/scripts/` para um `processId`: o nome do `.process` com esse id, ou o próprio id. */

@@ -40,6 +40,9 @@ export const REGRAS: RegraInfo[] = [
   { id: 'diagrama-estrutura', severidade: 'erro', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de estrutura: referência que não resolve, fluxo sem ponta, fonte ou ponto que falta (o Studio abre em branco ou quebra)' },
   { id: 'diagrama-padrao', severidade: 'aviso', aplica: 'diagrama (.process)', descricao: 'o que o `diagram check` acha de padrão: service task sem evento de erro, tarefa de tratamento e retorno (use `diagram check --except` para uma exceção)' },
   { id: 'retorno-ignorado', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'chamada a dsSetCardValue (direta ou por uma função do arquivo que devolve o resultado dela) cujo retorno é descartado: o dataset nunca lança erro, devolve uma linha result=error, e a gravação falha em silêncio' },
+  { id: 'console-no-servidor', severidade: 'erro', aplica: 'servidor (Rhino)', descricao: 'console.log/warn/error/info/debug em código do servidor: o objeto console não existe no Rhino do Fluig (ReferenceError); use log.info, log.warn ou log.error' },
+  { id: 'assinatura-evento', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'evento do Fluig (validateForm, displayFields, beforeStateEntry, beforeTaskSave, createDataset, servicetaskN...) com parâmetros extras ou fora da ordem esperada pelo servidor' },
+  { id: 'colleague-sem-filtro', severidade: 'aviso', aplica: 'servidor (Rhino)', descricao: 'getDataset("colleague" ou "colleagueGroup") sem constraints carrega todos os usuários da empresa em memória no Rhino; passe ao menos um filtro' },
   { id: 'credencial-no-codigo', severidade: 'aviso', aplica: 'todo .js', descricao: 'senha, token ou segredo escrito no código' },
 ];
 
@@ -122,7 +125,48 @@ function funcoesQueDevolvemRetorno(ast: N): Map<string, string> {
 }
 
 const EVENTOS_QUE_NAO_LANCAM = new Set(['beforeStateEntry', 'beforeTaskSave', 'afterProcessCreate', 'createDataset']);
+const METODOS_CONSOLE = new Set(['log', 'warn', 'error', 'info', 'debug', 'dir', 'table', 'trace']);
+const DATASETS_CAROS_SEM_FILTRO = new Set(['colleague', 'colleagueGroup']);
+const ASSINATURAS_DE_EVENTO: Record<string, readonly string[]> = {
+  displayFields: ['form', 'customHTML'],
+  enableFields: ['form'],
+  inputFields: ['form'],
+  validateForm: ['form'],
+  beforeStateEntry: ['sequenceId'],
+  afterStateEntry: ['sequenceId'],
+  beforeStateLeave: ['sequenceId'],
+  afterStateLeave: ['sequenceId'],
+  beforeTaskSave: ['colleagueId', 'nextSequenceId', 'userList'],
+  afterTaskSave: ['colleagueId', 'nextSequenceId', 'userList'],
+  beforeTaskComplete: ['colleagueId', 'nextSequenceId', 'userList'],
+  afterTaskComplete: ['colleagueId', 'nextSequenceId', 'userList'],
+  afterProcessCreate: ['processId'],
+  beforeCancelProcess: ['colleagueId', 'processId'],
+  afterCancelProcess: ['colleagueId', 'processId'],
+  beforeProcessFinish: ['processId'],
+  afterProcessFinish: ['processId'],
+  createDataset: ['fields', 'constraints', 'sortFields'],
+};
 const NOME_DE_CREDENCIAL = /^(senha|password|passwd|pwd|secret|segredo|token|apikey|api_key)$/i;
+
+function temDeclaracaoLocal(ast: N, nome: string): boolean {
+  let achou = false;
+  percorrer(ast, (n) => {
+    if (achou) return;
+    if (n.type === 'VariableDeclarator' && nomeDe(n['id'] as N) === nome) achou = true;
+    if (n.type === 'FunctionDeclaration' && nomeDe(n['id'] as N) === nome) achou = true;
+  });
+  return achou;
+}
+
+function semConstraint(args: readonly N[]): boolean {
+  if (args.length < 3) return true;
+  const c = args[2]!;
+  if (c.type === 'Literal' && c['value'] === null) return true;
+  if (c.type === 'Identifier' && c['name'] === 'undefined') return true;
+  if (c.type === 'ArrayExpression' && (c['elements'] as unknown[]).length === 0) return true;
+  return false;
+}
 
 const nomeDe = (n: N | undefined): string | undefined => {
   if (!n) return undefined;
@@ -188,6 +232,7 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
   const loc = (n: N): Pos => (n['loc'] as { start: Pos }).start;
   const rhino = classe === 'rhino';
   const devolvemRetorno = rhino ? funcoesQueDevolvemRetorno(ast) : new Map<string, string>();
+  const consoleDeclarado = rhino && temDeclaracaoLocal(ast, 'console');
   const es5 = (n: N, o: string): void => add(loc(n), 'es5-sintaxe', 'erro', `${o} não existe no Rhino do Fluig (ES5): escreva com var e function`);
 
   percorrer(ast, (n, pais) => {
@@ -254,6 +299,13 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
       if (rhino && (nomeDe(c) === 'getConstraintValue' || metodo === 'getConstraintValue') && args.length >= 3 && args[2]!.type === 'Literal' && args[2]!['value'] !== '' && args[2]!['value'] !== null) {
         add(loc(n), 'default-fixo', 'aviso', 'valor padrão literal em getConstraintValue: confira que não é um valor de teste esquecido');
       }
+      if (rhino && !consoleDeclarado && c.type === 'MemberExpression' && !c['computed'] && nomeDe(c['object'] as N) === 'console' && metodo && METODOS_CONSOLE.has(metodo)) {
+        add(loc(n), 'console-no-servidor', 'erro', `console.${metodo} não existe no Rhino do Fluig (ReferenceError em execução); use log.info, log.warn ou log.error`);
+      }
+      if (rhino && (nomeDe(c) === 'getDataset' || metodo === 'getDataset') && args[0]?.type === 'Literal' && typeof args[0]['value'] === 'string' && DATASETS_CAROS_SEM_FILTRO.has(args[0]['value']) && semConstraint(args)) {
+        const dsNome = args[0]['value'];
+        add(loc(n), 'colleague-sem-filtro', 'aviso', `getDataset("${dsNome}", ...) sem constraints carrega todos os registros de ${dsNome} em memória no Rhino; passe ao menos um filtro (ex.: colleagueId, mail ou active=true)`);
+      }
     }
 
     // Interruptor de teste ligado: `var MODO_TESTE = true` ou `MODO_TESTE = true`.
@@ -281,6 +333,24 @@ function lintarJs(arquivo: string, texto: string, classe: 'rhino' | 'cliente'): 
       if (EVENTOS_QUE_NAO_LANCAM.has(nome)) {
         for (const t of lancamentosQueEscapam(n['body'] as N)) {
           add(loc(t), 'evento-lanca', 'aviso', `${nome} lança fora de try/catch: ${nome === 'createDataset' ? 'devolva uma linha com STATUS=ERROR e MESSAGE' : 'um erro aqui trava o movimento do usuário; capture e registre com log.error'}`);
+        }
+      }
+      if (pais.length === 1 && pais[0]?.type === 'Program') {
+        const esperados = ASSINATURAS_DE_EVENTO[nome] ?? (/^servicetask\d+$/.test(nome) ? ['attempt', 'message'] : undefined);
+        if (esperados) {
+          const params = (n['params'] as N[]).map((p) => nomeDe(p) ?? '?');
+          if (params.length > esperados.length) {
+            add(loc(n), 'assinatura-evento', 'aviso', `${nome} recebe no máximo ${esperados.length} parâmetro(s) (${esperados.join(', ')}), mas foi declarada com ${params.length}: os extras ficam undefined no Fluig`);
+          } else if (params.length >= 2) {
+            const mapa = new Map(esperados.map((e, i) => [e.toLowerCase(), i]));
+            const trocado = params.some((p, i) => {
+              const esperadoIdx = mapa.get(p.toLowerCase());
+              return esperadoIdx !== undefined && esperadoIdx !== i;
+            });
+            if (trocado) {
+              add(loc(n), 'assinatura-evento', 'aviso', `${nome}(${params.join(', ')}) tem parâmetros fora da ordem do Fluig; a assinatura esperada é ${nome}(${esperados.join(', ')})`);
+            }
+          }
         }
       }
     }

@@ -1,9 +1,9 @@
-import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { configPath, envFilePath, leDoArquivo, type Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
+import { gravarJsonAtomico } from '../estado-local.js';
 
 export const DATASERVER_SENTENCAS = 'GlbConsSqlData';
 
@@ -47,11 +47,7 @@ export function loadRmConfig(caminho: string = rmConfigPath()): ConfigRm {
 }
 
 export function saveRmConfig(config: ConfigRm, caminho: string = rmConfigPath()): void {
-  mkdirSync(dirname(caminho), { recursive: true, mode: 0o700 });
-  const tmp = `${caminho}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-  renameSync(tmp, caminho);
-  chmodSync(caminho, 0o600);
+  gravarJsonAtomico(caminho, config);
 }
 
 /** O endereço do wsDataServer, sem `/MEX`, sem `?wsdl` e sem usuário ou senha embutidos. */
