@@ -36,6 +36,7 @@ export function addServer(
     companyId: entrada.companyId,
     userCode: entrada.userCode,
     passwordEnv: entrada.passwordEnv ?? defaultPasswordEnv(nome),
+    ...(entrada.passwordCmd ? { passwordCmd: entrada.passwordCmd } : {}),
     ...(entrada.prod ? { prod: true } : {}),
   };
 

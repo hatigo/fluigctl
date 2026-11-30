@@ -6,7 +6,14 @@ import { promptPassword } from '../prompt.js';
 import { emitirJson, saidaJson } from '../saida-json.js';
 import { changedArtifacts, comandoSugerido } from './changed.js';
 import { formatarTabela, lerParametro, lerRestricao, rodarDataset } from './dataset-run.js';
-import { adicionarMembro, criarGrupo, listarGrupos, verGrupo } from './group.js';
+import { adicionarMembro, alterarGrupo, criarGrupo, excluirGrupo, listarGrupos, removerMembro, usuariosDoGrupo, verGrupo } from './group.js';
+import { linhaDeUsuario } from './admin-comum.js';
+import { semControle } from '../saida-segura.js';
+import { SUBCOMANDOS_DATASET_ADMIN, comandoDatasetAdmin } from './dataset-admin.js';
+import { formatarTabelas, tabelasDaSolicitacao } from './form-records.js';
+import { comandoProcessAdmin, ehProcessAdmin } from './process-admin.js';
+import { comandoClone } from './request-clone.js';
+import { comandoAnexos } from './request-anexos.js';
 import { comandoDatasetNovo } from './novo.js';
 import { comandoPrazos } from './prazos.js';
 import { comandoAbertas } from './process-abertas.js';
@@ -23,6 +30,7 @@ import {
   lerCampo,
   lerSolicitacao,
   moverSolicitacao,
+  resolverResponsavel,
 } from './request.js';
 import { estado as estadoDaSkill, instalarSkill, origensDasSkills, removerSkill } from './skill.js';
 
@@ -136,7 +144,11 @@ export async function comandoGroup(argv: string[]): Promise<void> {
     'uso: fluigctl group ls --server <nome> [--json]\n' +
     '     fluigctl group show <grupo> --server <nome> [--json]\n' +
     '     fluigctl group add <grupo> --server <nome> [--description D] [--dry-run] [--json]\n' +
-    '     fluigctl group add-member <grupo> <login> --server <nome> [--dry-run] [--json]';
+    '     fluigctl group add-member <grupo> <login> --server <nome> [--dry-run] [--json]\n' +
+    '     fluigctl group users <grupo> --server <nome> [--json]\n' +
+    '     fluigctl group remove-member <grupo> <login> --server <nome> [--dry-run]\n' +
+    '     fluigctl group update <grupo> --server <nome> --description D [--dry-run]\n' +
+    '     fluigctl group delete <grupo> --server <nome> [--dry-run]';
   const { values, positionals } = parseArgs({
     args: argv.slice(1),
     allowPositionals: true,
@@ -186,12 +198,44 @@ export async function comandoGroup(argv: string[]): Promise<void> {
     else console.log(`${usuario} (${r.colleagueId}) entrou no grupo ${grupo} (conferido no servidor)`);
     return;
   }
+  if (sub === 'users') {
+    const r = await usuariosDoGrupo(o, grupo);
+    if (saidaJson()) { emitirJson(r.usuarios); return; }
+    if (r.usuarios.length === 0) console.log(`o grupo ${r.grupo.code} não tem membros`);
+    for (const u of r.usuarios) console.log(semControle(linhaDeUsuario(u)));
+    return;
+  }
+  if (sub === 'remove-member') {
+    const usuario = positionals[1];
+    if (!usuario) throw new ErroFluigctl(uso, 2);
+    const r = await removerMembro(o, grupo, usuario, dry);
+    if (r.naoEstava) console.log(`${usuario} (${r.colleagueId}) não está no grupo ${grupo}; nada foi feito`);
+    else if (dry) console.log(`[dry-run] ${usuario} (${r.colleagueId}) sairia do grupo ${grupo} em ${alvo}. Nada foi enviado.`);
+    else console.log(`${usuario} (${r.colleagueId}) saiu do grupo ${grupo} (conferido no servidor)`);
+    return;
+  }
+  if (sub === 'update') {
+    if (values.description === undefined) throw new ErroFluigctl(uso, 2);
+    const r = await alterarGrupo(o, grupo, values.description, dry);
+    if (r.igual) console.log(`o grupo ${grupo} já tem essa descrição; nada foi feito`);
+    else if (dry) console.log(`[dry-run] a descrição do grupo ${grupo} mudaria em ${alvo}. Nada foi enviado.`);
+    else console.log(`descrição do grupo ${grupo} alterada em ${alvo} (conferido no servidor)`);
+    return;
+  }
+  if (sub === 'delete') {
+    const r = await excluirGrupo(o, grupo, dry);
+    if (r.naoExistia) console.log(`o grupo ${grupo} não existe em ${alvo}; nada foi feito`);
+    else if (dry) console.log(`[dry-run] o grupo ${grupo} seria excluído em ${alvo}; ${r.membros} membro(s) saem dele, e tarefa atribuída ao grupo fica sem responsável. Nada foi enviado.`);
+    else console.log(`grupo ${grupo} excluído em ${alvo} (conferido no servidor)`);
+    return;
+  }
   throw new ErroFluigctl(uso, 2);
 }
 
 export async function comandoProcess(argv: string[]): Promise<void> {
   const sub = argv[0];
   if (sub === 'open-requests') return comandoAbertas(argv.slice(1));
+  if (ehProcessAdmin(sub)) return comandoProcessAdmin(sub, argv.slice(1));
   const uso =
     'uso: fluigctl process versions <processId> --server <nome> [--json]\n' +
     '     fluigctl process release <processId> --server <nome> [--dry-run] [--json]\n' +
@@ -223,6 +267,7 @@ export async function comandoProcess(argv: string[]): Promise<void> {
 
 export async function comandoDataset(argv: string[]): Promise<void> {
   if (argv[0] === 'new') return comandoDatasetNovo(argv.slice(1));
+  if (SUBCOMANDOS_DATASET_ADMIN.includes(argv[0] ?? '')) return comandoDatasetAdmin(argv);
   const uso =
     'uso: fluigctl dataset run <nome> --server <nome> [--where campo=valor]... [--param nome=valor]... [--fields a,b] [--order a,b] [--limit N] [--json | --full]\n     fluigctl dataset new <nome> [--folder <pasta>] [--required NOME]... [--constraint NOME]... [--column NOME]...';
   const { values, positionals } = parseArgs({
@@ -276,10 +321,13 @@ export async function comandoRequest(argv: string[]): Promise<void> {
   if (sub === 'find') return comandoFind(argv.slice(1));
   if (sub === 'prazos') return comandoPrazos(argv.slice(1));
   if (sub === 'health') return comandoSaude(argv.slice(1));
+  if (sub === 'clone') return comandoClone(argv.slice(1));
+  if (sub === 'attachments' || sub === 'observations' || sub === 'observe') return comandoAnexos(sub, argv.slice(1));
   const uso =
-    'uso: fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run] [--json]\n' +
+    'uso: fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run] [--json]\n' +
     '     fluigctl request show <número> --server <nome> [--form] [--wait] [--json]\n' +
-    '     fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C] [--from <estado>] [--wait] [--dry-run] [--json]\n' +
+    '     fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C] [--assignee X] [--from <estado>] [--wait] [--dry-run] [--json]\n' +
+    '     fluigctl request clone|attachments|observations|observe <número> ... (veja fluigctl help)\n' +
     '     fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run] [--json]\n' +
     '     fluigctl request diagnose <número> --server <nome> [--log] [--json]\n' +
     '     fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json]';
@@ -292,6 +340,8 @@ export async function comandoRequest(argv: string[]): Promise<void> {
       comment: { type: 'string' },
       to: { type: 'string' },
       from: { type: 'string' },
+      assignee: { type: 'string' },
+      'no-send': { type: 'boolean', default: false },
       form: { type: 'boolean', default: false },
       wait: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -306,17 +356,28 @@ export async function comandoRequest(argv: string[]): Promise<void> {
     return n;
   };
   const servidor = resolveServer(loadConfig(), values.server);
-  const o = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword };
+  const o = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword, nome: values.server };
   const campos = Object.fromEntries((values.field ?? []).map(lerCampo));
+  const responsavel = values.assignee === undefined ? undefined : await resolverResponsavel(o, values.assignee);
   const dry = values['dry-run'];
   const mostrar = async (id: number) => {
     const s = values.wait ? await aguardar(o, id) : await lerSolicitacao(o, id);
-    console.log(values.json ? JSON.stringify(s, null, 2) : formatarSolicitacao(s, values.form));
+    // Com --form, as linhas pai-filho saem agrupadas por tabela e em ordem de rowId, em vez de campo___N soltos.
+    const tabelas = values.form
+      ? await tabelasDaSolicitacao(o, id).catch((e: Error) => { console.error(`aviso: não consegui ler as tabelas pai-filho: ${e.message}`); return undefined; })
+      : undefined;
+    if (tabelas) s.campos = Object.fromEntries(Object.entries(s.campos).filter(([k]) => !/___\d+$/.test(k)));
+    if (values.json) console.log(JSON.stringify(tabelas ? { ...s, tabelas } : s, null, 2));
+    else console.log(formatarSolicitacao(s, values.form) + (tabelas?.length ? `\n\n${formatarTabelas(tabelas)}` : ''));
   };
 
   if (sub === 'show') return mostrar(inteiro(alvo, 'número'));
   if (sub === 'start') {
-    const r = await abrirSolicitacao(o, alvo, campos, values.comment, dry);
+    const r = await abrirSolicitacao(o, alvo, campos, values.comment, dry, {
+      ...(values.to === undefined ? {} : { estado: inteiro(values.to, '--to') }),
+      ...(responsavel === undefined ? {} : { responsavel }),
+      semEnviar: values['no-send'],
+    });
     if (values.json) {
       if (dry) { emitirJson({ ok: true, acao: 'start', processId: alvo, servidor: values.server, dryRun: true, campos: Object.keys(campos).length }); return; }
       const s = values.wait ? await aguardar(o, r.id!) : await lerSolicitacao(o, r.id!);
@@ -324,7 +385,8 @@ export async function comandoRequest(argv: string[]): Promise<void> {
       return;
     }
     if (dry) {
-      console.log(`[dry-run] abriria uma solicitação de ${alvo} em ${values.server} com ${Object.keys(campos).length} campo(s). Nada foi enviado.`);
+      const destino = values['no-send'] ? ', parada na atividade inicial' : `${values.to ? `, indo para a etapa ${values.to}` : ''}${responsavel ? ` com ${responsavel}` : ''}`;
+      console.log(`[dry-run] abriria uma solicitação de ${alvo} em ${values.server} com ${Object.keys(campos).length} campo(s)${destino}. Nada foi enviado.`);
       return;
     }
     console.log(`solicitação ${r.id} aberta\n`);
@@ -344,7 +406,7 @@ export async function comandoRequest(argv: string[]): Promise<void> {
   if (!values.to) throw new ErroFluigctl(uso, 2);
   const id = inteiro(alvo, 'número');
   const para = inteiro(values.to, '--to');
-  const r = await moverSolicitacao(o, id, para, campos, values.comment, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'));
+  const r = await moverSolicitacao(o, id, para, campos, values.comment, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'), responsavel);
   if (values.json) {
     if (dry) { emitirJson({ ok: true, acao: 'move', id, de: r.de, para, assumida: r.assumida, servidor: values.server, dryRun: true }); return; }
     const s = values.wait ? await aguardar(o, id) : await lerSolicitacao(o, id);

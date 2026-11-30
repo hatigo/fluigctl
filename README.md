@@ -98,10 +98,19 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `skill install` / `uninstall` (as três skills: publicar, escrever no padrão e dar suporte) | pronto |
 | `diagram open` / `close` (visualizador local, vivo e somente leitura) | pronto |
 | `diagram open` + modo de edição (renomear, mover, traçar ligações, propriedades, adicionar, ligar, remover, desfazer/refazer) | pronto: renomear, mover, traçar, propriedades, adicionar (com a service task com recuperação), ligar, remover, tamanho de raias e pool, e Organizar |
+| `group ls` / `show` / `users` / `add` / `add-member` / `remove-member` / `update` / `delete` (grupos sem o painel do Fluig) | pronto; leituras e dry-run conferidos no homolog do Sebrae AM, escritas só no Fluig de mentira dos testes |
+| `user` (`ls`, `show`, `groups`, `roles`, `create`, `update`, `activate`, `deactivate`, `add-group`, `remove-group`, `add-role`, `remove-role`), `role` (`ls`, `show`, `users`, `create`, `update`, `delete`, `add-user`, `remove-user`) e `replacement` (`ls`, `show`, `set`, `remove`) | pronto; leituras e dry-run conferidos no homolog do Sebrae AM, escritas só no Fluig de mentira dos testes |
 | `group ls` / `show` / `add` / `add-member` (grupos sem o painel do Fluig) | pronto |
+| `document ls` / `show` / `path` / `find` / `download` / `upload` / `mkdir` / `move` / `delete` (o GED sem a tela de documentos) | pronto; a leitura (`ls` da raiz e de pasta, `show`, `path`, `find` e `download`) conferida no homolog do Sebrae AM; as escritas só contra o Fluig de mentira dos testes |
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
+| `process states` / `withdraw` / `delete-version` / `convert-requests` / `error-log` / `deadline` (quem recebe cada etapa, retirar e apagar versão, converter solicitações abertas de versão, log de erro do motor e prazo em horário útil) | pronto; leitura conferida no homolog do Sebrae AM (`states`, `deadline` e o plano do `convert-requests`); as escritas só contra o Fluig de mentira |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
+| `form fields` e `form records ls` / `show` / `create` / `update` / `delete` (registros de formulário sem BPM; `request show --form` mostra as tabelas pai-filho) | pronto; leitura conferida no homolog do Sebrae AM (formulário 118989, tabela `dadosrateio`); as escritas só contra o Fluig de mentira dos testes |
+| `dataset ls` / `structure` / `info` / `history` / `draft-check` / `restore` / `enable` / `disable` / `delete` e `job ls` / `run` / `add` / `delete` (a tela Datasets e o Agendador de Tarefas pelo terminal) | pronto; as leituras conferidas no homolog do Sebrae AM, as escritas só contra o Fluig de mentira dos testes |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
+| `request start --to/--assignee/--no-send`, `move --assignee` e `request clone` (cópia de uma solicitação, com as linhas pai-filho, na etapa e com o responsável que se quer) | pronto; o clone conferido no homolog do Sebrae AM (37320 → 37356 na etapa 22 com `Pool:Group:UCOF`, depois cancelada). O `--no-send` (SOAP `startProcess` com `completeTask=false`) só nos testes |
+| `request attachments` / `observations` / `observe` (anexos e observações sem a tela) | pronto; `observe` (SOAP `setTasksComments`) e `observations` conferidos no homolog do Sebrae AM; download só nos testes |
+| `task ls` / `summary` / `assume` (a fila de tarefas de uma pessoa ou de um pool, os números dela e assumir a tarefa de pool) | pronto; `ls` e `summary` conferidos no homolog do Sebrae AM (só leitura); `assume` testado contra o Fluig de mentira e, no homolog, só em `--dry-run` |
 | `form new` (pasta de formulário como a do Studio: style guide, `form name="form"`, campos — inclusive select e radio — e `validateForm` dos obrigatórios) | pronto; publicado com `push form --create` (que assume a pasta dos formulários, `ds<nome>` e a persistência do Studio) no localdev e usado por um processo criado pelo `diagram new` |
 | `form bootstrap` / `open` / `close` (preview local do formulário: baixa o Style Guide para um cache local e serve tudo dele, com reload ao salvar) | implementado e validado: `form open` aceita `--modo ADD|MOD|VIEW` (padrão ADD), `--atividade <n>` (padrão 0) e `--usuario <login>` (padrão `preview`) e injeta no frame um contexto SIMULADO com a API do formulário (`getValue`/`setValue`, `form.getChildrenIndexes`, `wdkAddChild`/`fnWdkRemoveChild` com sufixo `___N`) e uma ponte FLUIGC (`__fluigPreview.calendar`/`select`) sobre o `fluig-style-guide.min.js` do cache. O bootstrap resolve o Style Guide por candidatos (no `fluig-localdev` o CSS veio do `-flat`, 182 arquivos) e registra como ignorado o que faltar. Eventos de servidor (displayFields/enableFields/validateForm) e datasets/DatasetFactory NÃO são executados sem `--server` — viram diagnóstico; com `--server <alias>` o frame consulta datasets reais via `DatasetFactory` pela ponte do controle (o frame não recebe cookie nem faz rede). Sem `--server` a chamada devolve erro explícito, sem dado inventado; datasets não são cacheados e podem ter efeito no servidor (prefira datasets de leitura). Demonstração offline sem navegador, nenhum navegador real exercitado |
 | `diagram show/add/timer/link/condition/assign/rename/remove/organize/straighten/undo` (editar o diagrama pelo terminal, com as operações e o desfazer do visualizador; `add --after A --before B` insere entre dois, abrindo espaço e religando) | pronto |
@@ -117,6 +126,8 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
 | `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
 | `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
+| `diff` (o local contra o publicado num servidor: datasets, eventos globais, mecanismos, formulários e scripts de processo, com `--patch`) | pronto; testado com servidor simulado |
+| `watch` (publica ao salvar: datasets, eventos globais, mecanismos, formulários e scripts de processo, um por vez, nunca em produção) | pronto; testado com servidor simulado e disco temporário, nunca publicou num servidor real |
 | `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor; também avisa antes de cada `push`) | pronto; conferido em 11 projetos reais |
 | `push dataset` | pronto |
 | `push form` | pronto |
@@ -129,6 +140,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `pull widget` (widget instalada → `wcm/widget/<code>`) | pronto; lê pela widget auxiliar do Fluiggers, que o `--instalar-helper` publica |
 | `push event` / `pull event` (evento global, `events/<id>.js`) | pronto |
 | `push mechanism` / `pull mechanism` (mecanismo de atribuição customizado, `mechanisms/<id>.js`) | pronto |
+| `rm dataserver schema` / `read` / `save` (qualquer DataServer do RM pelo wsDataServer: contrato, leitura por chave ou filtro e gravação pela camada de negócio, conferida contra o schema) | pronto contra um RM de mentira nos testes; nunca rodado num RM de verdade |
 
 Fora de escopo por enquanto: `pull` de layout WCM (não há rota no servidor — veja
 "Publicando um layout") e `push` de widget com código Java (a rota do WCM recusa —
@@ -145,14 +157,29 @@ fluigctl group add suporte_processos --server hml --description "Suporte de proc
 fluigctl group add-member suporte_processos joao.silva --server hml   # pelo login
 fluigctl process versions contratacao --server hml # qual versão roda, quais ficaram em edição
 fluigctl process release contratacao --server hml  # libera a versão em edição
+fluigctl process withdraw contratacao --version 7 --server hml --dry-run        # retira do ar a liberada
+fluigctl process delete-version contratacao --version 8 --server hml --dry-run  # apaga uma em edição
+fluigctl process states contratacao --server hml   # cada etapa e quem a recebe
 ```
 
 - **Escritas conferidas:** criar grupo e pôr membro relêem o servidor. A resposta
   do Fluig é um XML livre, então só vale o que aparece na lista.
 - **Produção:** passa pelo mesmo porteiro dos pushes, e `--dry-run` mostra o que
   seria feito.
-- **Versões:** a lista vem do dataset interno `processDefinitionVersion`. O
-  Fluig não tem operação para descartar uma versão em edição; liberar, tem.
+- **Versões:** a lista vem do dataset interno `processDefinitionVersion`.
+  `withdraw` e `delete-version` usam o REST v2 (`process-versions/{N}/withdraw` e o
+  `DELETE` da versão; rotas do fluig-mcp) e relêem as versões para conferir. A
+  versão é sempre explícita (`--version N`). O `delete-version` recusa antes de
+  enviar a versão liberada (retire antes), a única (o Fluig apagaria o processo
+  inteiro) e a que tem solicitação aberta.
+- **Quem recebe cada etapa:** `process states <processId> [--version N]` lista
+  sequence, nome, tipo, prazo e a atribuição (mecanismo e configuração: grupo,
+  papel, campo, executor). O REST v2 só devolve a atribuição com três `expand`
+  (`configuration`, `configuration.assignmentConfiguration` e
+  `...assignmentConfiguration.configuration`), que o comando manda. Mecanismo
+  customizado sai `[CUSTOMIZADO: id]`: é código, e se ele não devolve ninguém a
+  etapa trava. O prazo da etapa está em segundos de expediente (28800 = um dia
+  útil de 8 h).
 - **Grupos no `push diagram`:** o push confere se os grupos do Pool Grupo e
   Grupo existem no destino e recusa antes de criar a versão. Sem essa
   conferência, a liberação falhava depois do import e a versão nova ficava presa
@@ -161,9 +188,125 @@ fluigctl process release contratacao --server hml  # libera a versão em ediçã
 **Solicitações abertas por versão.** Ao publicar uma versão nova de um processo, as solicitações que já estavam em andamento
 ficam na versão em que começaram. `fluigctl process open-requests [<processId>] --server <nome>` mostra, por processo, quantas
 solicitações **abertas** há em cada versão e quais estão numa versão **anterior** à que roda (`--lista` mostra os números;
-`--json` dá a estrutura). Só lê. **O fluigctl não converte solicitações de versão**: o SOAP de workflow do Fluig não tem essa
-operação e não achei rota REST documentada, e mexer nisso sem API seria chutar numa operação que altera dados de cliente; a
-conversão é pela tela do Fluig, e este inventário diz o que converter.
+`--json` dá a estrutura). Só lê.
+
+**Converter de versão** é o `process convert-requests <processId> --from N --to M --server <nome>`. A operação não está no SOAP
+nem no Swagger: é `POST /process-management/api/v2/processes/convertProcess`, oculta (`@ApiOperation(hidden=true)`), achada pelo
+fluig-mcp no bytecode, com tudo na query string (`processInstanceId`, `newVersion` e os pares posicionais `actualStates` e
+`newStates`). Converter **finaliza as tarefas abertas** e cria outras na etapa de destino, sem volta, então:
+
+- sem `--requests 1,2` nem `--all`, o comando só mostra o plano (igual ao `--dry-run`): cada etapa ocupada, as solicitações nela e
+  para onde vai. O destino é a etapa de mesma sequence na versão nova; `--map 66=29` completa ou troca. Avisa quando o nome, o tipo
+  ou a atribuição da etapa muda;
+- etapa ocupada sem destino, `--map` para etapa que não existe, versão de destino em edição ou solicitação que não está aberta na
+  versão de origem recusam com 6 **antes** do primeiro envio;
+- converte uma solicitação por chamada, relê a versão de cada uma (o OK do servidor não basta) e para na primeira que falha,
+  dizendo quantas foram e quais não foram enviadas. Em produção, passa pelo porteiro.
+
+### Log de erro do motor, prazo útil e o escape hatch `api`
+
+```sh
+fluigctl process error-log 37341 --server hml           # o último erro do motor nessa solicitação
+fluigctl process error-log contratacao --server hml --full   # de todas as solicitações do processo, com o stack trace
+fluigctl process deadline --server hml --from 2026-11-24T08:00-04:00 --duration 8h   # 2026-11-24T17:00:00.000-0400
+fluigctl process deadline --server hml --from 2026-11-24 --to 2026-11-28            # 32h de expediente
+```
+
+- **`error-log`** lê `PROCES_WORKFLOW_ERROR_LOG` (o que o Fluig tentou ao enviar, mover, cancelar ou no temporizador, e falhou)
+  pelo `dsFluigctlSql` do `sql install`, sem gravar nada. O fluig-mcp gravava um dataset descartável a cada consulta; aqui não. O
+  SQL é portável (sem `TOP` nem `WITH(NOLOCK)`), e o payload (`DATA`, o formulário serializado) fica de fora. O Fluig guarda só o
+  último erro de cada solicitação.
+- **`deadline`** usa o calendário do servidor (`process-management/api/v2/date-calculator`): o fim a partir do início, o início a
+  partir do fim, ou a duração útil entre duas datas. A API conta em **segundos**, então a duração leva unidade (`8h`, `1h30m`,
+  `45m`, `28800s`) e um número solto é recusado. Medido no homolog do Sebrae AM: um `Z` no fim da data é ignorado (10:00Z vira
+  10:00 na hora do servidor), enquanto `+00:00` é respeitado; o comando reescreve o `Z` e codifica o `+`.
+- Para rota que ainda não tem comando, use `api call` (veja **APIs do Fluig**): `fluigctl api call GET
+  /ecm/api/rest/ecm/mechanism/getCustomAttributionMechanismList --server hml`.
+
+### Usuários, papéis e substitutos
+
+O resto do painel de administração, pela API Admin do Fluig (`/admin/api/v1`, a
+mesma da tela) e, nos substitutos, pelo REST v2 e pelo SOAP. O usuário
+cadastrado para o servidor precisa ser administrador.
+
+```sh
+fluigctl role show UCOF-CONTAS_RECEBER --server hml     # não existe: saída 6, com os papéis parecidos
+fluigctl role ls --server hml --search ucof
+fluigctl role create UCOF-CONTAS_RECEBER --server hml --description "UCOF - Contas a receber" --dry-run
+fluigctl role add-user UCOF-CONTAS_RECEBER joao.silva --server hml   # = user add-role joao.silva UCOF-CONTAS_RECEBER
+fluigctl user show joao.silva --server hml              # dados, papéis e grupos
+fluigctl user ls --server hml --search Jo --role admin  # --search casa o começo do nome, não o login
+FLUIGCTL_NEW_USER_PASSWORD=... fluigctl user create ana.lima --server hml --email ana@x --first-name Ana --last-name Lima
+fluigctl user deactivate ana.lima --server hml          # não há exclusão de usuário no Fluig
+fluigctl group users UCOF --server hml                  # membros com login e nome (o show dá as matrículas)
+fluigctl replacement show mariasa --server hml          # substitutos (com o escopo workflow/GED) e de quem ela é substituta
+fluigctl replacement set mariasa joao.silva --server hml --end 2026-12-31 [--start 2026-12-01] [--ged]
+fluigctl replacement remove mariasa joao.silva --server hml
+```
+
+- **Como os grupos:** toda escrita tem `--dry-run`, passa pelo porteiro de
+  produção e é conferida relendo o servidor; aceitar e não fazer é saída 7. O
+  que já está como pedido é "nada foi feito", com saída 0.
+- **Não existe é saída 6**, e a mensagem diz o que procurar. O Fluig responde
+  lista vazia (200) para os usuários de um papel ou grupo que não existe, então
+  o fluigctl confere a existência antes de listar. Login errado num filtro
+  (`replacement ls --user`) também é 6, e não uma lista vazia.
+- **Códigos sem maiúsculas:** o Fluig acha `ADMIN` quando o papel é `admin`; o
+  fluigctl mostra e usa o código que o servidor devolveu.
+- **Senha de usuário novo** só pela variável `FLUIGCTL_NEW_USER_PASSWORD`
+  (`create` e `update --set-password`), nunca por argumento, e não vai para o
+  diário. E-mail e nomes também não.
+- **`deactivate`** recusa o usuário cadastrado para o próprio servidor: o
+  fluigctl ficaria trancado fora.
+- **Substitutos:** a lista é pedida sem paginar, porque a paginação de
+  `/user-replacements` perde itens (medido no homolog do AM: com 42, `pageSize=100`
+  devolve 32 e diz que não há mais). Uma substituição é o par (titular,
+  substituto); `set` cria o par ou altera só o que foi passado. O SOAP que
+  escreve não tem o escopo por processo, então substituição limitada a
+  processos é recusada no `set` (use a tela, ou remova e crie de novo).
+- **Fora:** `user audit` (a atuação de um usuário num período) e grupo do tipo
+  comunidade.
+### Documentos (GED)
+
+O GED sem a tela de documentos:
+
+```sh
+fluigctl document ls --server hml                       # as pastas da raiz
+fluigctl document ls 6605 --server hml --order=-data    # o conteúdo de uma pasta, o mais recente primeiro
+fluigctl document show 6607 --server hml                # tipo, versão, arquivo e a pasta onde está
+fluigctl document path 6607 --server hml                # o caminho desde a raiz
+fluigctl document find "locação" --server hml           # pelo nome, em todo o GED, com o caminho de cada um
+fluigctl document download 6607 --server hml --out ./baixados/
+fluigctl document upload termo.pdf --folder 6605 --server hml --description "Termo assinado"
+fluigctl document mkdir 2026 --parent 6605 --server hml
+fluigctl document move 6607 --to 102394 --server hml
+fluigctl document delete 6607 --server hml              # vai para a lixeira
+```
+
+- **`order` sempre vai:** sem ele, ou com um campo que o servidor não conhece, a listagem responde 500
+  (IndexOutOfBoundsException), e não 400. O fluigctl manda `documentDescription` por padrão e recusa antes de sair o que
+  não for `documentDescription`, `lastModifiedDate`, `documentId`, `priority`, `size` ou `favorite` (ou `nome`, `data`,
+  `id`, `tamanho`); `-` na frente inverte (`--order=-data`, com o `=`).
+- **Paginação:** a listagem devolve a grade antiga (`invdata`), e `totalpages`/`totalrecords` não servem para paginar
+  (medido: 6 itens em páginas de 2 dizem `totalpages` 2 e `totalrecords` 3, 6, 9…). O fluigctl pede de 100 em 100 até a
+  página curta. Pasta que não existe lista vazio, então a existência é conferida antes.
+- **Raiz:** é a pasta 0. A 1, que o Swagger sugere, lista vazio.
+- **Download:** o `Content-Type` do `/stream` não serve (responde `image/png` até para um `.rptdesign`, porque reusa o
+  helper das miniaturas). O nome do arquivo vem do `Content-Disposition`, e é ele que diz o formato. `--out` aceita uma
+  pasta (o arquivo leva o nome do servidor) ou um arquivo (avisa se a extensão difere da do servidor); não sobrescreve sem
+  `--force`.
+- **find:** uma consulta ao dataset interno `document` (LIKE e `sqlLimit` no servidor; só a versão ativa e fora da
+  lixeira), em vez de descer a árvore pasta a pasta. Anexos de solicitação (tipo 7) ficam de fora sem `--attachments`:
+  numa base com processos, eles tomam o resultado.
+- **upload:** a rota de uma chamada (`upload/{nome}/{pasta}/publish`). A de duas etapas renomeia o arquivo para
+  `[epoch]nome` e o publish descarta campos em silêncio. `--description` é aplicada depois e conferida. Um segundo
+  documento com a mesma descrição na pasta é recusado (quase sempre é o mesmo comando rodado duas vezes).
+- **move:** só existe no SOAP (`ECMDocumentService.moveDocument`); o PATCH do REST recusa `parentId`. Uma pasta não vai
+  para dentro dela mesma.
+- **delete:** manda para a lixeira. Pasta com conteúdo pede `--force`; formulário, registro de formulário e anexo de
+  solicitação são recusados (apagar o formulário pelo GED leva os registros; o anexo some da solicitação).
+- **Escritas conferidas:** `upload`, `mkdir`, `move` e `delete` relêem o servidor e só dizem "feito" com o que aparece lá.
+  Todas aceitam `--dry-run` (que lê, mas não escreve) e passam pelo porteiro de produção.
 
 ### Rodando um dataset
 
@@ -189,6 +332,42 @@ fluigctl dataset run dsFaturarManual --server hml --param documentid=77314 --ful
   assim que apareceu o `getConstraintValue` faltando nos datasets da
   contratação: o dataset estava publicado e falhava com `ReferenceError`.
 
+### Administrando datasets e o agendador
+
+```sh
+fluigctl dataset ls --server hml --search contrat --type custom
+fluigctl dataset structure colleague --server hml           # colunas e tipos, sem rodar
+fluigctl dataset info dsSincronizaRM --server hml             # ativo, rascunho, sincronização e jobs
+fluigctl dataset history dsSincronizaRM --server hml --limit 5
+fluigctl dataset history dsSincronizaRM --server hml --version 3 --source
+fluigctl dataset restore dsSincronizaRM --version 3 --server hml --dry-run
+fluigctl dataset disable dsVelho --server hml
+fluigctl job ls --server hml --dataset dsSincronizaRM
+fluigctl job add --dataset dsSincronizaRM --cron "0 00 02 1/1 * ? *" --server hml --dry-run
+fluigctl job run --dataset dsSincronizaRM --server hml
+```
+
+O que a tela Datasets e o Agendador de Tarefas do painel fazem, pelas mesmas rotas internas que elas usam (não documentadas pela
+TOTVS; vieram do fluig-mcp). As escritas (`restore`, `enable`, `disable`, `delete`, `job run|add|delete`) têm `--dry-run`, passam pelo
+porteiro de produção e são conferidas relendo o servidor. O que já se aprendeu apanhando está no código:
+
+- **Agendar um dataset são duas coisas:** "Sincronizar com o servidor" (`serverOffline`) ligado no dataset **e** um job de
+  sincronização (tipo 23) no Quartz. `dataset info` mostra as duas e avisa quando só uma existe; `job add` cria só o job e avisa se
+  falta a outra (ela se liga na tela `/portal/p/1/datasetsync?datasetId=<id>`).
+- **`job run` e `job delete` pegam o tipo do job da listagem.** Sem o tipo o servidor responde `NullPointerException`. O id de um
+  job tem espaços (`"datasetId:dsXThu Oct 29 15:58:15 BOT 2026"`): ponha entre aspas, ou use `--dataset <id>` quando há um só.
+- **O filtro por dataset é do fluigctl.** O da rota acha só o id `datasetId:<id><data>`; no homolog do AM há job de sincronização
+  cujo id é só o nome do dataset.
+- **O histórico é imutável e traz o código inteiro.** A rota ignora `fields`, então cada versão vem com o código (o `history` mostra
+  só quem, quando e o tamanho, a não ser com `--source`). Senha que já esteve num dataset continua legível ali.
+- **`restore` volta o código e a versão atual continua no histórico.** Antes, guarda cópia em
+  `~/.local/state/fluigctl/backups/<host>/datasets/`, como o push; recusa se houver rascunho, a não ser com `--discard-draft`.
+- **`disable` é lógico** (o dataset fica, com `active=false`) e não mexe no agendamento. **`delete` é físico** e só aceita CUSTOM:
+  os de formulário (GENERATED) e os internos (BUILTIN) são recusados com código 2. Guarda cópia do código antes e lembra dos jobs que
+  ficam órfãos no agendador.
+- **`structure` recusa dataset customizado sem `defineStructure`.** O servidor devolve colunas assim mesmo, e não está provado que
+  não roda o `createDataset` para isso. `--allow-run` segue; ou rode explícito com `dataset run <id> --limit 1`.
+
 ### Testando um processo: solicitações
 
 ```sh
@@ -211,14 +390,120 @@ fluigctl request cancel 11 --server dev --comment "teste encerrado"
 - **Versão:** a solicitação usa os scripts da versão em que foi aberta. Depois
   de corrigir um script e publicar, abra uma solicitação nova; a antiga continua
   com o script velho.
-- **Escritas:** `start`, `move` e `cancel` passam pelo porteiro de produção e
-  têm `--dry-run`. `cancel` pede o motivo e confere o status depois.
+- **Escritas:** `start`, `move`, `cancel`, `clone` e `observe` passam pelo
+  porteiro de produção e têm `--dry-run`. `cancel` pede o motivo e confere o
+  status depois.
+- **Destino e responsável:** `start --to <estado>` escolhe a etapa para onde a
+  solicitação vai ao abrir, e `--assignee` (no `start` e no `move`) o responsável
+  dela: login, código, `Pool:Group:<grupo>` ou `Pool:Role:<papel>`. O login é
+  trocado pelo código, que é o que o Fluig quer (no Sebrae o código é um UUID).
+  `start --no-send` cria e deixa na atividade inicial, como o "Salvar" da tela.
+- **"Usuário destino não foi informado!" / "Papel selecionado não encontrado":**
+  quase sempre não é erro de quem chamou. A etapa escolhe o responsável por um
+  mecanismo de atribuição, e ele devolveu uma lista vazia ou um pool que não
+  existe neste servidor (o caso real: um mecanismo customizado com código
+  diferente no homolog, e o papel dele só existia em produção). O erro sai com o
+  mecanismo lido da definição da etapa, o que conferir (`pull mechanism`,
+  `compare`, `group show`) e o `--assignee` a passar para seguir.
+
+```sh
+fluigctl request clone 37320 --server hml --to 22 --assignee Pool:Group:UCOF --dry-run
+fluigctl request attachments 37320 --server hml [--download 2 --out nota.pdf]
+fluigctl request observe 37320 --server hml --comment "conferido no RM" --dry-run
+fluigctl request observations 37320 --server hml
+```
+
+- **`clone`:** lê o formulário da original (inclusive as linhas pai-filho
+  `campo___N`), tira os campos de sistema (`documentid`, `version`, `cardid`,
+  `companyid`, `tableid`, `masterid`, `anonymization_*`, `processo` e as cópias
+  `___N` deles) e abre uma nova do mesmo processo. Sem `--to`, vai para a etapa
+  em que a original está; sem `--assignee`, para quem a original teve ali (o
+  pool, se a tarefa caiu num) e, sem histórico, deixa o mecanismo escolher.
+  `--field` troca um valor. Anexos não vão. Depois de abrir, avisa os campos que
+  o servidor não gravou como foram (um evento do processo que limpa ou
+  recalcula); no homolog do Sebrae, quatro campos `nf_*` da SolicitacoesUCOF.
+- **`attachments`:** o "(formulário)" da lista é o registro do formulário, não
+  se baixa. O download usa a rota singular: na plural o `user` e o
+  `replacedUser` têm a mesma anotação `@QueryParam("user")` (bug do produto,
+  medido no fluig-mcp). Sem permissão de anexo no processo, o Fluig recusa com a
+  mensagem dele, que sai inteira.
+- **`observe`:** registra um complemento na tarefa aberta sem movimentar
+  (SOAP `setTasksComments`; não há rota REST que grave). A fluigcli faz o mesmo
+  por uma widget auxiliar; aqui não precisa. `observations` lê do `histories`
+  do REST v2 (a especificação o chama de beta) e completa a etapa pelo movimento.
 
 O que este teste achou na contratação, e que nenhum push acusava: o
 `getConstraintValue` que faltava nos dois datasets; a consulta ao `colleague`
 com o campo `fullName` (o nome é `colleagueName`) e uma restrição SHOULD vazia,
 que devolviam zero linhas; e o `beforeTaskSave(sequenceId)`, cujo primeiro
 parâmetro é o usuário, o que deixava o laço de aprovação sem fim.
+
+### A fila de tarefas: `task`
+
+```sh
+fluigctl task ls --server hml                          # o que está com o usuário do cadastro, da mais antiga para a mais nova
+fluigctl task ls --server hml --user rita --atrasadas  # a fila de outra pessoa, só as vencidas
+fluigctl task ls --server hml --pool Group:UCOF        # o que espera no pool de um grupo (ou Role:<código>)
+fluigctl task summary --server hml                     # os contadores da central e as abertas por processo, etapa e prazo
+fluigctl task assume 37339 --server hml --dry-run      # tira a tarefa do pool para o usuário do cadastro
+```
+
+- **`ls`:** cada linha traz a solicitação, o movimento, o processo e a versão, a etapa, há quanto tempo e o prazo (`no prazo`, `a vencer`,
+  `vencida`). `--process` filtra por um processo, `--limit` (padrão 50, até 5000) corta, e `--json` dá a lista inteira com o código do
+  responsável e a thread.
+- **`summary`:** o total do servidor (no prazo, a vencer, vencidas), os contadores da central de tarefas (a concluir, solicitações, sob
+  gerência e os pools com o código que o `--pool` aceita) e as tarefas abertas contadas por processo e etapa.
+- **`assume`:** é o `takeProcessTask` do SOAP, sempre para o usuário do cadastro, que precisa ser do grupo ou papel do pool. Depois do OK o
+  fluigctl relê a tarefa e só diz "assumida" se ela estiver mesmo com esse usuário; se já estava, não escreve nada. Com duas tarefas de pool
+  em movimentos diferentes (gateway paralelo), diga qual com `--movement`. Passa pelo porteiro de produção e tem `--dry-run`. Não há API
+  para devolver a tarefa ao pool: assuma só o que vai movimentar (o `request move` já assume sozinho a tarefa de pool que consome).
+
+O que o servidor faz e o comando já trata:
+
+- O `/process-management/api/v2/tasks` filtra pelo **userCode**, não pelo login, e um login desconhecido volta como fila vazia (e com o
+  `assignee` vazio, como a fila de todo mundo). O `--user` é resolvido antes, e login que não existe é erro (código 3). O
+  `findUserByLogin` responde 200 com o usuário todo em `null` para um login que não existe; agora isso também é "não existe" no `server add` e no `group add-member`.
+- `fields` só funciona repetido (`fields=a&fields=b`): em CSV cada tarefa volta como `{}`. O `pageSize` padrão do BPM é 1000 e vai sempre
+  explícito.
+- A contagem por etapa do produto (`.../states/activities/resume`) não é usada: pede processo e versão, conta também o que foi concluído,
+  levou 15 s para um processo no homolog e falha com `javax.ejb.EJBException` em alguns processos qualquer que seja o parâmetro. O
+  `summary` conta a própria lista de tarefas abertas, que responde em 1 a 2 s.
+### Registros de formulário: `form fields` e `form records`
+
+Os dados de um formulário (cards), sem passar pelo processo e sem SQL:
+
+```sh
+fluigctl form fields 118989 --server hml                       # os nomes de campo válidos (também a pasta local ou o nome)
+fluigctl form records ls 118989 --server hml --fields processo,tpSol --where tpSol=emissaoNF --limit 0
+fluigctl form records show 118989 119099 --server hml          # o pai e as tabelas pai-filho, em ordem de rowId
+fluigctl form records create 118989 --server hml --field tpSol=emissaoNF --dry-run
+fluigctl form records update 118989 119099 --server hml --field txt_descricao_NF="novo" --dry-run
+fluigctl form records delete 118989 119099 --server hml --dry-run
+fluigctl request show 37350 --server hml --form                # as tabelas do formulário da solicitação, agrupadas
+```
+
+- **O formulário** é o documentId, a pasta local (resolvida como no `push form`) ou a descrição/dataset no servidor.
+- **Nomes de campo:** vêm do SOAP `getFormFields` (lá o campo se chama `field`; no REST v2, `fieldId`). O `--fields` e o
+  `--where` do `ls` e os `--field` das escritas são conferidos antes, porque o servidor não avisa: campo que o formulário não
+  tem, no `$filter`, volta 500 `NullPointerException` sem mensagem.
+- **`ls`:** `--where campo=valor` vira o `$filter` da API (repetido, junta com `and`); `--filter` passa uma expressão crua
+  (`campo eq 'x' or campo eq 'y'`, `'%x%'` para conter). Pagina sozinho: o `hasNext` do servidor vem sempre `false`, e
+  `pageSize=1` devolve tudo, então o fluigctl pede páginas de 100 até vir uma incompleta. `--limit` padrão 50, `0` = todos.
+- **`show`:** as linhas pai-filho (`/childrens`) vêm com `rowId` e `tableId` dentro dos valores e os campos com `___N`; saem
+  agrupadas por tabela, sem o sufixo e ordenadas por `rowId` (a ordem do servidor não é garantida). No terminal os campos de
+  controle da linha (`cardid`, `documentid`, `masterid`...) ficam de fora; no `--json` vêm todos. Card pedido debaixo do
+  formulário errado responde 200 com `cardId: null` e "Usuário sem permissão para consultar esse dataset.": é "não
+  encontrado" (código 3).
+- **Escritas** (`create`, `update`, `delete`): `--dry-run`, porteiro de produção e conferência relendo o servidor. **Os eventos
+  do formulário (displayFields, validateForm) não rodam por este caminho**: os dados entram como enviados, sem crítica.
+  - `update` manda só os campos que mudam (o PUT mantém os outros), mas o PUT **apaga as linhas pai-filho que não vão no
+    corpo** (relatado no Fluiggers: o update cria versão nova do registro, e as linhas são da versão). Por isso as linhas vão
+    junto, o registro de antes fica em `~/.local/state/fluigctl/form-records/` e, se alguma linha sumir, o comando sai com 7
+    dizendo onde está a cópia.
+  - `delete` relê cada card debaixo do formulário antes: o DELETE da API apaga pelo id sem conferir o formulário (a fluigcli
+    viu apagar documento do GED). Um par que não bate cancela o lote inteiro.
+  - Linhas pai-filho não se escrevem por aqui (a API pede uma chamada por linha); para testar processo com tabela, use
+    `request start/move` com `campo___N`.
 
 ## Instalação
 
@@ -867,10 +1152,28 @@ O arquivo pode ser lido, versionado e inspecionado sem expor credencial.
 A senha vem, nesta ordem:
 
 1. a variável de ambiente;
-2. `~/.config/fluigctl/env`, no formato de shell, se a variável não estiver
+2. o **comando de senha** do servidor, se houver um (`passwordCmd`);
+3. `~/.config/fluigctl/env`, no formato de shell, se a variável não estiver
    definida;
-3. o `.vscode/servers.json` da extensão Fluiggers, procurado da pasta atual
+4. o `.vscode/servers.json` da extensão Fluiggers, procurado da pasta atual
    para cima, no servidor de mesmo host, porta, ssl e usuário.
+
+O comando de senha deixa o segredo no cofre do sistema e fora de qualquer
+arquivo de texto. O cadastro guarda o comando, não a senha:
+
+```sh
+security add-generic-password -s fluig-cetenco -a integracao -w        # macOS: guarda no Keychain (pede a senha)
+fluigctl server add cetenco-hml --host homolog.cetenco.com.br --port 8021 --user integracao \
+  --password-cmd 'security find-generic-password -s fluig-cetenco -w'
+fluigctl server password-cmd cetenco-prod 'op read op://fluig/cetenco-prod/senha'   # num servidor já cadastrado
+fluigctl server password-cmd cetenco-prod --clear
+```
+
+O `password-cmd` faz login com a senha do comando antes de gravar. O comando
+roda pelo shell com a entrada fechada e 15 s de limite: um cofre que pediria
+senha interativa falha em vez de travar. A saída nunca aparece numa mensagem de
+erro, e só a última quebra de linha é cortada. Em produção, escrever continua
+exigindo a senha digitada no terminal: o comando serve para **ler**.
 
 A extensão grava a senha em AES-256-CBC com chave derivada (scrypt) do
 `telemetry.machineId` do VS Code — o do `storage.json` do perfil (VS Code,
@@ -878,7 +1181,7 @@ Insiders, Cursor ou VSCodium). O `fluigctl` decifra com a chave desta máquina;
 senha cifrada noutra máquina não abre, e o servidor é pulado. Ao usar essa
 fonte, ele diz de qual arquivo leu, acrescenta `.vscode/servers.json` ao
 `.gitignore` do repositório e sugere copiar a senha para o arquivo próprio com
-`server import --with-passwords`. `FLUIGCTL_NO_VSCODE=1` desliga a fonte 3.
+`server import --with-passwords`. `FLUIGCTL_NO_VSCODE=1` desliga a fonte 4.
 
 ```sh
 # ~/.config/fluigctl/env   (chmod 600)
@@ -979,6 +1282,9 @@ descrição atuais (`loadDataset`):
   (`$XDG_STATE_HOME` se definido) — é o rollback;
 - depois do envio, lê de novo e confere que o servidor devolve o código local.
   Se não devolver, sai com código 7 e aponta a cópia.
+- se houver rascunho não publicado (o editor da tela Datasets), avisa no erro padrão
+  sem bloquear: quem publicar o rascunho depois desfaz o push. `dataset draft-check`
+  responde o mesmo sem publicar.
 
 ## Publicando uma consulta SQL (sentença) no RM
 
@@ -1115,6 +1421,47 @@ roda a consulta (só leitura), mostra as primeiras 200 linhas numa tabela e guar
 **Baixar CSV** (separador `;`, com a marca UTF-8 e a mesma proteção contra fórmula), **Baixar Excel (.xlsx)** e
 **Baixar JSON** geram o
 arquivo no próprio navegador. Em RM de produção o bloco mostra só o comando `fluigctl sentence run ...`.
+
+## Registros do RM pelo DataServer (`fluigctl rm dataserver`)
+
+Qualquer DataServer do RM (`FopFuncData`, `FinLanDataBR`, `MovMovimentoTBCData`...) pelo mesmo `wsDataServer`
+do cadastro do `rm add`, sem passar pelo Fluig:
+
+```
+fluigctl rm dataserver schema FopFuncData --rm cetenco-hml [--raw] [--json]
+fluigctl rm dataserver read FopFuncData --rm cetenco-hml --key "1;00123" > registro.xml
+fluigctl rm dataserver read FopFuncData --rm cetenco-hml --filter "PFUNC.CODCOLIGADA=1 AND PFUNC.CHAPA='00123'" [--json]
+fluigctl rm dataserver save FopFuncData --rm cetenco-hml --xml registro.xml --dry-run
+fluigctl rm dataserver save FopFuncData --rm cetenco-hml --xml - < registro.xml
+```
+
+- `schema` (GetSchema) lista as tabelas e os campos com tipo, tamanho, obrigatório e a descrição do RM; `--raw` mostra o XSD.
+- `read --key` (ReadRecord) recebe a chave primária na ordem do DataServer, separada por `;`; chave que não existe sai
+  com código 6. `read --filter` (ReadView) recebe o `WHERE`: sem `;` e sem comando de escrita, e filtro vazio é
+  recusado (leria o DataServer inteiro). Coluna ambígua: qualifique com a tabela (`PFUNC.CHAPA`). A saída é o XML,
+  pronto para editar e gravar; `--json` dá os registros por tabela.
+- `save` (SaveRecord) grava pela camada de negócio (fórmula, consistência, numeração e rateio, o que um `UPDATE` no
+  banco atropela). Antes, lê o schema e recusa tabela ou campo que o DataServer não tem: o RM monta um DataSet com o
+  XML e descarta sem avisar o que não está no schema, então um nome digitado errado "gravaria" sem gravar aquele
+  valor. Obrigatório ausente é só aviso (num registro que já existe o RM pode completá-lo). `--no-check` pula a
+  conferência. `--dry-run` confere e mostra contexto e registros sem gravar. Em RM de produção pede a senha
+  digitada, como o `push sentence`; sem terminal, não grava.
+- o SaveRecord não falha por SOAP Fault: devolve a chave gravada (`1;00123`) ou, no mesmo campo, a mensagem e a pilha
+  do .NET. O `fluigctl` mostra a chave ou a mensagem sem a pilha (código 7); resposta que não é nem uma nem outra
+  também sai com 7, pedindo para conferir com `read` antes de reenviar (reenviar pode duplicar).
+- contexto padrão `CODCOLIGADA=1;CODSISTEMA=G;CODUSUARIO=<usuário do cadastro>`; `--coligada` e `--sistema` trocam
+  as partes e `--context "CODCOLIGADA=1;CODSISTEMA=P;CODUSUARIO=x"` troca tudo. O sistema errado costuma dar
+  schema vazio ou erro de permissão.
+- números: o RM lê e grava conforme a cultura do servidor; confira o separador decimal de um valor lido antes de
+  gravá-lo de volta.
+
+Do MCP do Fluig para cá: `fluig_rm_dataserver_schema` e `fluig_rm_save_record` viram `rm dataserver schema` e
+`save` (direto no RM, sem gravar dataset no Fluig para executar); `fluig_rm_query` (sentença pelo dataset
+`ds_generic_rm_sql`) é o `sentence run` direto no RM; quando só há o Fluig, `dataset run <dataset> --param NOME=valor`
+roda o dataset do servidor que chama a sentença (o `ds_generic_rm_sql` não existe em todo Fluig: o homolog do Sebrae AM
+não o tem); `fluig_rm_db_query` (SELECT no `/jdbc/Corpore` por um dataset temporário) é o `sql run --rm`,
+que grava uma sentença de trabalho no RM e por isso não roda em produção, onde o caminho é gravar a sentença e
+usar `sentence run`.
 
 ## Dicionário do banco, offline (`fluigctl db`)
 
@@ -1342,6 +1689,68 @@ latin1 do Studio não contam como diferença. `--show [tipo:]nome` mostra a dife
   são lidos um por vez, porque duas exportações ao mesmo tempo falham ou se misturam; 16 processos levam
   cerca de 10 s por servidor.
 
+## O local contra o servidor (`fluigctl diff`)
+
+```sh
+fluigctl diff --server cetenco-hml                           # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
+fluigctl diff datasets/reembolso/dsFoo.js --server cetenco-hml --patch
+fluigctl diff forms/formReembolso --server cetenco-hml
+fluigctl diff events --server cetenco-hml --json
+```
+
+Responde "o que o push mudaria?" (ou "alguém mexeu no servidor por fora?"). O `compare` olha dois servidores e o
+`changed` olha o git; o `diff` olha o disco contra o que está publicado agora. Só lê, produção inclusive. Cada arquivo
+sai como **igual**, **diferente**, **só local** (o servidor não tem: o push precisaria de `--create`, ou, num script de
+processo, do `push diagram`), **só no servidor** ou **erro** (não deu para ler: o motivo vai junto, a varredura segue e
+o comando termina com código 7). Fim de linha, espaço no fim e o latin1 do Studio não contam como diferença.
+
+- **Caminhos:** arquivo, pasta de formulário ou pasta (varrida inteira). A raiz, ou a pasta inteira de um tipo
+  (`datasets/`, `events/`, `mechanisms/`, `forms/`), também lista o que só existe no servidor. Processo é a exceção: o
+  que só existe no servidor aparece só por evento, dentro de um processo que tem script local.
+- **Formulário:** a pasta inteira, resolvida como no `push form`/`pull form` (`.metadata`, prefixo, nome); os anexos
+  comparados pelo nome, os eventos em `events/`. Binário é comparado byte a byte, sem texto.
+- **Script de processo:** compara com o export do processo publicado, evento a evento, um processo por vez.
+- **Dataset:** o servidor não diferencia maiúsculas no id (o `loadDataset` de `dsTESTE` devolve o `dsteste`), mas o
+  `push` sim: o arquivo cujo nome só difere na capitalização é comparado com o do servidor e sai com esse aviso.
+- `--patch` mostra a diferença de cada arquivo no estilo do git (`-` no servidor, `+` no local); o código mostrado pode
+  ter dados sensíveis.
+- **Velocidade:** datasets e formulários são lidos quatro por vez, processos um por vez, e o progresso vai para o erro
+  padrão. No homolog do Sebrae AM o projeto inteiro (326 datasets, 41 processos, 191 formulários com 1256 arquivos)
+  levou 87 s; só a pasta `datasets/`, 9 s. Formulário com nome repetido no servidor sai como `erro` (o mesmo que o
+  `push form` recusaria): compare com `fluigctl pull form <pasta> --document-id N --dry-run`.
+
+## Publicar ao salvar (`fluigctl watch`)
+
+```sh
+fluigctl watch --server cetenco-hml                       # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
+fluigctl watch --server cetenco-hml forms/formReembolso datasets --debounce 1s
+fluigctl watch --server cetenco-hml --json                # uma linha JSON por publicação
+```
+
+O ciclo editar → publicar → testar vira editar → testar. A cada salvamento ele espera o editor terminar (500 ms sem
+salvar, `--debounce` muda), descobre o artefato do arquivo e publica com o mesmo `push` do tipo, com o `lint` antes
+(`--no-lint` desliga). Imprime uma linha por publicação: `publicado`, `igual` (o servidor já tinha) ou `falhou`, com o
+motivo. Ctrl+C para; se houver uma publicação em andamento, ele espera ela terminar.
+
+- **Nunca em produção.** Servidor marcado com `--prod` é recusado antes de qualquer coisa (código 5), mesmo num
+  terminal: publicar sozinho a cada salvamento é o contrário da senha digitada a cada push. Em produção, `push` um por um.
+- **Só atualiza.** Dataset, evento, mecanismo, formulário ou processo que não existe no servidor falha com o comando
+  que o cria; o `watch` não cria nada.
+- **Um por vez, na ordem.** Duas publicações ao mesmo tempo no mesmo servidor se atropelam (o `saveEventList` grava a
+  lista inteira de eventos; dois exports de processo se misturam). O que for salvo durante uma publicação entra na fila.
+- **A falha é só daquele arquivo.** A linha diz o motivo e o código que o push daria; o resto continua sendo observado.
+  Não tenta de novo sozinho: o próximo salvamento do arquivo (mesmo sem mudança) tenta.
+- **Salvar sem mudar não publica.** Vale o conteúdo do arquivo, não a data: o que estava no disco quando ele começou
+  conta como publicado.
+- **Formulário** vai sempre com a versão mantida (`--keep-version`). Campo novo é coluna nova, que o Fluig só aceita
+  numa versão nova: a publicação falha e a linha traz o `push form --new-version` para rodar uma vez.
+- **Script de processo** vai pelo `push process`: cada publicação cria e libera uma versão nova do processo (o
+  fluigctl não tem a troca de script sem versão nova que o fluigcli faz com o componente auxiliar). Com processo, salve
+  menos vezes ou aumente o `--debounce`. Evento novo (que o processo publicado não tem) vai pelo `push diagram`.
+- **O que fica de fora:** diagrama, widget e layout (publicação pesada demais para cada salvamento: use o `push`).
+- Com `--json` o stdout é só NDJSON (`quando`, `tipo`, `nome`, `arquivos`, `status`, `mensagem`, `codigo` na falha,
+  `lint` com a contagem); o resto vai para o erro padrão. Cada publicação também entra no diário (`fluigctl activity`).
+
 ## Log do servidor (`fluigctl logs`)
 
 ```sh
@@ -1523,7 +1932,7 @@ Um agente (ou um script) lê a saída por programa, então ela tem de ser previs
 
 - **`--json` em todo comando de leitura.** Com ele, o stdout é **só JSON**; avisos e erros vão para o stderr e o **código de saída** diz se deu
   certo ([Códigos de saída](#códigos-de-saída)). Isso vale para `server ls`, `rm ls`, `skill`, `changed`, `request prazos`, `policy`,
-  `sentence ls`, `group ls|show`, `process versions`, `server test` e `rm test`, além dos que já tinham (`request stuck|find|health|diagnose|show`,
+  `sentence ls`, `group ls|show`, `process versions`, `server test` e `rm test`, além dos que já tinham (`process states|error-log|deadline|open-requests`, `request stuck|find|health|diagnose|show`,
   `logs`, `logs summary`, `status`, `usages`, `lint`, `compare`, `promote`, `dataset run`, `sql run`, `db`, `diagram check|show`, `activity`,
   `proposals`). Um teste confere que todo comando de leitura da ajuda aceita `--json`, e que as listas simples recusam uma opção que não
   conhecem em vez de ignorá-la em silêncio.

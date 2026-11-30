@@ -19,6 +19,9 @@ export interface GroupClient {
   /** Os colleagueId (matrículas) de quem está no grupo. */
   members(groupId: string): Promise<string[]>;
   addMember(groupId: string, colleagueId: string): Promise<string>;
+  removeMember(groupId: string, colleagueId: string): Promise<string>;
+  update(groupId: string, descricao: string): Promise<string>;
+  remove(groupId: string): Promise<string>;
 }
 
 interface GroupDto {
@@ -75,6 +78,25 @@ export async function groupClient(baseUrl: string, companyId: number, username: 
         ColleagueGroups: { item: [{ colleagueId, companyId, groupId, writeAllowed: false }] },
       });
       return r?.resultXML ?? '';
+    },
+
+    async removeMember(groupId, colleagueId) {
+      // Os nomes com maiúscula (GroupId, ColleagueId) são os do WSDL.
+      const r = await invoke<{ return?: string }>(membros, 'deleteColleagueGroup', { ...credencial, GroupId: groupId, ColleagueId: colleagueId });
+      return r?.return ?? '';
+    },
+
+    async update(groupId, descricao) {
+      const r = await invoke<{ resultXML?: string }>(grupos, 'updateGroup', {
+        ...credencial,
+        groups: { item: [{ companyId, groupId, groupDescription: descricao }] },
+      });
+      return r?.resultXML ?? '';
+    },
+
+    async remove(groupId) {
+      const r = await invoke<{ return?: string }>(grupos, 'deleteGroup', { ...credencial, GroupId: groupId });
+      return r?.return ?? '';
     },
   };
 }

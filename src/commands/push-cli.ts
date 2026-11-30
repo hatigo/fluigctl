@@ -121,6 +121,7 @@ export async function comandoPush(argv: string[]): Promise<void> {
 
   const verbo = r.acao === 'create' ? 'criado' : 'atualizado';
   const alvo = `${values.server} (${serverUrl(servidor)})`;
+  if (r.rascunho) console.error(`aviso: ${r.nome} tem rascunho não publicado no servidor (editor da tela Datasets): alguém está mexendo nele, e publicar o rascunho depois desfaz este push. Combine antes; veja com fluigctl dataset draft-check ${r.nome} --server ${values.server}`);
   if (values['dry-run']) {
     console.log(
       `[dry-run] ${r.nome} seria ${verbo} em ${alvo} — ${r.bytes} bytes` +

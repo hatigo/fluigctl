@@ -1,6 +1,6 @@
 ---
 name: fluig-deploy
-description: Use when publishing a Fluig artifact to a server or showing a process diagram while an agent changes it - "sobe esse dataset", "publica o formulário", "abre o diagrama", "quero acompanhar as mudanças", "publica o processo", "subir no homolog", "exportar para o Fluig", deploy, push, fluigctl. Covers the local live diagram viewer; registering servers; pushing datasets, forms, widgets, WCM layouts, global events, attribution mechanisms, diagrams and workflow scripts; and pulling those artifacts back from a server. Also comparing two servers, backing one up, reading its log and finding where something is used ("compara hml com prod", "backup do servidor", "ver o log", "onde esse dataset é usado"). Also the rules that production pushes and the server-registration screen belong to the human.
+description: Use when publishing a Fluig artifact to a server or showing a process diagram while an agent changes it - "sobe esse dataset", "publica o formulário", "abre o diagrama", "quero acompanhar as mudanças", "publica o processo", "subir no homolog", "exportar para o Fluig", deploy, push, fluigctl. Covers the local live diagram viewer; registering servers; pushing datasets, forms, widgets, WCM layouts, global events, attribution mechanisms, diagrams and workflow scripts; and pulling those artifacts back from a server. Also comparing the local files with a server or two servers, backing one up, reading its log and finding where something is used ("compara hml com prod", "backup do servidor", "ver o log", "onde esse dataset é usado"). Also the rules that production pushes and the server-registration screen belong to the human.
 ---
 
 # Publishing to a Fluig server
@@ -84,6 +84,15 @@ create another version on top. Files under `workflow/.resources` are generated b
 Studio and are only listed. It sends nothing. Publish artifact by artifact, never
 in a batch.
 
+To see what a push would change against what is published now (or whether someone
+changed the server behind the repository), `fluigctl diff [path...] --server
+<servidor> [--patch]` compares the disk with the server, read-only. Details in
+[references/around-a-push.md](references/around-a-push.md).
+
+`fluigctl watch --server <servidor>` publishes on every save. It is for the human
+at the editor: do not start it from a session — push artifact by artifact, after a
+dry-run. It refuses production outright (exit 5).
+
 
 ## Pushing: the rules that matter
 
@@ -91,7 +100,7 @@ Every artifact type and every flag is in [references/pushing.md](references/push
 
 - **Dry-run first** against a server you have not pushed to in this session: `fluigctl push <type> <file> --server <servidor> --dry-run` resolves the target and prints it without sending anything. Read every `aviso:` line.
 - **Lint runs before the push** (dataset, event, mechanism, process, diagram, form) and prints its findings on stderr. It is a warning, never a block: fix the errors and push again. `--no-lint` is the human's decision.
-- **A dataset that does not exist is refused.** `--create` and `--description` only when creating one is really intended. After publishing a dataset, run it once on the same server (`fluigctl dataset run <name> --server <servidor>`): a script error is invisible to the push.
+- **A dataset that does not exist is refused.** `--create` and `--description` only when creating one is really intended. After publishing a dataset, run it once on the same server (`fluigctl dataset run <name> --server <servidor>`): a script error is invisible to the push. If the push prints an `aviso:` about an unpublished draft, stop and tell the human: someone is editing that dataset in the panel.
 - **A form must state the version**: `--keep-version` or `--new-version`, there is no default. A new field needs a new version.
 - **The form's target is resolved by `--document-id`, then the folder's numeric prefix, then the Studio `.metadata`, then the folder name, and the folder name lies.** If the dry-run target is not the form the process uses, stop and pass `--document-id`.
 - **Publish artifact by artifact, never in a batch.** For a `.process` use `push diagram`, which also publishes its scripts.
@@ -106,10 +115,13 @@ Read the reference only when the task needs it; the rules above and below are en
 
 | You need | Read |
 |---|---|
-| every push flag, per artifact type (forms, widgets, layouts, events, mechanisms, diagrams, sentences) | [references/pushing.md](references/pushing.md) |
+| every push flag, per artifact type (forms, widgets, layouts, events, mechanisms, diagrams, sentences, RM records) | [references/pushing.md](references/pushing.md) |
 | to show a process diagram while you change it | [references/diagram-viewer.md](references/diagram-viewer.md) |
 | to edit a diagram from the terminal | [references/diagram-editing.md](references/diagram-editing.md) |
+| groups, users, roles, substitutes, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
 | groups, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
+| dataset columns, state, schedule, history, rollback, enable/disable/delete; scheduler jobs | [references/datasets-and-jobs.md](references/datasets-and-jobs.md) |
+| groups, process versions (release, withdraw, delete), who receives each step, converting open requests to another version | [references/groups-and-versions.md](references/groups-and-versions.md) |
 | to start, move or cancel a request while testing a process | [references/requests-for-testing.md](references/requests-for-testing.md) |
 | to pull artifacts back from a server | [references/pulling.md](references/pulling.md) |
 | to compare two servers, back one up, read its log, find where something is used | [references/around-a-push.md](references/around-a-push.md) |

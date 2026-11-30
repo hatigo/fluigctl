@@ -53,12 +53,13 @@ export interface ResultadoPull {
 export function aplicarPull(
   raiz: string,
   arquivos: readonly ArquivoBaixado[],
-  opcoes: { dryRun?: boolean; sobrescrever?: boolean },
+  opcoes: { dryRun?: boolean; sobrescrever?: boolean; doServidor?: Map<string, string | Buffer> },
 ): ResultadoPull {
   const novos: string[] = [];
   const iguais: string[] = [];
   const diferentes: string[] = [];
   for (const a of arquivos) {
+    opcoes.doServidor?.set(a.caminho, a.conteudo);
     const caminho = resolve(raiz, a.caminho);
     if (!existsSync(caminho)) novos.push(a.caminho);
     else if (igual(readFileSync(caminho), a.conteudo)) iguais.push(a.caminho);
@@ -471,6 +472,8 @@ export interface OpcoesPullForm {
   documentId?: number;
   dryRun?: boolean;
   sobrescrever?: boolean;
+  /** Recebe o conteúdo publicado de cada arquivo (caminho → conteúdo), para quem quer mostrar a diferença (`diff`). */
+  doServidor?: Map<string, string | Buffer>;
   /** Para testes. */
   cliente?: CardIndexClient;
   versao?: (documentId: number) => Promise<number>;

@@ -36,6 +36,19 @@ import { ErroFluigctl } from './errors.js';
 import { lerPolitica, servidorEhProducao } from './politica.js';
 import { ativarErrosEmJson, ativarSaidaJson, COMANDOS_COM_JSON_GERAL, errosEmJson } from './saida-json.js';
 import { runWebApp } from './web/session.js';
+import { USO_USER, comandoUser } from './commands/user.js';
+import { USO_ROLE, comandoRole } from './commands/role.js';
+import { USO_REPLACEMENT, comandoReplacement } from './commands/replacement.js';
+import { USO_CLONE } from './commands/request-clone.js';
+import { USO_ANEXOS } from './commands/request-anexos.js';
+import { USO_WATCH, comandoWatch } from './commands/watch.js';
+import { USO_DIFF, comandoDiff } from './commands/diff.js';
+import { USO_TASK, comandoTask } from './commands/task.js';
+import { USO_PROCESS_ADMIN } from './commands/process-admin.js';
+import { USO_DOCUMENT, comandoDocument } from './commands/document.js';
+import { USO_FORM_RECORDS } from './commands/form-records.js';
+import { USO_DATASET_ADMIN } from './commands/dataset-admin.js';
+import { USO_JOB, comandoJob } from './commands/job.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
 
@@ -45,7 +58,8 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       Edição local de código; produção fica no terminal. Ctrl+C encerra a sessão
 
   fluigctl server ls [--json]
-  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]
+  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod] [--password-cmd "cmd"]
+  fluigctl server password-cmd <nome> "cmd" | --clear   (senha vinda de um cofre: Keychain, 1Password, pass)
   fluigctl server rm <nome>
   fluigctl server import <dir> [--write] [--with-passwords]
       traz os servidores dos .vscode/servers.json da extensão Fluiggers; com --with-passwords,
@@ -70,7 +84,20 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
   fluigctl group show <grupo> --server <nome> [--json]
   fluigctl group add <grupo> --server <nome> [--description D] [--dry-run] [--json]
   fluigctl group add-member <grupo> <login> --server <nome> [--dry-run] [--json]
-      grupos sem o painel do Fluig: listar, ver os membros, criar e pôr alguém
+  fluigctl group users <grupo> --server <nome> [--json]
+  fluigctl group remove-member <grupo> <login> --server <nome> [--dry-run]
+  fluigctl group update <grupo> --server <nome> --description D [--dry-run]
+  fluigctl group delete <grupo> --server <nome> [--dry-run]
+      grupos sem o painel do Fluig: listar, ver os membros (show: matrículas; users: login e nome), criar,
+      pôr e tirar alguém, mudar a descrição e excluir
+
+${USO_USER}
+
+${USO_ROLE}
+
+${USO_REPLACEMENT}
+
+${USO_DOCUMENT}
 
   fluigctl process versions <processId> --server <nome> [--json]
   fluigctl process release <processId> --server <nome> [--dry-run] [--json]
@@ -96,6 +123,7 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       devolve erro explícito, sem dado inventado
   fluigctl form close <pasta-ou-html>
       encerra o preview desse formulário
+${USO_FORM_RECORDS}
 
   fluigctl diagram new <processId> --name <nome> [--lane <raia>]... [--form <id|nome>]
                       [--category <categoria>] [--server <nome>] [--workflow <pasta>]
@@ -127,14 +155,29 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       --param nome=valor manda uma constraint que o dataset recebe como PARÂMETRO, sem conferir coluna (é o caso do documentid
       de um dataset que consulta um formulário). --full mostra as mensagens inteiras em vez de cortá-las em 60 caracteres
 
-  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run] [--json]
+${USO_DATASET_ADMIN}
+
+${USO_JOB}
+
+  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C]
+                              [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run] [--json]
   fluigctl request show <número> --server <nome> [--form] [--wait] [--json]
   fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C]
-                              [--from <estado>] [--wait] [--dry-run] [--json]
+                              [--assignee X] [--from <estado>] [--wait] [--dry-run] [--json]
   fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run] [--json]
       abre, mostra, movimenta e cancela solicitações sem a tela do Fluig. O show traz o histórico
       com a mensagem de falha das service tasks; tarefa de pool é assumida antes do move;
-      --wait espera o job do servidor rodar as service tasks com execução posterior
+      --wait espera o job do servidor rodar as service tasks com execução posterior.
+      --to no start escolhe a etapa de destino; --assignee escolhe o responsável dela (login, código,
+      Pool:Group:<grupo> ou Pool:Role:<papel>); --no-send cria e deixa na atividade inicial.
+      "Usuário destino não foi informado!" e "Papel selecionado não encontrado" saem com o mecanismo
+      da etapa e o que conferir
+
+${USO_CLONE}
+
+${USO_ANEXOS}
+
+${USO_TASK}
 
 ${USO_RM}
 
@@ -154,6 +197,10 @@ ${USO_MCP}
 
 ${USO_COMPARE}
 
+${USO_DIFF}
+
+${USO_WATCH}
+
 ${USO_LOGS}
 
 ${USO_NOVO}
@@ -165,6 +212,8 @@ ${USO_STATUS}
 ${USO_PROMOTE}
 
 ${USO_ABERTAS}
+
+${USO_PROCESS_ADMIN}
 
 ${USO_DIAGNOSE}
 
@@ -218,6 +267,7 @@ ${USO_PULL_ALL}
       sem id, baixa todos os mecanismos de atribuição para mechanisms/; com id, só esse
 
 A senha é lida da variável FLUIG_<NOME>_PASSWORD (ou da que foi configurada no servidor),
+do comando de senha do servidor (server password-cmd; ex.: security find-generic-password -s fluig -w),
 do arquivo de senhas do fluigctl (~/.config/fluigctl/env, permissão 600) ou do .vscode/servers.json
 da extensão, da pasta atual para cima. O .vscode/servers.json é mantido no .gitignore.
 Servidores marcados com --prod exigem digitar a senha no terminal antes de publicar.
@@ -257,9 +307,15 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'diagram') return comandoDiagram(argv.slice(1));
   if (comando === 'form') return comandoForm(argv.slice(1));
   if (comando === 'group') return comandoGroup(argv.slice(1));
+  if (comando === 'user') return comandoUser(argv.slice(1));
+  if (comando === 'role') return comandoRole(argv.slice(1));
+  if (comando === 'replacement') return comandoReplacement(argv.slice(1));
+  if (comando === 'document') return comandoDocument(argv.slice(1));
   if (comando === 'process') return comandoProcess(argv.slice(1));
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
+  if (comando === 'job') return comandoJob(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));
+  if (comando === 'task') return comandoTask(argv.slice(1));
   if (comando === 'changed') return comandoChanged(argv.slice(1));
   if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'check') return comandoCheck(argv.slice(1));
@@ -273,6 +329,8 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'mcp') return comandoMcp(argv.slice(1));
   if (comando === 'policy') return comandoPolicy(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
+  if (comando === 'diff') return comandoDiff(argv.slice(1));
+  if (comando === 'watch') return comandoWatch(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));
   if (comando === 'usages') return comandoUsages(argv.slice(1));
   if (comando === 'status') return comandoStatus(argv.slice(1));

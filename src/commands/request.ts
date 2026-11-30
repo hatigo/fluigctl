@@ -2,7 +2,7 @@ import { serverUrl, type Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { consultarDataset, type Restricao } from '../fluig/dataset-rest.js';
 import { login } from '../fluig/session.js';
-import { fluigSoapClient, invoke } from '../fluig/soap.js';
+import { fluigSoapClient, invoke, itens } from '../fluig/soap.js';
 import { confirmProduction, type PromptSenha } from '../guard.js';
 
 /**
@@ -59,6 +59,8 @@ export interface Solicitacao {
 export interface PortaSolicitacao {
   dataset(nome: string, restricoes: Restricao[]): Promise<Record<string, unknown>[]>;
   iniciar(processId: string, corpo: Record<string, unknown>): Promise<{ processInstanceId: number }>;
+  /** Cria a solicitação e a deixa na atividade inicial (o `startProcess` do SOAP com `completeTask=false`; o REST v2 sempre envia). */
+  iniciarSemEnviar(processId: string, estadoInicial: number, campos: Record<string, string>, comentario: string): Promise<{ processInstanceId: number }>;
   mover(id: number, corpo: Record<string, unknown>): Promise<void>;
   assumir(id: number, thread: number): Promise<void>;
   cancelar(id: number, motivo: string): Promise<void>;
@@ -70,6 +72,8 @@ export interface OpcoesSolicitacao {
   senha: string;
   prompt: PromptSenha;
   porta?: PortaSolicitacao;
+  /** O nome cadastrado do servidor, para os comandos sugeridos nas mensagens. */
+  nome?: string;
   /** Para testes: espera entre consultas do --wait. */
   intervaloMs?: number;
 }
@@ -115,6 +119,32 @@ export function portaReal(server: Server, senha: string): PortaSolicitacao {
     async iniciar(processId, corpo) {
       const r = await postar(`/process-management/api/v2/processes/${encodeURIComponent(processId)}/start`, corpo, `abrir a solicitação de ${processId}`);
       return { processInstanceId: Number(r['processInstanceId']) };
+    },
+    async iniciarSemEnviar(processId, estadoInicial, campos, comentario) {
+      const cliente = await fluigSoapClient(url, 'ECMWorkflowEngineService');
+      const r = await invoke<{ result?: { item?: unknown } }>(cliente, 'startProcess', {
+        username: server.username,
+        password: senha,
+        companyId: server.companyId,
+        processId,
+        choosedState: estadoInicial,
+        colleagueIds: { item: [] },
+        comments: comentario,
+        userId: server.userCode ?? server.username,
+        completeTask: false,
+        attachments: { item: [] },
+        // String[][]: cada linha é um par [campo, valor].
+        cardData: { item: Object.entries(campos).map(([k, v]) => ({ item: [k, v] })) },
+        appointment: { item: [] },
+        managerMode: false,
+      });
+      // A resposta também é String[][]: ["iProcess", "123"] quando abre, ["ERROR", "mensagem"] quando não.
+      const pares = new Map(itens(r?.result as { item?: { item?: unknown } }).map((l) => {
+        const [k, v] = itens(l as { item?: unknown }).map(String);
+        return [k ?? '', v ?? ''] as const;
+      }));
+      if (pares.has('ERROR')) throw new ErroFluigctl(`o servidor recusou abrir a solicitação de ${processId}: ${pares.get('ERROR')}`, 7);
+      return { processInstanceId: Number(pares.get('iProcess')) };
     },
     async mover(id, corpo) {
       await postar(`/process-management/api/v2/requests/${id}/move`, corpo, `movimentar a solicitação ${id}`);
@@ -223,16 +253,37 @@ export async function aguardar(o: OpcoesSolicitacao, id: number, limiteS = 180):
   }
 }
 
+/** Para onde a solicitação vai ao abrir: a etapa (`targetState`), o responsável (`targetAssignee`) ou ficar na atividade inicial. */
+export interface Destino {
+  estado?: number;
+  responsavel?: string;
+  semEnviar?: boolean;
+}
+
 export async function abrirSolicitacao(
   o: OpcoesSolicitacao,
   processId: string,
   campos: Record<string, string>,
   comentario: string | undefined,
   dryRun: boolean,
+  destino: Destino = {},
 ): Promise<{ id?: number }> {
+  if (destino.semEnviar && (destino.estado !== undefined || destino.responsavel !== undefined)) {
+    throw new ErroFluigctl('--no-send deixa a solicitação na atividade inicial: não combina com --to nem com --assignee', 2);
+  }
   if (dryRun) return {};
   await confirmProduction(o.server, o.senha, `abrir uma solicitação de ${processId}`, o.prompt);
-  const r = await porta(o).iniciar(processId, { formFields: campos, ...(comentario ? { comment: comentario } : {}) });
+  const p = porta(o);
+  const r = destino.semEnviar
+    ? await p.iniciarSemEnviar(processId, await estadoInicial(o, processId), campos, comentario ?? '')
+    : await comDica(o, processId, undefined, destino.estado, () =>
+        p.iniciar(processId, {
+          formFields: campos,
+          ...(destino.estado !== undefined ? { targetState: destino.estado } : {}),
+          ...(destino.responsavel ? { targetAssignee: destino.responsavel } : {}),
+          ...(comentario ? { comment: comentario } : {}),
+        }),
+      );
   if (!Number.isInteger(r.processInstanceId) || r.processInstanceId <= 0) {
     throw new ErroFluigctl(`o servidor não devolveu o número da solicitação de ${processId}`, 7);
   }
@@ -252,6 +303,7 @@ export async function moverSolicitacao(
   comentario: string | undefined,
   dryRun: boolean,
   deEstado?: number,
+  responsavelDestino?: string,
 ): Promise<ResultadoMove> {
   const s = await lerSolicitacao(o, id);
   if (s.status !== 0) throw new ErroFluigctl(`a solicitação ${id} não está aberta (${s.status === 1 ? 'cancelada' : 'finalizada'})`, 6);
@@ -276,12 +328,15 @@ export async function moverSolicitacao(
   await confirmProduction(o.server, o.senha, `movimentar a solicitação ${id} de ${de.estado} para ${para}`, o.prompt);
   const p = porta(o);
   if (pool) await p.assumir(id, de.thread);
-  await p.mover(id, {
-    movementSequence: de.sequencia,
-    targetState: para,
-    formFields: campos,
-    ...(comentario ? { comment: comentario } : {}),
-  });
+  await comDica(o, s.processId, s.versao, para, () =>
+    p.mover(id, {
+      movementSequence: de.sequencia,
+      targetState: para,
+      ...(responsavelDestino ? { targetAssignee: responsavelDestino } : {}),
+      formFields: campos,
+      ...(comentario ? { comment: comentario } : {}),
+    }),
+  );
   return { de, assumida: pool };
 }
 
@@ -294,6 +349,92 @@ export async function cancelarSolicitacao(o: OpcoesSolicitacao, id: number, moti
   const depois = await lerSolicitacao(o, id);
   if (depois.status !== 1) throw new ErroFluigctl(`o servidor respondeu OK, mas a solicitação ${id} não aparece cancelada`, 7);
   return depois;
+}
+
+/** A versão do processo que abre solicitações novas (a liberada). */
+export async function versaoAtiva(o: OpcoesSolicitacao, processId: string): Promise<number> {
+  const [v] = await porta(o).dataset('processDefinitionVersion', [igual('processDefinitionVersionPK.processId', processId), igual('active', 'true')]);
+  if (!v) throw new ErroFluigctl(`o processo "${processId}" não existe em ${serverUrl(o.server)} ou não tem versão liberada`, 3);
+  return Number(v['processDefinitionVersionPK.version']);
+}
+
+async function estadosDoProcesso(o: OpcoesSolicitacao, processId: string, versao: number, estado?: number): Promise<Record<string, unknown>[]> {
+  const rs = [igual('processStatePK.processId', processId), igual('processStatePK.version', versao)];
+  return porta(o).dataset('processState', estado === undefined ? rs : [...rs, igual('processStatePK.sequence', estado)]);
+}
+
+async function estadoInicial(o: OpcoesSolicitacao, processId: string): Promise<number> {
+  const estados = await estadosDoProcesso(o, processId, await versaoAtiva(o, processId));
+  const inicio = estados.find((e) => e['initialState'] === true || e['initialState'] === 'true');
+  if (!inicio) throw new ErroFluigctl(`o processo "${processId}" não tem atividade inicial na versão liberada`, 7);
+  return Number(inicio['processStatePK.sequence']);
+}
+
+/**
+ * O `--assignee` como o Fluig quer no `targetAssignee`: o código do usuário (a matrícula) ou o pool. Quem digita costuma saber o login,
+ * que no Sebrae é outro valor (o código pode ser um UUID), então o login é trocado pelo código.
+ */
+export async function resolverResponsavel(o: OpcoesSolicitacao, valor: string): Promise<string> {
+  if (valor.startsWith('Pool:')) {
+    if (!/^Pool:(Group|Role):\S+$/.test(valor)) throw new ErroFluigctl(`--assignee "${valor}": um pool é Pool:Group:<grupo> ou Pool:Role:<papel>`, 2);
+    return valor;
+  }
+  const p = porta(o);
+  const [porCodigo] = await p.dataset('colleague', [igual('colleaguePK.colleagueId', valor)]);
+  if (porCodigo) return valor;
+  const [porLogin] = await p.dataset('colleague', [igual('login', valor)]);
+  if (porLogin) return String(porLogin['colleaguePK.colleagueId']);
+  throw new ErroFluigctl(`--assignee "${valor}": não há usuário com esse login ou código em ${serverUrl(o.server)}`, 6);
+}
+
+/**
+ * "Usuário destino não foi informado!" e "Papel selecionado não encontrado" quase nunca são erro de quem chama: a etapa de destino
+ * escolhe o responsável por um mecanismo de atribuição, e o mecanismo devolveu uma lista vazia ou um pool que não existe no servidor
+ * (o caso que motivou isto: um mecanismo customizado com código diferente no homolog, e o papel dele só existia em produção).
+ */
+const SEM_RESPONSAVEL = /Usuário destino não foi informado|Papel selecionado não encontrado/i;
+
+async function comDica<T>(o: OpcoesSolicitacao, processId: string, versao: number | undefined, estado: number | undefined, fazer: () => Promise<T>): Promise<T> {
+  try {
+    return await fazer();
+  } catch (e) {
+    if (!(e instanceof ErroFluigctl) || !SEM_RESPONSAVEL.test(e.message)) throw e;
+    // A dica é ajuda: se ler a definição falhar, o erro original sai sozinho.
+    const dica = await explicarDestino(o, processId, versao, estado).catch(() => undefined);
+    throw dica ? new ErroFluigctl(`${e.message}\n${dica}`, e.codigo) : e;
+  }
+}
+
+const tag = (xml: string, nome: string) => new RegExp(`<${nome}>([^<]*)</${nome}>`).exec(xml)?.[1];
+
+/** Lê na definição da etapa qual mecanismo escolhe o responsável e diz o que conferir e qual --assignee passar. */
+export async function explicarDestino(o: OpcoesSolicitacao, processId: string, versao: number | undefined, estado: number | undefined): Promise<string> {
+  const servidor = o.nome ?? '<servidor>';
+  const passe = (exemplo: string) => `Para seguir assim mesmo, passe --assignee com quem o mecanismo devolveria (${exemplo}).`;
+  if (estado === undefined) {
+    return 'dica: a etapa seguinte escolhe o responsável por um mecanismo de atribuição, e ele não devolveu ninguém válido. ' +
+      'Diga a etapa com --to <estado> para ver qual mecanismo é, ou ' + passe('login, código, Pool:Group:<grupo> ou Pool:Role:<papel>');
+  }
+  const [e] = await estadosDoProcesso(o, processId, versao ?? (await versaoAtiva(o, processId)), estado);
+  if (!e) return `dica: a etapa ${estado} não existe em ${processId}${versao ? ` v${versao}` : ''}; confira o número com request show.`;
+  const nome = `${estado} "${String(e['stateName'] ?? '')}"`;
+  const mecanismo = String(e['engineAllocationId'] ?? '').trim();
+  const config = String(e['engineAllocationConfiguration'] ?? '').trim();
+  if (!mecanismo) return `dica: a etapa ${nome} não tem mecanismo de atribuição, então o responsável tem de vir na chamada. ${passe('ex.: --assignee Pool:Group:<grupo>')}`;
+  const grupo = tag(config, 'Group'), papel = tag(config, 'Role'), usuario = tag(config, 'User'), campo = tag(config, 'FormField'), base = tag(config, 'BaseActivity');
+  const usa = `dica: a etapa ${nome} usa o mecanismo "${mecanismo}"`;
+  if (!config) {
+    // Mecanismo customizado: a definição guarda só o id; o que ele devolve está no código, que pode ser outro neste servidor.
+    return `${usa} (customizado), que devolveu uma lista vazia ou um destino que não existe em ${servidor}. ` +
+      `Confira o código com fluigctl pull mechanism ${mecanismo} --server ${servidor} e compare com o de produção ` +
+      `(fluigctl compare --from <produção> --to ${servidor} --only mecanismos --show mecanismos:${mecanismo}). ${passe('ex.: --assignee Pool:Group:<grupo>')}`;
+  }
+  if (grupo) return `${usa} com o grupo "${grupo}": confira se o grupo existe e tem gente em ${servidor} (fluigctl group show ${grupo} --server ${servidor}). ${passe(`--assignee Pool:Group:${grupo}`)}`;
+  if (papel) return `${usa} com o papel "${papel}": confira se o papel existe em ${servidor} (em produção ele pode existir e aqui não). ${passe(`--assignee Pool:Role:${papel}`)}`;
+  if (usuario) return `${usa} com o usuário "${usuario}": confira se ele existe e está ativo em ${servidor}. ${passe('--assignee <login ou código>')}`;
+  if (campo) return `${usa}, que lê o campo "${campo}" do formulário: ele estava vazio ou com um código que não existe em ${servidor}. Preencha com --field ${campo}=<código> ou ${passe('--assignee <login ou código>').toLowerCase()}`;
+  if (base) return `${usa}, que repete quem executou a atividade ${base}: essa atividade ainda não teve executor nesta solicitação. ${passe('--assignee <login ou código>')}`;
+  return `${usa} (${config.slice(0, 200)}), que não devolveu ninguém válido em ${servidor}. ${passe('--assignee <login, código ou Pool:...>')}`;
 }
 
 const STATUS_TAREFA: Record<number, string> = { 0: 'aberta', 2: 'concluída', 3: 'assumida' };

@@ -274,3 +274,29 @@ push refuses (exit 6). On update, `name`, `description`, `controlClass`,
 file — `--name` and `--description` are the only overrides. The server compiles a
 global event on write, and a syntax error comes back with the event name and the
 line.
+
+## RM records (DataServer)
+
+A record in the RM (an employee, a financial entry, a movement) is written through
+the DataServer, never by SQL: `SaveRecord` runs the RM business layer (formulas,
+consistency checks, numbering, apportionment). Same RM registration as the
+sentences (`fluigctl rm add`), no Fluig in between:
+
+```sh
+fluigctl rm dataserver schema <DataServer> --rm <rm> [--sistema P]       # the contract: tables, fields, required
+fluigctl rm dataserver read <DataServer> --rm <rm> --key "1;00123" > reg.xml   # or --filter "PFUNC.CHAPA='00123'"
+fluigctl rm dataserver save <DataServer> --rm <rm> --xml reg.xml --dry-run
+```
+
+- **Start from a real record**: `read` it, edit only what must change, `save --dry-run`, show the human the
+  dry-run, then save. Never build the XML from memory.
+- `save` checks the XML against `GetSchema` first and refuses a table or field the DataServer does not have
+  (the RM would drop it silently and answer success). A missing required field is only a warning.
+- The context defaults to `CODCOLIGADA=1;CODSISTEMA=G;CODUSUARIO=<registered user>`. Use the DataServer's
+  system (`P` for payroll, `F` for Fluxus, `T` for stock...) with `--sistema`, or `--context` for the whole string.
+- Success is the saved key (`1;00123`). An RM error comes back as text with a .NET stack trace (exit 7, the
+  message without the stack). An answer that is neither also exits 7: `read` the record before re-sending,
+  or you may duplicate it.
+- Decimal separators follow the RM server culture: compare with a value you read before writing one back.
+- A production RM asks for the typed password; without a terminal the save is refused (exit 5). It is the
+  human's write.

@@ -114,7 +114,7 @@ function falhaSoap(soap: string): string | undefined {
   return decodificarXml((m?.[1] ?? 'falha SOAP do RM').trim()).split('\n')[0]!.slice(0, 300);
 }
 
-function resultado(soap: string, operacao: string): string {
+export function resultado(soap: string, operacao: string): string {
   const falha = falhaSoap(soap);
   if (falha) throw new ErroFluigctl(`o RM recusou ${operacao}: ${falha}`, 7);
   const m = new RegExp(`<(?:[\\w.-]+:)?${operacao}Result(?:\\s[^>]*)?(?:/>|>([\\s\\S]*?)</(?:[\\w.-]+:)?${operacao}Result>)`).exec(soap);
@@ -122,18 +122,19 @@ function resultado(soap: string, operacao: string): string {
   return decodificarXml(m[1] ?? '');
 }
 
+export type OperacaoDataServer = 'GetSchema' | 'ReadView' | 'ReadRecord' | 'SaveRecord';
+export type ChamadaDataServer = (operacao: OperacaoDataServer, dataServer: string, carga: string, contexto: string) => Promise<string>;
+
 /**
- * Cliente do wsDataServer do RM para o DataServer das consultas SQL (GlbConsSqlData).
+ * Uma chamada SOAP ao wsDataServer do RM, para qualquer DataServer: devolve o envelope da resposta.
  *
  * Só fala com a URL cadastrada, sem seguir redirecionamentos, e nunca devolve nem registra a
  * senha — nem nas mensagens de erro.
  */
-export function criarClienteRm(rm: ServidorRm, senha: string, buscar: Fetch = fetch, sinal?: AbortSignal): ClienteRm {
-  const dataServer = rm.dataServer ?? DATASERVER_SENTENCAS;
+export function criarChamadaDataServer(rm: ServidorRm, senha: string, buscar: Fetch = fetch, sinal?: AbortSignal): ChamadaDataServer {
   const basico = `Basic ${Buffer.from(`${rm.username}:${senha}`).toString('base64')}`;
 
-  async function chamar(operacao: 'ReadView' | 'ReadRecord' | 'SaveRecord', carga: string, coligada: number, sistema: string): Promise<string> {
-    const contexto = `CODCOLIGADA=${coligada};CODSISTEMA=${sistema};CODUSUARIO=${rm.username}`;
+  return async (operacao, dataServer, carga, contexto) => {
     const corpo =
       `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tot="http://www.totvs.com/"><s:Body>` +
       `<tot:${operacao}><tot:DataServerName>${escapaXml(dataServer)}</tot:DataServerName>${carga}` +
@@ -162,7 +163,7 @@ export function criarClienteRm(rm: ServidorRm, senha: string, buscar: Fetch = fe
       const nome = (erro as Error).name;
       throw new ErroFluigctl(
         nome === 'TimeoutError' || nome === 'AbortError'
-          ? `o RM não respondeu em ${TEMPO_MS / 1000} s. Antes de reenviar, confira se a gravação ocorreu (fluigctl sentence ls).`
+          ? `o RM não respondeu em ${TEMPO_MS / 1000} s.${operacao === 'SaveRecord' ? ' Antes de reenviar, confira se a gravação ocorreu (uma leitura do registro).' : ''}`
           : `não foi possível falar com o wsDataServer em ${rm.url}. Confira a URL, a VPN e a disponibilidade do serviço.`,
         7,
       );
@@ -176,7 +177,18 @@ export function criarClienteRm(rm: ServidorRm, senha: string, buscar: Fetch = fe
       throw new ErroFluigctl(`o RM respondeu HTTP ${resposta.status}.`, 7);
     }
     return soap;
-  }
+  };
+}
+
+/**
+ * Cliente do wsDataServer do RM para o DataServer das consultas SQL (GlbConsSqlData).
+ */
+export function criarClienteRm(rm: ServidorRm, senha: string, buscar: Fetch = fetch, sinal?: AbortSignal): ClienteRm {
+  const dataServer = rm.dataServer ?? DATASERVER_SENTENCAS;
+  const basico = `Basic ${Buffer.from(`${rm.username}:${senha}`).toString('base64')}`;
+  const soap = criarChamadaDataServer(rm, senha, buscar, sinal);
+  const chamar = (operacao: OperacaoDataServer, carga: string, coligada: number, sistema: string): Promise<string> =>
+    soap(operacao, dataServer, carga, `CODCOLIGADA=${coligada};CODSISTEMA=${sistema};CODUSUARIO=${rm.username}`);
 
   return {
     async listar(filtro) {
