@@ -18,7 +18,7 @@ import { USO_NOVO, comandoMecanismoNovo, comandoScriptNovo } from './commands/no
 import { USO_PRAZOS } from './commands/prazos.js';
 import { USO_ABERTAS } from './commands/process-abertas.js';
 import { USO_PROMOTE, comandoPromote } from './commands/promote.js';
-import { USO_PROPOSE, comandoPolicy, comandoProposals, comandoPropose } from './commands/propose.js';
+import { USO_PROPOSE, comandoProposals, comandoPropose } from './commands/propose.js';
 import { USO_PULL_ALL } from './commands/pull-all.js';
 import { comandoPull } from './commands/pull-cli.js';
 import { comandoPush } from './commands/push-cli.js';
@@ -33,7 +33,7 @@ import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { descreverComando, detectarAtor, registrar } from './diario.js';
 import { ErroFluigctl } from './errors.js';
-import { lerPolitica, servidorEhProducao } from './politica.js';
+import { servidorEhProducao } from './politica.js';
 import { ativarErrosEmJson, ativarSaidaJson, COMANDOS_COM_JSON_GERAL, errosEmJson } from './saida-json.js';
 import { runWebApp } from './web/session.js';
 import { USO_USER, comandoUser } from './commands/user.js';
@@ -327,7 +327,6 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'questions') return comandoQuestions(argv.slice(1));
   if (comando === 'inbox') return comandoInbox(argv.slice(1));
   if (comando === 'mcp') return comandoMcp(argv.slice(1));
-  if (comando === 'policy') return comandoPolicy(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
   if (comando === 'diff') return comandoDiff(argv.slice(1));
   if (comando === 'watch') return comandoWatch(argv.slice(1));
@@ -408,25 +407,21 @@ async function comDiario(argv: string[]): Promise<void> {
   // Os comandos que usam a saída JSON geral têm --json retirado dos argumentos e perguntam saidaJson().
   if (argv.includes('--json') && COMANDOS_COM_JSON_GERAL.has(d.comando)) { ativarSaidaJson(); argv = argv.filter((a) => a !== '--json'); }
   const ator = detectarAtor();
-  // Um agente não escreve em produção (nem em nenhum servidor, com a política "todas"): propõe, e a pessoa aprova na tela.
-  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao && !/^(sql|logs) install$/.test(d.comando)) {
-    const aprovacao = lerPolitica().aprovacao;
-    const producao = servidorEhProducao(d.servidor);
-    if (aprovacao === 'todas' || (aprovacao === 'producao' && producao)) {
-      const proposta = comandoDeProposta(d.comando, argv);
-      const mensagem = d.comando === 'api call'
-        ? `esta chamada escreve ${producao ? 'em produção ' : ''}e é da pessoa: um agente não a executa (o api call não tem proposta). Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs`
-        : proposta
-          ? `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e peça para ela aprovar em fluigctl ui → Pendentes (em produção, com a senha digitada)`
-          : `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa (este comando não tem proposta no fluigctl propose). Mostre o plano (use --dry-run quando houver) e entregue o comando exato para ela executar no terminal${producao ? ' com a senha digitada' : ''}`;
-      const erro = new ErroFluigctl(mensagem, 5, {
-        ...(proposta ? { proposta } : {}),
-        ...(d.servidor ? { servidor: d.servidor } : {}),
-        producao,
-      });
-      registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: `exige aprovação da pessoa (${producao ? 'produção' : 'política todas'})`, ms: 0 });
-      throw erro;
-    }
+  // Um agente não escreve em produção: propõe, e a pessoa decide no diálogo do cliente MCP (fluig_approve). Fora de produção escreve normalmente.
+  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao && !/^(sql|logs) install$/.test(d.comando) && servidorEhProducao(d.servidor)) {
+    const proposta = comandoDeProposta(d.comando, argv);
+    const mensagem = d.comando === 'api call'
+      ? 'esta chamada escreve em produção e é da pessoa: um agente não a executa (o api call não tem proposta). Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs'
+      : proposta
+        ? `esta escrita em produção é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config)`
+        : 'esta escrita em produção é da pessoa: um agente não a executa (este comando não tem proposta no fluigctl propose). Mostre o plano (use --dry-run quando houver) e entregue o comando exato para ela executar no terminal';
+    const erro = new ErroFluigctl(mensagem, 5, {
+      ...(proposta ? { proposta } : {}),
+      ...(d.servidor ? { servidor: d.servidor } : {}),
+      producao: true,
+    });
+    registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: 'exige aprovação da pessoa (produção)', ms: 0 });
+    throw erro;
   }
   const base = { ator, comando: d.comando, efeito: d.efeito, simulacao: d.simulacao, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args };
   if (d.efeito === 'sessao') registrar({ ...base, estado: 'iniciado' });

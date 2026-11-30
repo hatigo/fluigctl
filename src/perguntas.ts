@@ -9,7 +9,7 @@ import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, pre
 /**
  * Perguntas: quando o agente precisa de uma decisão da pessoa no meio de um trabalho, ele **pergunta** (`fluigctl ask`) em vez de adivinhar,
  * e a pessoa responde na tela (aba Pendentes). A resposta é o que a pessoa digitou ou o botão que clicou: nunca autoriza escrever em
- * produção (isso continua só pela aprovação de uma proposta, com a senha digitada).
+ * produção (isso continua só pela aprovação de uma proposta, no diálogo do fluig_approve).
  *
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/perguntas/<id>.json` (arquivo 0600, pasta 0700), no mesmo molde das propostas. É um trilho para
  * agentes que cooperam: quem roda como o usuário consegue ler e escrever aqui.

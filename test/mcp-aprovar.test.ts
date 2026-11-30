@@ -2,21 +2,25 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 
 import { lerDiario } from '../src/diario.js';
+import { ErroFluigctl } from '../src/errors.js';
 import { criarManipuladorMcp, iniciarServidorMcp, type McpDeps } from '../src/mcp/server.js';
-import { criarProposta, lerProposta } from '../src/propostas.js';
+import { criarProposta, digitalDoItem, lerProposta } from '../src/propostas.js';
 import { listarTarefas } from '../src/tarefas.js';
 
-function ambiente(t: test.TestContext) {
+function ambiente(t: test.TestContext, opcoes: { falhaNoDataset?: boolean } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'mcp-aprovar-')));
   const proj = join(base, 'proj'), cfg = join(base, 'cfg');
   mkdirSync(proj, { recursive: true });
   mkdirSync(join(cfg, 'fluigctl'), { recursive: true });
   execFileSync('git', ['-C', proj, 'init', '-q', '-b', 'main']);
+  execFileSync('git', ['-C', proj, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'base']);
+  const escreve = (c: string, texto: string) => { mkdirSync(dirname(join(proj, c)), { recursive: true }); writeFileSync(join(proj, c), texto); };
+  escreve('datasets/dsA.js', 'function createDataset() {}\n');
   const srv = { host: 'hml.invalid', port: 8080, ssl: false, username: 'usr', companyId: 1, userCode: 'u', passwordEnv: 'FLUIG_APROVAR_SENHA' };
   writeFileSync(join(cfg, 'fluigctl', 'servers.json'), JSON.stringify({ version: 1, servers: { hml: srv, prod: { ...srv, host: 'prod.invalid', prod: true } } }));
   chmodSync(join(cfg, 'fluigctl', 'servers.json'), 0o600);
@@ -37,18 +41,34 @@ function ambiente(t: test.TestContext) {
     cwd: proj,
     aprovacao: {
       history: { directory: join(base, 'operations') },
+      mudancas: {
+        push: {
+          dataset: (async (o: { dryRun?: boolean; prompt: () => Promise<string>; server: { prod?: boolean } }) => {
+            chamadas.push(`dataset ${o.dryRun ? 'dry' : 'real'}`);
+            if (!o.dryRun && o.server.prod) senhasDoPorteiro.push(await o.prompt());
+            if (opcoes.falhaNoDataset && !o.dryRun) throw new ErroFluigctl('dataset: o servidor recusou', 7);
+            return { nome: 'dsA', acao: 'update', bytes: 30, jaIgual: false, conferido: !o.dryRun };
+          }) as never,
+        },
+      },
+      propostas: {
+        criarGrupo: (async (o: { prompt: () => Promise<string> }, grupo: string, _d: string, dry: boolean) => { chamadas.push(`grupo ${grupo} ${dry ? 'dry' : 'real'}`); if (!dry) senhasDoPorteiro.push(await o.prompt()); return { criado: !dry, jaExistia: false }; }) as never,
+        liberarVersao: (async (_o: unknown, processId: string, dry: boolean) => { chamadas.push(`liberar ${processId} ${dry ? 'dry' : 'real'}`); return { versao: 4, liberada: !dry, mensagem: 'OK' }; }) as never,
+      },
       acoes: {
         mover: (async (o: { prompt: () => Promise<string> }, numero: number, para: number, _c: unknown, _m: unknown, simular: boolean) => {
           chamadas.push(`mover ${numero}→${para} ${simular ? 'dry' : 'real'}`);
           if (!simular) senhasDoPorteiro.push(await o.prompt());
           return { de: { sequencia: 2, estado: 478, nomeEstado: 'Tratar erro', ativo: true, thread: 0, quando: '', tarefas: [{ responsavel: 'Pool:Group:suporte', status: 0, observacao: '' }] }, assumida: true };
         }) as never,
+        cancelar: (async (_o: unknown, numero: number, _motivo: string, simular: boolean) => { chamadas.push(`cancelar ${numero} ${simular ? 'dry' : 'real'}`); return { id: numero, processId: 'p', versao: 5, status: 1, movimentos: [], campos: {} }; }) as never,
         ler: (async () => ({ id: 744341, processId: 'p', versao: 5, status: 0, campos: {}, movimentos: [{ sequencia: 2, estado: 478, nomeEstado: 'Tratar erro', ativo: false, thread: 0, quando: '', tarefas: [] }, { sequencia: 3, estado: 481, nomeEstado: 'Gerar', ativo: true, thread: 0, quando: '', tarefas: [] }] })) as never,
       },
     },
   };
   const proporMover = (servidor = 'prod') => criarProposta({ ator: 'agente', projeto: proj, servidor, tipo: 'solicitacao', titulo: `Mover a solicitação 744341 para a etapa 481 em ${servidor}`, motivo: '481 falhou', pedido: { acao: 'mover', numero: 744341, para: 481, de: 478 }, digitais: {} });
-  return { deps, chamadas, senhasDoPorteiro, proporMover };
+  const proporDataset = (servidor = 'hml') => criarProposta({ ator: 'agente', projeto: proj, servidor, tipo: 'publicar', titulo: `Publicar dataset datasets/dsA.js em ${servidor}`, pedido: { itens: ['dataset:datasets/dsA.js'] }, digitais: { 'dataset:datasets/dsA.js': digitalDoItem(proj, proj, 'dataset:datasets/dsA.js') } });
+  return { deps, chamadas, senhasDoPorteiro, proporMover, proporDataset, escreve, proj };
 }
 
 function cliente(deps: McpDeps, responder: (params: { message: string; requestedSchema: { properties: Record<string, unknown> } }) => unknown, capacidades: Record<string, unknown> = { elicitation: {} }) {
@@ -169,4 +189,77 @@ test('mcp stdio: a ferramenta espera a resposta do diálogo sem travar a leitura
 
   entrada.end();
   await servidor;
+});
+
+const aprovar = () => ({ action: 'accept', content: { decisao: 'aprovar' } });
+
+test('fluig_approve: publicar simula, executa pelo caminho de sempre, fecha a proposta e não executa de novo', async (t) => {
+  const h = ambiente(t);
+  const p = h.proporDataset();
+  const c = cliente(h.deps, aprovar);
+  const r = await c.aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.equal(r.dados['decisao'], 'aprovada');
+  assert.match(c.pedidos[0]!.message, /^Simulação: dsA \(ok\)/m);
+  assert.doesNotMatch(c.pedidos[0]!.message, /PRODUÇÃO/);
+  assert.deepEqual(h.chamadas, ['dataset dry', 'dataset real']);
+  assert.deepEqual(h.senhasDoPorteiro, [], 'fora de produção não há porteiro');
+  assert.equal(lerProposta(p.id)!.estado, 'executada');
+  assert.match(lerProposta(p.id)!.resultado!, /^dsA: atualizado · 30 bytes/);
+  const deNovo = await cliente(h.deps, () => assert.fail('não deveria abrir diálogo')).aprovar(p.id);
+  assert.equal(deNovo.isError, true);
+  assert.match(String(deNovo.dados['erro']), /já foi decidida \(executada\)/);
+  assert.deepEqual(h.chamadas, ['dataset dry', 'dataset real'], 'nada foi enviado de novo');
+  assert.ok(lerDiario({ limite: 50 }).entradas.some((e) => e.comando === 'Proposta · aprovar' && e.ator === 'humano' && e.args === p.id && e.estado === 'ok'));
+});
+
+test('fluig_approve: em produção o porteiro recebe a senha do cadastro, também para grupo e versão', async (t) => {
+  const h = ambiente(t);
+  const p = h.proporDataset('prod');
+  const r = await cliente(h.deps, aprovar).aprovar(p.id);
+  assert.equal(r.dados['decisao'], 'aprovada', JSON.stringify(r.dados));
+  const pg = criarProposta({ ator: 'agente', projeto: h.proj, servidor: 'prod', tipo: 'grupo', titulo: 'Criar grupo suporte', pedido: { acao: 'criar', grupo: 'suporte' }, digitais: {} });
+  const c = cliente(h.deps, aprovar);
+  const rg = await c.aprovar(pg.id);
+  assert.equal(rg.dados['decisao'], 'aprovada', JSON.stringify(rg.dados));
+  assert.match(c.pedidos[0]!.message, /^\[PRODUÇÃO\] Criar grupo suporte/);
+  assert.match(c.pedidos[0]!.message, /seria criado/);
+  const pv = criarProposta({ ator: 'agente', projeto: h.proj, servidor: 'prod', tipo: 'versao', titulo: 'Liberar processo p', pedido: { acao: 'liberar', processId: 'p' }, digitais: {} });
+  assert.equal((await cliente(h.deps, aprovar).aprovar(pv.id)).dados['decisao'], 'aprovada');
+  assert.deepEqual(h.chamadas, ['dataset dry', 'dataset real', 'grupo suporte dry', 'grupo suporte real', 'liberar p dry', 'liberar p real']);
+  assert.deepEqual(h.senhasDoPorteiro, ['senha-do-cadastro', 'senha-do-cadastro']);
+  for (const x of [p, pg, pv]) assert.equal(lerProposta(x.id)!.estado, 'executada');
+  assert.ok(!JSON.stringify([lerProposta(p.id), lerProposta(pg.id)]).includes('senha-do-cadastro'), 'a senha não fica na proposta');
+});
+
+test('fluig_approve: arquivo que mudou depois da proposta e proposta de outro projeto não abrem diálogo nem escrevem', async (t) => {
+  const h = ambiente(t);
+  const p = h.proporDataset();
+  h.escreve('datasets/dsA.js', 'function createDataset() { return "mudou depois"; }\n');
+  const mudou = await cliente(h.deps, () => assert.fail('não deveria abrir diálogo')).aprovar(p.id);
+  assert.equal(mudou.isError, true);
+  assert.match(String(mudou.dados['erro']), /dsA\.js mudou depois que o agente propôs/);
+  assert.equal(lerProposta(p.id)!.estado, 'pendente');
+  const outroProjeto = join(h.proj, '..', 'outro');
+  mkdirSync(outroProjeto, { recursive: true });
+  const alheia = criarProposta({ ator: 'agente', projeto: outroProjeto, servidor: 'hml', tipo: 'publicar', titulo: 'x', pedido: { itens: ['dataset:datasets/dsA.js'] }, digitais: { 'dataset:datasets/dsA.js': 'ausente' } });
+  const r = await cliente(h.deps, () => assert.fail('não deveria abrir diálogo')).aprovar(alheia.id);
+  assert.equal(r.isError, true);
+  assert.equal(lerProposta(alheia.id)!.estado, 'pendente');
+  assert.deepEqual(h.chamadas, []);
+});
+
+test('fluig_approve: falha ao publicar fecha como "falhou" com o motivo; cancelar uma solicitação guarda o resultado', async (t) => {
+  const h = ambiente(t, { falhaNoDataset: true });
+  const p = h.proporDataset();
+  const r = await cliente(h.deps, aprovar).aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.equal(lerProposta(p.id)!.estado, 'falhou');
+  assert.match(lerProposta(p.id)!.resultado!, /dsA: dataset: o servidor recusou/);
+  const c = criarProposta({ ator: 'agente', projeto: h.proj, servidor: 'hml', tipo: 'solicitacao', titulo: 'Cancelar a solicitação 77 em hml', pedido: { acao: 'cancelar', numero: 77, comentario: 'duplicada' }, digitais: {} });
+  const rc = await cliente(h.deps, aprovar).aprovar(c.id);
+  assert.equal(rc.dados['decisao'], 'aprovada', JSON.stringify(rc.dados));
+  assert.equal(lerProposta(c.id)!.estado, 'executada');
+  assert.match(lerProposta(c.id)!.resultado!, /^Cancelada/);
+  assert.deepEqual(h.chamadas, ['dataset dry', 'dataset real', 'cancelar 77 dry', 'cancelar 77 real']);
 });

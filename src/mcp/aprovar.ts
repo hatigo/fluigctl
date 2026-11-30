@@ -4,14 +4,14 @@ import { acoesDeSolicitacao, type AcoesOptions } from '../web/acoes-solicitacao.
 import { mudancasDoProjeto, type MudancasOptions } from '../web/mudancas.js';
 import { operationHistory, type OperationHistoryOptions } from '../web/operation-history.js';
 import { openProject } from '../web/project.js';
-import { propostasDaTela, type PropostasDeps } from '../web/propostas.js';
 import { serverSettings, type ServerOptions } from '../web/servers.js';
+import { decisoesDeProposta, type DecisoesDeps } from './decisoes.js';
 
 /**
- * Aprovar uma proposta sem sair do cliente MCP: o servidor simula, mostra o resultado num diálogo de elicitation (o Claude Code abre o
- * formulário para a pessoa, o agente não vê nem responde) e só executa se a pessoa escolher aprovar. A execução é a mesma da tela
- * (`propostasDaTela`): impressão digital dos arquivos, revisão do cadastro, histórico e diário. O clique no diálogo é a confirmação
- * humana que em produção a tela pede com a senha digitada; a senha que vai ao servidor é a do cadastro (variável, arquivo ou Keychain).
+ * Aprovar uma proposta sem sair do cliente MCP, e o único jeito de decidir uma: o servidor simula, mostra o resultado num diálogo de
+ * elicitation (o Claude Code abre o formulário para a pessoa, o agente não vê nem responde) e só executa se a pessoa escolher aprovar.
+ * A execução (`decisoesDeProposta`) confere a impressão digital dos arquivos, a revisão do cadastro, e grava histórico e diário. O clique
+ * no diálogo é a confirmação humana; a senha que vai ao servidor é a do cadastro (variável, arquivo ou Keychain).
  */
 export interface Elicitacao { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
 export type Elicitar = (params: { message: string; requestedSchema: Record<string, unknown> }) => Promise<Elicitacao>;
@@ -21,7 +21,7 @@ export interface AprovacaoDeps {
   history?: OperationHistoryOptions;
   mudancas?: MudancasOptions;
   acoes?: AcoesOptions;
-  propostas?: PropostasDeps;
+  propostas?: DecisoesDeps;
 }
 
 const ESQUEMA = {
@@ -70,10 +70,10 @@ export function criarAprovacao(deps: AprovacaoDeps = {}) {
   const registrar = (e: Parameters<typeof history.record>[0]): void => { try { history.record(e); } catch { /* histórico é melhor esforço */ } };
   const mudancas = mudancasDoProjeto(settings, { registrar, ...deps.mudancas });
   const acoes = acoesDeSolicitacao(settings, { registrar, ...deps.acoes });
-  const propostas = propostasDaTela(
+  const decisoes = decisoesDeProposta(
+    settings,
     { executar: (project, body, opcoes) => mudancas.executar(project, body, opcoes) },
     { acao: (body) => acoes.acao(body) },
-    settings,
     { ator: 'humano', ...deps.propostas },
   );
 
@@ -82,15 +82,12 @@ export function criarAprovacao(deps: AprovacaoDeps = {}) {
     if (!p) throw new ErroFluigctl(`não achei a proposta ${id}`, 3);
     if (p.estado !== 'pendente') throw new ErroFluigctl(`a proposta ${id} já foi decidida (${p.estado})`, 6);
     const project = openProject(p.projeto);
-    const revision = settings.list().revision;
-    const corpo = { id: p.id, server: p.servidor, revision };
-
-    const producao = !!settings.destination(p.servidor, revision).server.prod;
-    const sim = await propostas.executar(project, { ...corpo, simular: true }) as Record<string, unknown>;
+    const producao = !!settings.destination(p.servidor, settings.list().revision).server.prod;
+    const sim = await decisoes.executar(project, p.id, true);
     const resposta = await elicitar({ message: mensagem(p, producao, resumoDaSimulacao(sim)), requestedSchema: ESQUEMA });
 
     if (resposta.action === 'decline') {
-      return { decisao: 'recusada', ...propostas.recusar({ id: p.id, motivo: 'Recusada pela pessoa no diálogo do cliente.' }) };
+      return { decisao: 'recusada', proposta: decisoes.recusar(p.id, 'Recusada pela pessoa no diálogo do cliente.') };
     }
     if (resposta.action !== 'accept') {
       return { decisao: 'nenhuma', proposta: lerProposta(p.id), instrucao: 'A pessoa fechou o diálogo sem decidir. A proposta continua pendente; não chame fluig_approve de novo sem ela pedir.' };
@@ -99,16 +96,15 @@ export function criarAprovacao(deps: AprovacaoDeps = {}) {
     const comentario = typeof resposta.content?.['comentario'] === 'string' ? resposta.content['comentario'].trim() : '';
 
     if (decisao === 'recusar') {
-      return { decisao: 'recusada', ...propostas.recusar({ id: p.id, ...(comentario ? { motivo: comentario } : {}) }) };
+      return { decisao: 'recusada', proposta: decisoes.recusar(p.id, comentario || undefined) };
     }
     if (decisao === 'ajustar') {
       if (!comentario) throw new ErroFluigctl('pedir ajuste precisa de um comentário dizendo o que mudar; a proposta continua pendente', 2);
-      return { decisao: 'ajuste', ...propostas.ajustar({ id: p.id, comentario }), instrucao: 'A pessoa pediu ajuste: leia o comentário em proposta.resultado, ajuste e proponha de novo.' };
+      return { decisao: 'ajuste', proposta: decisoes.ajustar(p.id, comentario), instrucao: 'A pessoa pediu ajuste: leia o comentário em proposta.resultado, ajuste e proponha de novo.' };
     }
     if (decisao !== 'aprovar') throw new ErroFluigctl('decisão inválida no diálogo; a proposta continua pendente', 2);
 
-    const senha = producao ? settings.access(p.servidor, revision).password : undefined;
-    const feito = await propostas.executar(project, { ...corpo, simular: false, ...(senha ? { senha } : {}) });
+    const feito = await decisoes.executar(project, p.id, false);
     return { decisao: 'aprovada', ...feito };
   };
 }

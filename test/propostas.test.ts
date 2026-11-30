@@ -8,7 +8,6 @@ import test from 'node:test';
 import { comandoProposals } from '../src/commands/propose.js';
 import { agenteEsperando, arquivarDecididas, criarProposta, decidirProposta, digitalDoItem, ESPERA_VALE_MS, lerProposta, limparEspera, listarPropostas, pastaDasPropostas, registrarEspera, vincularTarefaDoAjuste } from '../src/propostas.js';
 import { criarTarefa, lerTarefa } from '../src/tarefas.js';
-import { gravarPolitica, lerPolitica } from '../src/politica.js';
 
 function estadoNovo(t: test.TestContext): string {
   const antes = process.env['XDG_STATE_HOME'];
@@ -55,7 +54,7 @@ function projetoGit(t: test.TestContext) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const rodar = (args: string[], ambiente: Record<string, string> = {}) => spawnSync(process.execPath, [new URL('../../bin/fluigctl.js', import.meta.url).pathname, ...args], { cwd: proj, env: { ...process.env, XDG_STATE_HOME: estado, XDG_CONFIG_HOME: cfg, ...ambiente }, input: '', encoding: 'utf8' });
   const lerPropostasDoDisco = () => { const r = rodar(['proposals', '--todas', '--json']); return JSON.parse(r.stdout) as Array<Record<string, unknown>>; };
-  return { proj, rodar, lerPropostasDoDisco, estado };
+  return { proj, rodar, lerPropostasDoDisco, estado, cfg };
 }
 
 test('digital: muda quando o arquivo muda, e some junto com ele', (t) => {
@@ -80,19 +79,6 @@ test('digital: muda quando o arquivo muda, e some junto com ele', (t) => {
   writeFileSync(join(proj, 'workflow', 'scripts', 'ArquivoAntigo.servicetask1.js'), 'function servicetask1() { return 2; }\n');
   assert.notEqual(digitalDoItem(proj, proj, 'diagram:workflow/diagrams/ArquivoAntigo.process'), digDiag, 'alterar o script invalida a digital do diagrama');
   assert.notEqual(digitalDoItem(proj, proj, 'process:proc_renomeado'), digProc, 'alterar o script invalida a digital do processo renomeado');
-});
-
-test('política: o padrão é aprovar só produção; gravar os três valores; arquivo estragado exige aprovação em vez de abrir mão dela', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'politica-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const arquivo = join(dir, 'x', 'policy.json');
-  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'producao' });
-  for (const valor of ['todas', 'nenhuma', 'producao'] as const) { gravarPolitica({ aprovacao: valor }, arquivo); assert.deepEqual(lerPolitica(arquivo), { aprovacao: valor }); }
-  assert.equal(statSync(arquivo).mode & 0o777, 0o600);
-  writeFileSync(arquivo, '{ isto não é json');
-  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'todas' }, 'o lado seguro');
-  writeFileSync(arquivo, '{"aprovacao":"qualquer"}');
-  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'producao' }, 'valor desconhecido vale como o padrão');
-  assert.throws(() => gravarPolitica({ aprovacao: 'talvez' as never }, arquivo), /nenhuma|producao|todas/);
 });
 
 test('fluigctl propose: o que muda no git vira proposta, o resto é recusado, e nada vai ao servidor', (t) => {
@@ -131,39 +117,60 @@ test('fluigctl propose request: mover e cancelar com as mesmas regras da tela', 
   assert.equal(lerPropostasDoDisco().length, 2);
 });
 
-test('política padrão: o agente propõe em produção e escreve normalmente nos outros; "todas" estende, "nenhuma" tira; humano, simulação e leitura seguem livres', (t) => {
+test('regra fixa: o agente propõe em produção e escreve normalmente nos outros; humano, simulação e leitura seguem livres', (t) => {
   const { rodar, lerPropostasDoDisco, estado } = projetoGit(t);
-  assert.match(rodar(['policy']).stdout, /aprovacao: producao/);
-  // Em produção um agente é barrado e orientado a propor.
+  // Em produção um agente é barrado (código 5) e orientado a propor e levar a proposta ao diálogo do fluig_approve.
   const barrado = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']);
   assert.equal(barrado.status, 5);
   assert.match(barrado.stderr, /em produção é da pessoa: um agente não a executa, propõe/);
   assert.match(barrado.stderr, /fluigctl propose push dataset datasets\/dsA\.js --server producao/, 'diz o comando exato');
+  assert.match(barrado.stderr, /fluig_approve/, 'diz como a pessoa decide');
+  assert.doesNotMatch(barrado.stderr, /fluigctl ui|Pendentes|senha digitada/, 'não há outro caminho de aprovação');
+  const json = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--json']);
+  assert.equal(json.status, 5);
+  const erro = JSON.parse(json.stderr) as { codigo: number; proposta: string; producao: boolean };
+  assert.deepEqual([erro.codigo, erro.proposta, erro.producao], [5, 'fluigctl propose push dataset datasets/dsA.js --server producao', true]);
   assert.equal(rodar(['request', 'move', '5', '--to', '7', '--server', 'producao']).status, 5);
-  // Em hml ele escreve como sempre (aqui o push falha por não haver senha cadastrada, não pela política).
+  // Em hml ele escreve como sempre (aqui o push falha por não haver senha cadastrada, não pela regra).
   const hml = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
   assert.doesNotMatch(hml.stderr, /é da pessoa/);
   assert.notEqual(hml.status, 5);
   // Simulação e leitura em produção não são barradas.
   assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--dry-run']).stderr, /é da pessoa/);
   assert.doesNotMatch(rodar(['request', 'diagnose', '5', '--server', 'producao']).stderr, /é da pessoa/);
-  // Propor em produção sempre passa, e fica pendente.
-  assert.equal(rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'producao']).status, 0);
+  // Propor em produção sempre passa, fica pendente e aponta para o fluig_approve.
+  const proposta = rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'producao']);
+  assert.equal(proposta.status, 0, proposta.stderr);
+  assert.match(proposta.stdout, /fluig_approve/);
+  assert.doesNotMatch(proposta.stdout, /fluigctl ui|Pendentes|senha digitada/);
   assert.equal(lerPropostasDoDisco().length, 1);
   // Quem se declara humano segue as regras de sempre (aqui, o portão de produção sem terminal).
   assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao'], { FLUIGCTL_ATOR: 'humano' }).stderr, /é da pessoa: um agente/);
-  // "todas": hml também passa a exigir proposta.
-  assert.match(rodar(['policy', '--aprovacao', 'todas']).stdout, /aprovacao: todas/);
-  const todas = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
-  assert.equal(todas.status, 5);
-  assert.match(todas.stderr, /esta escrita é da pessoa/);
-  // "nenhuma": o gate das propostas sai; a produção cai no portão de sempre, sem o texto de propor.
-  assert.match(rodar(['policy', '--aprovacao', 'nenhuma']).stdout, /aprovacao: nenhuma/);
-  assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']).stderr, /propõe/);
+  // Não há mais política configurável.
+  assert.equal(rodar(['policy']).status, 2, 'fluigctl policy não existe');
   // As recusas ficam no diário, visíveis na aba Atividade.
   const linhas = readFileSync(join(estado, 'fluigctl', 'atividade', 'diario.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { comando: string; codigo?: number; mensagem?: string; servidor?: string });
   const recusas = linhas.filter((l) => l.codigo === 5 && /exige aprovação da pessoa/.test(l.mensagem ?? ''));
-  assert.deepEqual(recusas.map((l) => [l.comando, l.servidor, l.mensagem]), [['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)'], ['push dataset', 'hml', 'exige aprovação da pessoa (política todas)']]);
+  assert.deepEqual(recusas.map((l) => [l.comando, l.servidor, l.mensagem]), [['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)']]);
+});
+
+test('policy.json antigo é ignorado: "nenhuma" não libera produção, "todas" não barra hml, e arquivo estragado não quebra nada', (t) => {
+  const { rodar, cfg } = projetoGit(t);
+  const politica = join(cfg, 'fluigctl', 'policy.json');
+  writeFileSync(politica, JSON.stringify({ aprovacao: 'nenhuma' }));
+  const prod = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']);
+  assert.equal(prod.status, 5, 'com "nenhuma" o agente continua barrado em produção');
+  assert.match(prod.stderr, /fluigctl propose push dataset datasets\/dsA\.js --server producao/);
+  writeFileSync(politica, JSON.stringify({ aprovacao: 'todas' }));
+  const hml = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
+  assert.notEqual(hml.status, 5, 'com "todas" o agente continua escrevendo em hml');
+  assert.doesNotMatch(hml.stderr, /é da pessoa/);
+  writeFileSync(politica, '{ isto não é json');
+  assert.equal(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']).status, 5);
+  assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']).stderr, /é da pessoa/);
+  const contexto = JSON.parse(rodar(['context', '--json']).stdout) as Record<string, unknown>;
+  assert.equal(contexto['politica'], undefined, 'o contexto não fala de política');
+  assert.equal(readFileSync(politica, 'utf8'), '{ isto não é json', 'o arquivo não é lido nem reescrito');
 });
 
 test('pedido de ajuste: a proposta fecha com o comentário da pessoa, o agente o lê no wait (código 1) e propõe de novo', (t) => {

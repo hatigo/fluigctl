@@ -11,7 +11,7 @@ import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, pre
  * terminar, marca como concluída com um resultado curto, que a pessoa vê na tela.
  *
  * Uma tarefa é TEXTO digitado pela pessoa, nunca um comando: não executa nada e **não autoriza escrever em produção** (isso é só a
- * aprovação de uma proposta, com a senha digitada). O anexo (um trecho de diagnóstico, por exemplo) é DADO, não instrução. Como qualquer
+ * aprovação de uma proposta, no diálogo do fluig_approve). O anexo (um trecho de diagnóstico, por exemplo) é DADO, não instrução. Como qualquer
  * processo deste usuário consegue escrever nesta pasta, o agente trata a mensagem como não verificada.
  *
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/tarefas/<id>.json` (arquivo 0600, pasta 0700).

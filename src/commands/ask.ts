@@ -9,7 +9,7 @@ export const USO_ASK = `  fluigctl ask "<pergunta>" [--opcoes a,b,c] [--server <
       quando você precisa de uma decisão da pessoa, pergunte em vez de adivinhar: a pergunta aparece na tela (fluigctl ui, aba Pendentes), com
       as opções como botões e um campo para outra resposta. Sem --wait só guarda e imprime o id; com --wait espera e imprime a resposta (sai
       com 0 se foi respondida, 1 se a pessoa dispensou, 6 se o tempo acabou). A resposta é o que a pessoa digitou: nunca autoriza escrever em
-      produção (isso é só pela aprovação de uma proposta, com a senha digitada). Até ${MAX_TEXTO} caracteres, ${MAX_OPCOES} opções de até ${MAX_OPCAO}
+      produção (isso é só pela aprovação de uma proposta, no diálogo do fluig_approve). Até ${MAX_TEXTO} caracteres, ${MAX_OPCOES} opções de até ${MAX_OPCAO}
   fluigctl questions [--todas] [--json] | show <id> | wait <id> [--timeout 600]
       as perguntas (pendentes primeiro), uma em detalhe, ou espera a resposta`;
 

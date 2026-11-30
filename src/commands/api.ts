@@ -10,7 +10,6 @@ import { CATALOGO_DE_APIS_RM, entradaRmPorId } from '../rm/api-catalogo.js';
 import { baseRest, executarRequisicaoRm, montarRequisicaoRm } from '../rm/api-cliente.js';
 import { comoServidorParaPorteiro, loadRmConfig, resolveRm, resolveRmPassword } from '../rm/config.js';
 import { confirmProduction } from '../guard.js';
-import { lerPolitica } from '../politica.js';
 import { promptPassword } from '../prompt.js';
 
 export const USO_API = `  fluigctl api list [--grupo <nome>] [--json]
@@ -152,9 +151,8 @@ export async function comandoApi(argv: string[]): Promise<void> {
   }
 
   // Defesa em profundidade: o portão do cli.ts já barra o agente por aqui; esta checagem vale também para quem chama a função direto.
-  if (escreve && detectarAtor() === 'agente') {
-    const a = lerPolitica().aprovacao;
-    if (a === 'todas' || (a === 'producao' && alvo.prod)) throw new ErroFluigctl('esta chamada escreve no servidor e é da pessoa: um agente não a executa. Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs', 5);
+  if (escreve && alvo.prod && detectarAtor() === 'agente') {
+    throw new ErroFluigctl('esta chamada escreve em produção e é da pessoa: um agente não a executa. Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs', 5);
   }
   const senha = alvo.senha();
   if (escreve) await confirmProduction(alvo.porteiro, senha, `${montada.metodo} ${montada.alvo.split('?')[0]}`, promptPassword);

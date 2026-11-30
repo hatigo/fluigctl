@@ -7,10 +7,10 @@ import { ErroFluigctl } from './errors.js';
 import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, presencaAtiva, registrarPresenca } from './estado-local.js';
 
 /**
- * Propostas: o agente não escreve sozinho, ele **propõe** e a pessoa aprova na tela (`fluigctl ui`, aba Pendentes). Uma proposta guarda o que
- * se quer fazer (publicar artefatos ou mover/cancelar uma solicitação) e, ao propor, uma impressão digital dos arquivos: se o arquivo mudar
- * depois, a aprovação é recusada, para a pessoa aprovar exatamente o que viu. A execução nunca acontece aqui: é a tela que executa, pelos
- * mesmos caminhos de sempre (simular, senha digitada em produção, histórico).
+ * Propostas: em produção o agente não escreve sozinho, ele **propõe** e a pessoa decide no diálogo do cliente MCP (`fluig_approve`). Uma
+ * proposta guarda o que se quer fazer (publicar artefatos ou mover/cancelar uma solicitação) e, ao propor, uma impressão digital dos
+ * arquivos: se o arquivo mudar depois, a aprovação é recusada, para a pessoa aprovar exatamente o que viu. A execução nunca acontece aqui:
+ * é o `fluig_approve` que simula e, com a aprovação da pessoa, executa pelos mesmos caminhos de sempre (histórico, diário).
  *
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/propostas/<id>.json` (arquivo 0600, pasta 0700). É um trilho para agentes que cooperam, não uma
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
