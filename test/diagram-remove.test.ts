@@ -72,6 +72,26 @@ test('cada elemento e cada fluxo do diagrama se removem sem quebrar a estrutura'
   }
 });
 
+test('pool sem desenho e sem referências se remove; o resto do arquivo não muda', () => {
+  const linha = '  <bpmn2:BpmnPool id="poolorfao" name="Pool"/>';
+  const ancora = '  <bpmn2:BpmnSwimLane id="bpmnswimlane2"';
+  const comOrfao = CONTRATACAO.replace(ancora, `${linha}\n${ancora}`);
+  assert.notEqual(comOrfao, CONTRATACAO);
+  assert.ok(estrutura(comOrfao).some((a) => /poolorfao/.test(a.onde) && /sem desenho/.test(a.mensagem)), 'o check acusa o pool sem desenho');
+
+  const r = removerNoXml(comOrfao, 'poolorfao');
+  assert.deepEqual(r.removidos, ['poolorfao']);
+  assert.deepEqual(r.scripts, []);
+  assert.equal(r.xml, CONTRATACAO, 'sai só a linha do pool');
+  assert.deepEqual(estrutura(r.xml), []);
+  assert.doesNotThrow(() => converte(r.xml));
+});
+
+test('pool sem desenho mas citado por outro atributo continua recusado', () => {
+  const comOrfao = CONTRATACAO.replace('  <bpmn2:BpmnSwimLane id="bpmnswimlane2"', '  <bpmn2:BpmnPool id="poolorfao" name="Pool"/>\n  <bpmn2:BpmnSwimLane id="bpmnswimlane2"').replace('<bpmn2:BpmnSwimLane id="bpmnswimlane3" name="Aprova&#xe7;&#xe3;o"', '<bpmn2:BpmnSwimLane id="bpmnswimlane3" parentPool="poolorfao" name="Aprova&#xe7;&#xe3;o"');
+  assert.throws(() => removerNoXml(comOrfao, 'poolorfao'), /pool e raias/);
+});
+
 test('recusas: pool, raia, e o que outra tarefa usa na atribuição', () => {
   assert.throws(() => removerNoXml(CONTRATACAO, 'bpmnpool1'), /pool e raias/);
   assert.throws(() => removerNoXml(CONTRATACAO, 'bpmnswimlane2'), /pool e raias/);

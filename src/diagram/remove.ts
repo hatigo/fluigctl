@@ -19,6 +19,10 @@ import { blobDeCondicoes, lerAtribuicao, lerCondicoes, trocarAtributosNoXml } fr
  *    (âncoras, pictogramLinks).
  *
  * O resultado passa pelo aplicarEdicao, que recusa qualquer erro de estrutura novo.
+ *
+ * Exceção: um pool sem desenho (resto do Studio, o `diagram check` acusa "BpmnPool sem
+ * desenho no diagrama" e o push recusa por isso) e que nada referencia só existe como
+ * uma linha do modelo. Sem bloco no pictograma não há o que renumerar: tira-se a linha.
  */
 
 const TAG_BPMN = /[ \t]*<bpmn2:[\w.-]+(?:\s+[\w:.-]+\s*=\s*"[^"]*")*\s*\/?>\r?\n?/g;
@@ -32,11 +36,23 @@ export interface Remocao {
   scripts: string[];
 }
 
+/** Pool que nenhum bloco do pictograma desenha e que nenhum outro atributo do arquivo cita. */
+function poolSemDesenho(xml: string, id: string): boolean {
+  if (blocosDeTopo(xml).blocos.some((b) => b.id === id)) return false;
+  const citacoes = xml.match(new RegExp(`(?<=["\\s>])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=["\\s<])`, 'g')) ?? [];
+  return citacoes.length === 1; // a única é o id do próprio pool
+}
+
 export function removerNoXml(xml: string, id: string): Remocao {
   const d = lerDiagrama(xml);
   const alvo = d.objetos.find((o) => o.attrs['id'] === id);
   if (!alvo) throw new ConflitoEdicao('elemento-removido', `o elemento ${id} não existe mais`);
-  if (['BpmnPool', 'BpmnSwimLane', 'BpmnProcess'].includes(alvo.tipo)) throw new EdicaoInvalida('pool e raias não se removem por aqui');
+  if (alvo.tipo === 'BpmnPool' && poolSemDesenho(xml, id)) {
+    return { xml: xml.replace(TAG_BPMN, (tag) => (/\sid="([^"]*)"/.exec(tag)?.[1] === id ? '' : tag)), removidos: [id], scripts: [] };
+  }
+  if (['BpmnPool', 'BpmnSwimLane', 'BpmnProcess'].includes(alvo.tipo)) {
+    throw new EdicaoInvalida('pool e raias não se removem por aqui (só um pool sem desenho e sem referências)');
+  }
 
   // 1. O que sai junto.
   const nos = new Set<string>();
