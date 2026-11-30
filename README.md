@@ -633,6 +633,10 @@ echo "export FLUIG_CETENCO_HML_PASSWORD='...'" >> ~/.config/fluigctl/env && chmo
 
 `server add` descobre `companyId` e `userCode` sozinho, consultando o servidor.
 
+Num agente com a skill `fluig-deploy`, peça ("cadastra o doisa-prod") e ele faz
+o mesmo: pede a senha num campo secreto, guarda no Keychain como `fluig-<nome>`
+e cadastra com `--password-cmd`. Servidor de produção sai com `--prod`.
+
 #### Pela tela do terminal
 
 ```sh
