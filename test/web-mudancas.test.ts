@@ -140,7 +140,7 @@ test('formulário: a simulação diz a versão; com campo novo publica versão n
 });
 
 test('formulário sem campo novo mantém a versão; sem comparação não é publicado pela tela', async (t) => {
-  for (const [formulario, esperado, versao] of [[{ camposNovos: [] }, /mantendo a versão ativa/, '0'], [{ camposNovos: undefined }, /escolha a versão pelo terminal/, '']] as const) {
+  for (const [formulario, esperado, versao] of [[{ camposNovos: [] }, /mantendo a versão ativa/, '0'], [{ camposNovos: undefined }, /escolha a versão com --keep-version ou --new-version/, '']] as const) {
     const h = await fixture(t, undefined, formulario as never);
     const lista = await h.cadastrar('hml'); const ctx = await h.contexto();
     const corpo = { server: 'hml', revision: lista.revision, itens: ['form:forms/formX'] };

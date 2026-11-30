@@ -1,5 +1,5 @@
 import { ErroFluigctl } from '../errors.js';
-import { lerProposta, type Proposta } from '../propostas.js';
+import { comoPublicar, lerProposta, type Proposta } from '../propostas.js';
 import { acoesDeSolicitacao, type AcoesOptions } from '../web/acoes-solicitacao.js';
 import { mudancasDoProjeto, type MudancasOptions } from '../web/mudancas.js';
 import { operationHistory, type OperationHistoryOptions } from '../web/operation-history.js';
@@ -58,6 +58,7 @@ function resumoDaSimulacao(r: Record<string, unknown>): string {
 function mensagem(p: Proposta, producao: boolean, simulacao: string): string {
   return [
     `${producao ? '[PRODUÇÃO] ' : ''}${p.titulo}`,
+    ...comoPublicar(p).map((c) => `Como: ${c}`),
     `Simulação: ${simulacao}`,
     ...(p.motivo ? [`Motivo: ${p.motivo}`] : []),
     `Servidor ${p.servidor} · proposta ${p.id} · por ${p.ator}`,

@@ -5,12 +5,20 @@ import { parseArgs } from 'node:util';
 import { loadConfig, resolveServer } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { detectarAtor } from '../diario.js';
-import { criarProposta, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { lerTarefa, marcarLida } from '../tarefas.js';
 import { itemDe } from '../web/mudancas.js';
 import { changedArtifacts, classificar, raizDoRepositorio, type Artefato } from './changed.js';
 
 export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagram|event|mechanism|widget|layout>] <caminho|processId>... --server <nome> [--desde <ref>] [--motivo "por quê"]
+      [opções do artefato, as mesmas do push direto, guardadas na proposta e executadas como estão:]
+        form novo:       --create [--parent-id N] [--dataset-name ds] [--persistence-type list|form --sem-tabela] [--description nome]
+        form existente:  [--document-id N] [--keep-version | --new-version]   (sem elas, a simulação decide: campo novo = versão nova)
+        dataset:         [--create] [--description D]
+        mechanism:       [--create] [--name N] [--description D]
+        diagram:         [--create]   (processo novo; o formulário é procurado pelo nome no servidor)
+      com vários caminhos, cada opção vale para o caminho que vem antes dela: propose push datasets/dsX.js --create --description X
+      forms/formX --create --parent-id 1297906 workflow/diagrams/P.process --create --server prod (executa na ordem dataset, form, diagram)
   fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--comment C] [--motivo "por quê"]
   fluigctl propose request cancel <número> --comment <motivo> --server <nome> [--motivo "por quê"]
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
@@ -46,6 +54,7 @@ function mostrar(p: Proposta): string {
   return [
     `Proposta ${p.id} · ${p.estado} · ${p.titulo}`,
     `  criada ${new Date(p.criadaEm).toLocaleString('pt-BR')} por ${p.ator} · servidor ${p.servidor}`,
+    ...comoPublicar(p).map((c) => `  como: ${c}`),
     ...(p.motivo ? [`  motivo: ${p.motivo}`] : []),
     ...(p.resultado ? [`  ${p.estado === 'recusada' ? 'motivo' : p.estado === 'ajuste' ? 'ajuste pedido' : 'resultado'}: ${p.resultado}`] : []),
     ...(p.estado === 'ajuste' ? ['  próximo passo: a pessoa não recusou, pediu uma mudança. Ajuste os arquivos e proponha de novo (fluigctl propose ...), depois espere com fluigctl proposals wait <novo id>.'] : []),
@@ -72,8 +81,44 @@ function artefatoDoDisco(raiz: string, tipo: TipoPushProposta | undefined, rel: 
   return achados.find((a) => (!tipo || a.tipo === tipo) && (a.tipo === 'form' || a.tipo === 'widget' || a.tipo === 'layout' ? a.pasta === rel : 'arquivo' in a && a.arquivo === rel));
 }
 
+/** As flags do `push` direto que a proposta guarda por artefato (criação e versão). Cada uma vale para o caminho que vem antes dela. */
+const FLAGS_DO_ITEM = {
+  create: { type: 'boolean' },
+  'parent-id': { type: 'string' },
+  'dataset-name': { type: 'string' },
+  'persistence-type': { type: 'string' },
+  'sem-tabela': { type: 'boolean' },
+  'document-id': { type: 'string' },
+  'keep-version': { type: 'boolean' },
+  'new-version': { type: 'boolean' },
+  description: { type: 'string' },
+  name: { type: 'string' },
+} as const;
+type FlagDoItem = keyof typeof FLAGS_DO_ITEM;
+const ehFlagDoItem = (n: string): n is FlagDoItem => Object.hasOwn(FLAGS_DO_ITEM, n);
+
+/** As flags de um artefato viram as opções guardadas na proposta (validadas depois, com o tipo do item). */
+function opcoesDasFlags(flags: Partial<Record<FlagDoItem, string | boolean>>, alvo: string): Record<string, unknown> | undefined {
+  if (Object.keys(flags).length === 0) return undefined;
+  if (flags['keep-version'] && flags['new-version']) throw new ErroFluigctl(`${alvo}: não dá para pedir --keep-version e --new-version ao mesmo tempo`, 2);
+  const numero = (v: string | boolean | undefined, nome: string): number | undefined => (v === undefined ? undefined : inteiro(String(v), nome));
+  const o: Record<string, unknown> = {
+    criar: flags.create,
+    pastaPai: numero(flags['parent-id'], '--parent-id'),
+    nomeDataset: flags['dataset-name'],
+    persistencia: flags['persistence-type'],
+    semTabela: flags['sem-tabela'],
+    documentId: numero(flags['document-id'], '--document-id'),
+    versao: flags['keep-version'] ? 'manter' : flags['new-version'] ? 'nova' : undefined,
+    descricao: flags.description,
+    nome: flags.name,
+  };
+  for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
+  return o;
+}
+
 function proporPublicacao(argv: string[], cwd: string): Proposta {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, desde: { type: 'string' }, since: { type: 'string' }, motivo: { type: 'string' }, commitado: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } } });
+  const { values, positionals, tokens } = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { server: { type: 'string', short: 's' }, desde: { type: 'string' }, since: { type: 'string' }, motivo: { type: 'string' }, commitado: { type: 'boolean', default: false }, json: { type: 'boolean', default: false }, ...FLAGS_DO_ITEM } });
   const primeiro = positionals[0];
   const temTipoExplicito = primeiro !== undefined && (TIPOS as readonly string[]).includes(primeiro);
   // Sem o tipo explícito, aceita caminhos de vários tipos na mesma proposta (ex.: dataset + form + diagram).
@@ -83,13 +128,27 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
   if (!temTipoExplicito && !alvos.every((a) => a.includes('/') || a.includes('\\') || existsSync(resolve(cwd, a)))) {
     throw new ErroFluigctl(`tipo desconhecido "${primeiro ?? ''}": use ${TIPOS.join(', ')} ou informe caminhos de artefatos do projeto`, 2);
   }
+  // Flags de criação/versão: com um caminho só, valem para ele; com vários, cada uma vale para o caminho que vem antes dela.
+  const flagsPorAlvo: Array<Partial<Record<FlagDoItem, string | boolean>>> = alvos.map(() => ({}));
+  // O índice do caminho em `alvos` que veio por último (o tipo explícito, se houver, é a primeira posicional e não conta).
+  let atual = temTipoExplicito ? -2 : -1;
+  for (const tk of tokens) {
+    if (tk.kind === 'positional') { atual++; continue; }
+    if (tk.kind !== 'option' || !ehFlagDoItem(tk.name)) continue;
+    const dono = alvos.length === 1 ? 0 : atual;
+    if (dono < 0) throw new ErroFluigctl(`--${tk.name} veio antes de qualquer caminho: com vários caminhos, cada flag de criação ou versão vai logo depois do caminho a que se refere`, 2);
+    const flags = flagsPorAlvo[dono]!;
+    if (flags[tk.name] !== undefined && flags[tk.name] !== (tk.value ?? true)) throw new ErroFluigctl(`--${tk.name} repetido com valores diferentes para ${alvos[dono]}`, 2);
+    flags[tk.name] = tk.value ?? true;
+  }
   if (values.desde !== undefined && values.since !== undefined && values.desde !== values.since) throw new ErroFluigctl('use só um entre --desde e --since', 2);
   const desde = values.desde ?? values.since;
   const motivo = validarMotivo(values.motivo);
   resolveServer(loadConfig(), values.server);
   const { raiz, artefatos } = changedArtifacts(cwd, desde);
   const itens: string[] = [], digitais: Record<string, string> = {};
-  for (const alvo of alvos) {
+  const opcoes: Record<string, OpcoesDePublicacao> = {};
+  for (const [i, alvo] of alvos.entries()) {
     const rel = tipo === 'process' ? alvo : posix(relative(raiz, resolve(cwd, alvo))).replace(/\/+$/, '');
     let achado = artefatos.find((a) => (!tipo || a.tipo === tipo) && (a.tipo === 'process' ? a.processId === rel : a.tipo === 'form' || a.tipo === 'widget' || a.tipo === 'layout' ? a.pasta === rel : 'arquivo' in a && a.arquivo === rel));
     if (!achado && values.commitado) achado = artefatoDoDisco(raiz, tipo, rel, desde ?? 'HEAD');
@@ -98,6 +157,12 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
       const dica = artefatoDoDisco(raiz, tipo, rel, desde ?? 'HEAD') ? ' (já está commitado: passe --commitado ou --desde <ref> se quiser propor mesmo assim)' : '';
       throw new ErroFluigctl(`${alvo} não está entre as mudanças do git${desde ? ` desde ${desde}` : ' (sem commit)'}: só se propõe o que mudou${dica}. Confira com fluigctl changed`, 6);
     }
+    const brutas = opcoesDasFlags(flagsPorAlvo[i]!, alvo);
+    if (brutas) {
+      const validas = validarOpcoesDePublicacao(item.id, brutas);
+      if (opcoes[item.id] && JSON.stringify(opcoes[item.id]) !== JSON.stringify(validas)) throw new ErroFluigctl(`${alvo} aparece duas vezes com opções diferentes`, 2);
+      if (Object.keys(validas).length) opcoes[item.id] = validas;
+    }
     if (!itens.includes(item.id)) {
       const digital = digitalDoItem(raiz, raiz, item.id);
       if (digital === 'ausente') throw new ErroFluigctl(`${alvo} não tem arquivos no disco para propor`, 6);
@@ -105,8 +170,9 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
       digitais[item.id] = digital;
     }
   }
-  const pedido: PedidoDePublicacao = { itens, ...(desde ? { desde } : {}) };
-  const titulo = tipo ? `Publicar ${tipo} ${alvos.join(', ')} em ${values.server}` : `Publicar ${alvos.join(', ')} em ${values.server}`;
+  const pedido: PedidoDePublicacao = { itens, ...(desde ? { desde } : {}), ...(Object.keys(opcoes).length ? { opcoes } : {}) };
+  const unica = itens.length === 1 ? descreverOpcoes(itens[0]!, opcoes[itens[0]!]) : undefined;
+  const titulo = unica ? `${unica} em ${values.server}` : tipo ? `Publicar ${tipo} ${alvos.join(', ')} em ${values.server}` : `Publicar ${alvos.join(', ')} em ${values.server}`;
   return criarProposta({ ator: detectarAtor(), projeto: raiz, servidor: values.server, tipo: 'publicar', titulo, ...(motivo ? { motivo } : {}), pedido, digitais });
 }
 
