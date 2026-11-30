@@ -1981,6 +1981,12 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
 - **Na tela, aba Pendentes (menu ACOMPANHAR):** cada proposta mostra quem propôs, quando, o servidor (com a marca **PRODUÇÃO**) e três botões:
   **Simular agora** (o que mudaria neste momento, sem escrever), **Aprovar e executar** (só depois de simular; em produção pede a **senha digitada**) e
   **Recusar**. O menu avisa quantas esperam você. É preciso estar na conexão da proposta (escolha no Contexto).
+- **Sem sair do Claude Code (`fluig_approve`):** com o servidor MCP do fluigctl registrado (`fluigctl mcp config`), o agente chama
+  `fluig_approve` com o id da proposta. O fluigctl simula e abre um diálogo no próprio Claude Code (elicitation) com o título, o servidor, o motivo
+  e o resultado da simulação. Você escolhe **Aprovar e executar agora**, **Recusar** ou **Pedir ajuste ao agente** (com comentário); fechar o
+  diálogo com Esc deixa a proposta pendente; o botão **Decline** do Claude Code recusa. O agente não vê nem responde o diálogo, e a execução é a mesma da tela. Em produção, o seu aprovar no diálogo
+  é a confirmação humana; a senha que vai ao servidor é a do cadastro (variável, arquivo `env` ou comando, como o Keychain). Um cliente MCP sem
+  diálogos recebe erro e a aprovação continua na tela.
 - **O que você aprova é o que você viu:** ao propor, o `fluigctl` guarda uma impressão digital dos arquivos. Se o agente os alterar depois, a
   aprovação é recusada e ele precisa propor de novo. Aprovar executa pelos mesmos caminhos de Publicar mudanças e das ações do suporte (simulação,
   histórico, diário), nunca por outro processo; a decisão e o resultado ficam na proposta e na aba Atividade.

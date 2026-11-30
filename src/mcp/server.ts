@@ -20,15 +20,16 @@ import { criarPergunta, lerPergunta, listarPerguntas } from '../perguntas.js';
 import { lerProposta, listarPropostas } from '../propostas.js';
 import { concluirTarefa, lerTarefa, listarTarefas, marcarLida } from '../tarefas.js';
 import { IndiceDoProjeto, usosEmArvore } from '../usages/usos.js';
+import { criarAprovacao, type AprovacaoDeps, type Elicitacao, type Elicitar } from './aprovar.js';
 
 /**
  * Servidor MCP (Model Context Protocol) sobre stdio (JSON-RPC 2.0 delimitado por quebra de linha),
- * sem dependências externas. Expõe apenas ferramentas de leitura e cooperação (propostas, perguntas e inbox):
- * nenhuma escrita direta em servidores Fluig/RM acontece por aqui — mudanças em servidor passam por `fluig_propose`
- * e aprovação da pessoa em `fluigctl ui → Pendentes`.
+ * sem dependências externas. Expõe ferramentas de leitura e cooperação (propostas, perguntas e inbox). O agente nunca escreve
+ * em servidor por aqui: propõe com `fluig_propose`, e a escrita só acontece quando a pessoa aprova, num diálogo do próprio cliente
+ * (`fluig_approve`, via elicitation) ou em `fluigctl ui → Pendentes`.
  */
 
-const VERSOES_SUPORTADAS = new Set(['2025-03-26', '2024-11-05']);
+const VERSOES_SUPORTADAS = new Set(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
 const VERSAO_PADRAO = '2025-03-26';
 
 export interface RequisicaoRpc {
@@ -56,7 +57,13 @@ interface ToolDef {
     openWorldHint: boolean;
   };
   efeito: Efeito;
-  handler: (args: Record<string, unknown>, deps: McpDeps) => Promise<unknown> | unknown;
+  handler: (args: Record<string, unknown>, deps: McpDeps, sessao: Sessao) => Promise<unknown> | unknown;
+}
+
+/** O que a conexão atual oferece: `elicitar` só existe quando o cliente declarou suporte a elicitation no initialize. */
+interface Sessao {
+  elicitar: Elicitar | undefined;
+  aprovar: () => ReturnType<typeof criarAprovacao>;
 }
 
 export interface McpDeps {
@@ -66,6 +73,9 @@ export interface McpDeps {
   lerSolicitacaoFn?: typeof lerSolicitacao;
   versoesFn?: typeof versoesDoProcesso;
   agora?: () => number;
+  /** Envia um pedido ao cliente e espera a resposta (o transporte stdio preenche). */
+  pedirAoCliente?: (method: string, params: unknown) => Promise<unknown>;
+  aprovacao?: AprovacaoDeps;
 }
 
 function versaoPacote(): string {
@@ -317,7 +327,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_propose',
-    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar em fluigctl ui → Pendentes (nunca escreve no servidor diretamente). Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), mover/cancelar solicitação, criar grupo/adicionar membro e liberar versão de processo.',
+    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), mover/cancelar solicitação, criar grupo/adicionar membro e liberar versão de processo.',
     inputSchema: {
       type: 'object',
       required: ['acao', 'servidor'],
@@ -396,8 +406,29 @@ const TOOLS: ToolDef[] = [
       const proposta = proporViaArgs(argv, cwd);
       return {
         proposta,
-        instrucao: 'Proposta registrada localmente (nada foi enviado ao servidor). Peça à pessoa para revisar e aprovar em fluigctl ui → Pendentes.',
+        instrucao: `Proposta registrada localmente (nada foi enviado ao servidor). Chame fluig_approve com id "${proposta.id}": a pessoa vê a simulação e decide num diálogo aqui mesmo. Sem diálogo no cliente, ela aprova em fluigctl ui → Pendentes.`,
       };
+    },
+  },
+  {
+    name: 'fluig_approve',
+    description: 'Leva uma proposta pendente à pessoa para decisão, sem sair do cliente: simula (nada é enviado), abre um diálogo de elicitation com o resultado e só executa se a PESSOA escolher aprovar. Você não decide nem responde o diálogo. Em produção, o aprovar do diálogo vale como a confirmação humana; a senha vem do cadastro (variável, arquivo ou Keychain). Retorna a decisão: aprovada (com o resultado da execução), recusada (também pelo botão Decline), ajuste (com o comentário) ou nenhuma (diálogo fechado com Esc; a proposta segue pendente).',
+    inputSchema: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string', description: 'Id de 8 caracteres hex da proposta (retornado por fluig_propose).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    efeito: 'servidor',
+    handler: (args, _deps, sessao) => {
+      const id = str(args['id'], 'id');
+      if (!sessao.elicitar) {
+        throw new ErroFluigctl('este cliente MCP não mostra diálogos (elicitation). Peça à pessoa para aprovar em fluigctl ui → Pendentes.', 2);
+      }
+      return sessao.aprovar()(id, sessao.elicitar);
     },
   },
   {
@@ -522,6 +553,10 @@ const RESOURCES = [
 
 export function criarManipuladorMcp(deps: McpDeps) {
   const versao = versaoPacote();
+  let clienteElicita = false;
+  let aprovacao: ReturnType<typeof criarAprovacao> | undefined;
+  const aprovar = (): ReturnType<typeof criarAprovacao> => (aprovacao ??= criarAprovacao(deps.aprovacao));
+  const elicitar: Elicitar = (params) => deps.pedirAoCliente!('elicitation/create', params) as Promise<Elicitacao>;
 
   return async function lidar(req: RequisicaoRpc): Promise<RespostaRpc | null> {
     if (!req || typeof req !== 'object' || req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
@@ -540,11 +575,13 @@ export function criarManipuladorMcp(deps: McpDeps) {
       const p = (req.params && typeof req.params === 'object' ? req.params : {}) as Record<string, unknown>;
       const solicitada = typeof p['protocolVersion'] === 'string' ? p['protocolVersion'] : VERSAO_PADRAO;
       const protocolVersion = VERSOES_SUPORTADAS.has(solicitada) ? solicitada : VERSAO_PADRAO;
+      const capacidades = p['capabilities'] && typeof p['capabilities'] === 'object' ? p['capabilities'] as Record<string, unknown> : {};
+      clienteElicita = !!capacidades['elicitation'] && typeof capacidades['elicitation'] === 'object';
       return ok({
         protocolVersion,
         capabilities: { tools: {}, resources: {} },
         serverInfo: { name: 'fluigctl', version: versao },
-        instructions: 'Servidor MCP do fluigctl. Ferramentas de leitura são diretas; toda alteração em servidor Fluig passa por fluig_propose para aprovação da pessoa em fluigctl ui → Pendentes.',
+        instructions: 'Servidor MCP do fluigctl. Ferramentas de leitura são diretas; toda alteração em servidor Fluig passa por fluig_propose e depois fluig_approve, que mostra a simulação à pessoa num diálogo do cliente para ela aprovar, recusar ou pedir ajuste.',
       });
     }
 
@@ -567,7 +604,7 @@ export function criarManipuladorMcp(deps: McpDeps) {
       const inicio = Date.now();
       const servidor = typeof args['servidor'] === 'string' ? args['servidor'] : undefined;
       try {
-        const resultado = await tool.handler(args, deps);
+        const resultado = await tool.handler(args, deps, { elicitar: clienteElicita && deps.pedirAoCliente ? elicitar : undefined, aprovar });
         registrar({
           ator: 'agente',
           comando: `mcp ${tool.name}`,
@@ -643,23 +680,42 @@ export async function iniciarServidorMcp(
   saida: NodeJS.WritableStream = process.stdout,
   deps: McpDeps = { cwd: process.cwd() },
 ): Promise<void> {
-  const lidar = criarManipuladorMcp(deps);
-  const rl = createInterface({ input: entrada, crlfDelay: Infinity });
-  const escrever = (resp: RespostaRpc): void => {
-    saida.write(JSON.stringify(resp) + '\n');
+  const escrever = (msg: unknown): void => {
+    saida.write(JSON.stringify(msg) + '\n');
   };
+  // Pedidos do servidor ao cliente (elicitation) esperando resposta. A leitura não pode parar enquanto uma ferramenta espera,
+  // senão a resposta do cliente nunca chega: cada requisição roda solta e responde quando terminar.
+  const aguardando = new Map<string, { resolver: (v: unknown) => void; rejeitar: (e: Error) => void }>();
+  let proximo = 0;
+  const pedirAoCliente = (method: string, params: unknown): Promise<unknown> => new Promise((resolver, rejeitar) => {
+    const id = `fluigctl-${++proximo}`;
+    aguardando.set(id, { resolver, rejeitar });
+    escrever({ jsonrpc: '2.0', id, method, params });
+  });
+  const lidar = criarManipuladorMcp({ pedirAoCliente, ...deps });
+  const rl = createInterface({ input: entrada, crlfDelay: Infinity });
 
   for await (const linha of rl) {
     const limpa = linha.trim();
     if (!limpa) continue;
-    let msg: RequisicaoRpc;
+    let msg: RequisicaoRpc & { result?: unknown; error?: { message?: unknown } };
     try {
-      msg = JSON.parse(limpa) as RequisicaoRpc;
+      msg = JSON.parse(limpa) as typeof msg;
     } catch {
       escrever({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido.' } });
       continue;
     }
-    const resp = await lidar(msg);
-    if (resp) escrever(resp);
+    if (msg && typeof msg === 'object' && msg.method === undefined && aguardando.has(String(msg.id))) {
+      const pendente = aguardando.get(String(msg.id))!;
+      aguardando.delete(String(msg.id));
+      if (msg.error) pendente.rejeitar(new Error(`o cliente recusou o pedido: ${String(msg.error.message ?? 'erro')}`));
+      else pendente.resolver(msg.result);
+      continue;
+    }
+    void lidar(msg).then(
+      (resp) => { if (resp) escrever(resp); },
+      (erro: unknown) => escrever({ jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32603, message: erro instanceof Error ? erro.message : String(erro) } }),
+    );
   }
+  for (const p of aguardando.values()) p.rejeitar(new Error('o cliente encerrou a conexão'));
 }

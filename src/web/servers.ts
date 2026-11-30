@@ -199,7 +199,8 @@ export function serverSettings(options: ServerOptions = {}) {
     const normalizedHost = host(s.host);
     const prod = !!s.prod || Object.values(state.value.servers).some((other) => other.prod && host(other.host) === normalizedHost && other.port === s.port && other.ssl === s.ssl);
     const server: Server = { host: normalizedHost, port: s.port, ssl: s.ssl, username: s.username,
-      companyId: s.companyId, userCode: s.userCode, passwordEnv: s.passwordEnv, ...(prod ? { prod: true } : {}) };
+      companyId: s.companyId, userCode: s.userCode, passwordEnv: s.passwordEnv,
+      ...(s.passwordCmd ? { passwordCmd: s.passwordCmd } : {}), ...(prod ? { prod: true } : {}) };
     return { server, validate: () => { fresh(revision); } };
   }
   function access(name: unknown, revision: unknown) {
