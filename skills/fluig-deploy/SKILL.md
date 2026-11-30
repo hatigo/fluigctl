@@ -1,6 +1,6 @@
 ---
 name: fluig-deploy
-description: Use when publishing a Fluig artifact to a server or showing a process diagram while an agent changes it - "sobe esse dataset", "publica o formulário", "abre o diagrama", "quero acompanhar as mudanças", "publica o processo", "subir no homolog", "exportar para o Fluig", deploy, push, fluigctl. Covers the local live diagram viewer; registering servers; pushing datasets, forms, widgets, WCM layouts, global events, attribution mechanisms, diagrams and workflow scripts; and pulling those artifacts back from a server. Also comparing the local files with a server or two servers, backing one up, reading its log and finding where something is used ("compara hml com prod", "backup do servidor", "ver o log", "onde esse dataset é usado"). Also the rules that production pushes and the server-registration screen belong to the human.
+description: Use when publishing a Fluig artifact to a server or showing a process diagram while an agent changes it - "sobe esse dataset", "publica o formulário", "abre o diagrama", "quero acompanhar as mudanças", "publica o processo", "subir no homolog", "exportar para o Fluig", deploy, push, fluigctl. Covers the local live diagram viewer; registering servers; pushing datasets, forms, widgets, WCM layouts, global events, attribution mechanisms, diagrams and workflow scripts; and pulling those artifacts back from a server. Also comparing the local files with a server or two servers, backing one up, reading its log and finding where something is used ("compara hml com prod", "backup do servidor", "ver o log", "onde esse dataset é usado"). Also registering a server when the human asks for it ("cadastra o servidor", "adiciona o hml/prod"), and the rule that production pushes belong to the human.
 ---
 
 # Publishing to a Fluig server
@@ -29,15 +29,33 @@ fluigctl context --json
 
 One call, no network and no credential: the version, who is calling, the policy, the git branch and what changed, the registered servers (with the production mark), the skills, pending proposals and the exit-code table. Read and write commands accept `--json` (stdout is only JSON; on error stdout stays empty and stderr gets structured JSON `{ ok: false, codigo, erro, ... }` with the exit code). To know whether a server answers, `fluigctl status`.
 
-Registering servers is the human's job. Point them at the screen, which is
-guided and checks each credential before writing it:
+When the human asks for a server, register it yourself. `server add` logs in
+with the credential and only writes the config when the login works.
+
+1. Get the host, port, user and whether it is production from the human or
+   from the project (URLs in the code, an existing entry for the same host).
+   Ask for the password through the client's secret prompt (in Claude Code,
+   `request_secret` with `delivery: "file"`), never in chat and never in a file
+   you create.
+2. Store it in the macOS Keychain under `fluig-<nome>` and point the server at
+   it, so the config holds a command and never the value:
 
 ```sh
-fluigctl server ui
+security add-generic-password -U -s fluig-<nome> -a <usuario> -w "$(cat "$arquivo")"
+fluigctl server add <nome> --host <host> [--port P] --ssl --user <usuario> [--prod] \
+  --password-cmd "security find-generic-password -s fluig-<nome> -w"
+fluigctl server test <nome>
 ```
 
-It needs a real terminal, so it refuses from a session (exit 5) — do not try to
-drive it, and do not add or remove servers behind the human's back.
+3. Pass `--prod` when the human says it is production, or when the name or
+   host does not say hml, dev or test. If unsure, ask. Never register a
+   production server without the mark.
+
+Off macOS, use the system's secret store (`pass`, `secret-tool`) the same way.
+Never remove a server, unmark production (`set-prod --off`) or replace its
+password command unless the human asked for that exact change.
+`fluigctl server ui` is the human's screen: it needs a real terminal and
+refuses from a session (exit 5), so do not try to drive it.
 
 No servers, or the one you need is missing:
 
