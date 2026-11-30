@@ -342,25 +342,37 @@ async function main(argv: string[]): Promise<void> {
   throw new ErroFluigctl(`comando desconhecido: ${comando}\n\n${USO}`, 2);
 }
 
+/** Um argumento como se digita no shell: entre aspas simples quando tem espaço ou caractere especial. */
+const citar = (a: string): string => (/^[\w./:=@%+,-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+
 /** Monta o comando `fluigctl propose ...` equivalente quando a escrita tem proposta; `undefined` quando não tem (ou usa flags fora da proposta). */
 function comandoDeProposta(comando: string, argv: readonly string[]): string | undefined {
   const pushSuportados = new Set(['push dataset', 'push form', 'push process', 'push diagram', 'push event', 'push mechanism', 'push widget', 'push layout']);
   if (pushSuportados.has(comando)) {
-    const ignoraveis = new Set(['--keep-version', '--new-version', '--no-lint']);
+    // As flags de criação e versão do push direto também vão para a proposta (form, dataset, mechanism, diagram); --no-lint não.
+    const doTipo: Record<string, { booleanas: string[]; comValor: string[] }> = {
+      'push form': { booleanas: ['--create', '--sem-tabela', '--keep-version', '--new-version'], comValor: ['--parent-id', '--dataset-name', '--persistence-type', '--document-id', '--description'] },
+      'push dataset': { booleanas: ['--create'], comValor: ['--description'] },
+      'push mechanism': { booleanas: ['--create'], comValor: ['--name', '--description'] },
+      'push diagram': { booleanas: ['--create'], comValor: [] },
+    };
+    const booleanas = new Set(doTipo[comando]?.booleanas ?? []);
+    const comValor = ['--server', '-s', '--desde', '--since', ...(doTipo[comando]?.comValor ?? [])];
     const limpos: string[] = [];
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
-      if (ignoraveis.has(a)) continue;
-      if (a === '--server' || a === '-s' || a === '--desde' || a === '--since') {
+      if (a === '--no-lint') continue;
+      if (booleanas.has(a)) { limpos.push(a); continue; }
+      if (comValor.includes(a)) {
         if (argv[i + 1] === undefined) return undefined;
         limpos.push(a, argv[++i]!);
         continue;
       }
-      if (/^--(server|desde|since)=/.test(a) || a === '--json') { limpos.push(a); continue; }
+      if (comValor.some((f) => f.startsWith('--') && a.startsWith(`${f}=`)) || a === '--json') { limpos.push(a); continue; }
       if (a.startsWith('-')) return undefined;
       limpos.push(a);
     }
-    return `fluigctl propose ${limpos.join(' ')}`;
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
   if (comando === 'request move' || comando === 'request cancel') {
     const limpos: string[] = [];
@@ -376,7 +388,7 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
       if (a.startsWith('-')) return undefined;
       limpos.push(a);
     }
-    return `fluigctl propose ${limpos.join(' ')}`;
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
   if (comando === 'group add' || comando === 'group add-member' || comando === 'process release') {
     const limpos: string[] = [];
@@ -391,7 +403,7 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
       if (a.startsWith('-')) return undefined;
       limpos.push(a);
     }
-    return `fluigctl propose ${limpos.join(' ')}`;
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
   return undefined;
 }

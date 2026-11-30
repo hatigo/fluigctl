@@ -266,11 +266,17 @@ test('propose de subpasta normaliza projeto para a raiz do repo e aceita --since
   assert.equal(sub.status, 0, sub.stderr);
   assert.equal((JSON.parse(sub.stdout) as { projeto: string }).projeto, proj);
 
-  // Push com --keep-version sugere propose limpo (sem --keep-version).
-  const form = rodar(['push', 'form', 'forms/f', '--server', 'producao', '--keep-version']);
+  // As flags de criação e versão do push direto vão junto para a proposta (o --no-lint não).
+  const form = rodar(['push', 'form', 'forms/f', '--server', 'producao', '--keep-version', '--no-lint']);
   assert.equal(form.status, 5);
-  assert.match(form.stderr, /fluigctl propose push form forms\/f --server producao/);
-  assert.doesNotMatch(form.stderr, /--keep-version/);
+  assert.match(form.stderr, /fluigctl propose push form forms\/f --server producao --keep-version /);
+  assert.doesNotMatch(form.stderr, /--no-lint/);
+  const novoForm = rodar(['push', 'form', 'forms/f', '--server', 'producao', '--create', '--parent-id', '1297906', '--dataset-name=dsF']);
+  assert.equal(novoForm.status, 5);
+  assert.match(novoForm.stderr, /fluigctl propose push form forms\/f --server producao --create --parent-id 1297906 --dataset-name=dsF /);
+  const novoDs = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--create', '--description', 'Meu dataset']);
+  assert.equal(novoDs.status, 5);
+  assert.match(novoDs.stderr, /fluigctl propose push dataset datasets\/dsA\.js --server producao --create --description 'Meu dataset' /);
 
   // group add, group add-member e process release agora sugerem fluigctl propose.
   for (const [cmd, esperado] of [
@@ -285,7 +291,8 @@ test('propose de subpasta normaliza projeto para a raiz do repo e aceita --since
 
   // Comandos/flags sem suporte no propose não sugerem `fluigctl propose ...` quebrado.
   for (const cmd of [
-    ['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--create'],
+    ['push', 'form', 'forms/f', '--server', 'producao', '--principal', 'f.html'],
+    ['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--name', 'x'],
     ['pull', 'widget', 'wdgX', '--server', 'producao', '--instalar-helper'],
     ['sql', 'run', '--rm', 'rm-prod', '--query', 'SELECT 1'],
   ]) {

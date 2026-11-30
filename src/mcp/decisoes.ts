@@ -90,7 +90,9 @@ export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, 
             const atual = digitalDoItem(raiz, project.root, item);
             if (atual === 'ausente' || p.digitais[item] === 'ausente' || atual !== p.digitais[item]) throw new ErroFluigctl(`${item.replace(/^[a-z]+:/, '')} mudou depois que o agente propôs. Peça uma nova proposta para aprovar o que está agora.`, 6);
           }
-          const res = await mudancas.executar(project, { ...base, itens: pedido.itens, ...(pedido.desde ? { desde: pedido.desde } : {}) }, { permitirCommitados: true });
+          const res = await mudancas.executar(project, { ...base, itens: pedido.itens, ...(pedido.desde ? { desde: pedido.desde } : {}), ...(pedido.opcoes && Object.keys(pedido.opcoes).length ? { opcoes: pedido.opcoes } : {}) }, { permitirCommitados: true });
+          // Formulário novo sem --create: a tela escolheria a pasta; numa proposta, o caminho é propor de novo com as flags de criação.
+          for (const x of res.resultados) if (x.estado === 'pasta') x.resumo = 'Formulário novo (não existe neste servidor): proponha de novo com --create [--parent-id <pasta>] [--dataset-name ds] (no fluig_propose: criar, pastaPai, nomeDataset).';
           r = res as unknown as Record<string, unknown>;
           const ruins = res.resultados.filter((x) => x.estado === 'erro' || x.estado === 'pasta');
           falhou = ruins.length ? ruins.map((x) => `${x.rotulo}: ${x.resumo}`).join(' | ') : undefined;

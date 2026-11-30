@@ -134,6 +134,48 @@ A new process links to it by name: `fluigctl diagram new <processId> --name
 "<nome>" --form formNovo`; `push diagram --create` resolves the name to the
 form's documentId on the target server.
 
+### New feature in production (proposal with creation flags)
+
+An agent never pushes to production; it proposes, and the human approves in the
+`fluig_approve` dialog. That includes creating artifacts that do not exist on
+the server yet: `fluigctl propose push` accepts the same creation and version
+flags as the direct push, stores them in the proposal, shows them in
+`fluigctl proposals show` and in the dialog ("CRIAR formulário formX na pasta
+1297906, dataset dsformX, persistência list"), and the approval simulates with
+`--dry-run` and then runs exactly that:
+
+```sh
+# one proposal per artifact (flags apply to the single path)
+fluigctl propose push dataset datasets/dsFoo.js --server <prod> --create --description "Foo"
+fluigctl propose push form forms/formFoo --server <prod> --create --parent-id 1297906 [--dataset-name dsformFoo]
+fluigctl propose push mechanism mechanisms/mecFoo.js --server <prod> --create --name "Foo"
+fluigctl propose push diagram workflow/diagrams/Foo.process --server <prod> --create
+# an existing form: version and documentId
+fluigctl propose push form forms/formFoo --server <prod> [--document-id 902] --keep-version|--new-version
+
+# or the whole feature in one proposal: each flag applies to the path right before it,
+# and the approval runs dataset -> form -> diagram (the diagram finds the form by name)
+fluigctl propose push datasets/dsFoo.js --create --description "Foo" \
+  forms/formFoo --create --parent-id 1297906 \
+  workflow/diagrams/Foo.process --create --server <prod> --motivo "..."
+```
+
+Then call `fluig_approve` with the id. The MCP tool `fluig_propose` takes the
+same options as fields: `criar`, `pastaPai`, `nomeDataset`, `persistencia`,
+`semTabela`, `documentId`, `versao` (`manter`|`nova`), `descricao`, `nome`; with
+several `alvos`, put them in `opcoesPorAlvo` keyed by the path. The safety rules
+of the direct push hold: `--persistence-type form` is refused without
+`--sem-tabela` (do not add it on your own), `--keep-version`/`--new-version` and
+`--document-id` do not combine with `--create`, `--parent-id`, `--dataset-name`,
+`--persistence-type` and `--sem-tabela` need `--create`, and after a real form
+creation the `metaListId` is checked (0 fails the proposal). Without version
+flags, an existing form's version is decided by the simulation (a new field
+means a new version). A new form proposed without `--create` shows in the
+simulation that it has to be proposed again with `--create`. The diagram's
+simulation converts offline: whether the process already exists and whether its
+form is on the server is only checked at execution. Changing a proposed file
+afterwards still makes the approval refuse: propose again.
+
 A process push publishes only the scripts in `workflow/scripts/` into a process
 that already exists on the server. Like Studio, the script prefix is the name of
 the `.process` file whose id is the given process id (they differ when a process

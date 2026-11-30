@@ -1973,6 +1973,7 @@ servidores (hml) ele escreve como sempre. A regra é fixa: não há política pa
 
 ```sh
 fluigctl propose push dataset datasets/dsFoo.js --server cetenco-prod
+fluigctl propose push form forms/formNovo --server cetenco-prod --create --parent-id 1297906   # criar em produção também é proposta
 fluigctl propose request move 14693 --to 143 --server cetenco-prod --comment "refaturar"
 fluigctl propose request cancel 14693 --comment "duplicada" --server cetenco-prod
 fluigctl proposals                     # pendentes primeiro; show <id> detalha; wait <id> espera sua decisão
@@ -1982,6 +1983,15 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
   uma solicitação, criar grupo ou pôr alguém nele e liberar a versão de um processo. Nada vai ao servidor ao propor. Um agente que tenta `push`,
   `request move` e afins em produção recebe o exit 5 com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres, em
   produção também.
+- **Criar em produção também é proposta:** o `propose push` aceita as mesmas flags de criação e versão do `push` direto e as guarda na
+  proposta. Formulário novo: `--create [--parent-id N] [--dataset-name ds] [--persistence-type list|form --sem-tabela] [--description nome]`;
+  formulário existente: `[--document-id N] [--keep-version|--new-version]` (sem elas, a simulação decide: campo novo = versão nova); dataset:
+  `--create --description D`; mecanismo: `--create --name N [--description D]`; diagrama: `--create` (processo novo). O diálogo e o
+  `proposals show` mostram o que vai acontecer ("CRIAR formulário formX na pasta 1297906, dataset dsformX, persistência list"), e aprovar
+  executa exatamente isso, simulando antes. Valem as regras do push direto: `form` sem tabela só com `--sem-tabela`, e depois de criar o
+  fluigctl confere que o formulário ficou com tabela. Para uma funcionalidade inteira, uma proposta só com vários caminhos (cada flag vale para
+  o caminho logo antes dela) executa na ordem dataset → formulário → diagrama. No MCP (`fluig_propose`): `criar`, `pastaPai`, `nomeDataset`,
+  `persistencia`, `semTabela`, `documentId`, `versao` (`manter`/`nova`), `descricao`, `nome` e, com vários alvos, `opcoesPorAlvo`.
 - **Quem decide é você, no diálogo (`fluig_approve`):** com o servidor MCP do fluigctl registrado (`fluigctl mcp config`), o agente chama
   `fluig_approve` com o id da proposta. O fluigctl simula e abre um diálogo no próprio Claude Code (elicitation) com o título, o servidor, o motivo
   e o resultado da simulação. Você escolhe **Aprovar e executar agora**, **Recusar** ou **Pedir ajuste ao agente** (com comentário); fechar o

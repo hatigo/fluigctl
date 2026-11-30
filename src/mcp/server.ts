@@ -111,6 +111,34 @@ const optInt = (v: unknown, campo: string, min = 1): number | undefined => {
   return v;
 };
 
+/** As opções de criação/versão de um alvo do fluig_propose viram as flags do `propose push` (as mesmas do push direto). */
+const CAMPOS_DE_ALVO = ['criar', 'pastaPai', 'nomeDataset', 'persistencia', 'semTabela', 'documentId', 'versao', 'descricao', 'nome'];
+function flagsDoAlvo(o: Record<string, unknown>, prefixo: string): string[] {
+  if (prefixo) {
+    const estranho = Object.keys(o).find((k) => !CAMPOS_DE_ALVO.includes(k));
+    if (estranho) throw new ErroFluigctl(`${prefixo}${estranho}: campo desconhecido (use ${CAMPOS_DE_ALVO.join(', ')})`, 2);
+  }
+  const f: string[] = [];
+  if (optBool(o['criar'], `${prefixo}criar`)) f.push('--create');
+  const pastaPai = optInt(o['pastaPai'], `${prefixo}pastaPai`, 1);
+  if (pastaPai !== undefined) f.push(`--parent-id=${String(pastaPai)}`);
+  const nomeDataset = optStr(o['nomeDataset'], `${prefixo}nomeDataset`);
+  if (nomeDataset !== undefined) f.push(`--dataset-name=${nomeDataset}`);
+  const persistencia = optStr(o['persistencia'], `${prefixo}persistencia`);
+  if (persistencia !== undefined) f.push(`--persistence-type=${persistencia}`);
+  if (optBool(o['semTabela'], `${prefixo}semTabela`)) f.push('--sem-tabela');
+  const documentId = optInt(o['documentId'], `${prefixo}documentId`, 1);
+  if (documentId !== undefined) f.push(`--document-id=${String(documentId)}`);
+  const versao = optStr(o['versao'], `${prefixo}versao`);
+  if (versao !== undefined && versao !== 'manter' && versao !== 'nova') throw new ErroFluigctl(`parâmetro "${prefixo}versao" é "manter" ou "nova"`, 2);
+  if (versao) f.push(versao === 'manter' ? '--keep-version' : '--new-version');
+  const descricao = optStr(o['descricao'], `${prefixo}descricao`);
+  if (descricao !== undefined) f.push(`--description=${descricao}`);
+  const nome = optStr(o['nome'], `${prefixo}nome`);
+  if (nome !== undefined) f.push(`--name=${nome}`);
+  return f;
+}
+
 const optStrArray = (v: unknown, campo: string): string[] | undefined => {
   if (v === undefined || v === null) return undefined;
   if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) {
@@ -327,7 +355,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_propose',
-    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), mover/cancelar solicitação, criar grupo/adicionar membro e liberar versão de processo.',
+    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, criar grupo/adicionar membro e liberar versão de processo. É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
     inputSchema: {
       type: 'object',
       required: ['acao', 'servidor'],
@@ -344,12 +372,25 @@ const TOOLS: ToolDef[] = [
         alvos: { type: 'array', items: { type: 'string' }, description: 'Para acao=push: caminhos relativos ou processId(s) a publicar.' },
         desde: { type: 'string', description: 'Para acao=push: referência git base (ex.: main).' },
         commitado: { type: 'boolean', description: 'Para acao=push: permitir propor arquivos já commitados no disco.' },
+        criar: { type: 'boolean', description: 'Para acao=push (form, dataset, mechanism, diagram): CRIAR o artefato que ainda não existe no servidor (--create). Formulário: veja pastaPai, nomeDataset, persistencia; dataset: descricao; mecanismo: nome e descricao; diagrama: cria o processo (o formulário é procurado pelo nome no servidor, então ele tem de existir antes).' },
+        pastaPai: { type: 'integer', description: 'Para push de form com criar: documentId da pasta onde criar o formulário (--parent-id). Sem ela, vale a pasta dos formulários do servidor, e a simulação recusa se eles estiverem em mais de uma pasta.' },
+        nomeDataset: { type: 'string', description: 'Para push de form com criar: nome do dataset do formulário (--dataset-name). Padrão: ds<nome da pasta>.' },
+        persistencia: { type: 'string', enum: ['list', 'form'], description: 'Para push de form com criar: "list" (padrão, com tabela no banco) ou "form" (SEM tabela: exige semTabela true; consultas por documentid/tablename deixam de funcionar e não se corrige depois).' },
+        semTabela: { type: 'boolean', description: 'Para push de form com criar e persistencia "form": confirma criar sem tabela no banco (--sem-tabela). Sem isso, "form" é recusado.' },
+        documentId: { type: 'integer', description: 'Para push de form que já existe: documentId do formulário no servidor (--document-id), quando o nome não basta para achá-lo.' },
+        versao: { type: 'string', enum: ['manter', 'nova'], description: 'Para push de form que já existe: "manter" sobrescreve a versão ativa (--keep-version; recusado com campo novo) ou "nova" cria a próxima versão (--new-version). Omitido: a simulação decide (campo novo = versão nova). Não vale com criar.' },
+        nome: { type: 'string', description: 'Para push de mechanism: nome do mecanismo (--name).' },
+        opcoesPorAlvo: {
+          type: 'object',
+          description: 'Para acao=push com vários alvos: as opções acima (criar, pastaPai, nomeDataset, persistencia, semTabela, documentId, versao, descricao, nome) por alvo, com a chave igual ao caminho em "alvos". Ex.: {"forms/formX": {"criar": true, "pastaPai": 1297906}, "workflow/diagrams/P.process": {"criar": true}}. Com um alvo só, use os campos de cima.',
+          additionalProperties: { type: 'object' },
+        },
         numero: { type: 'integer', description: 'Para request_move/request_cancel: número da solicitação.' },
         para: { type: 'integer', description: 'Para request_move: número da etapa de destino.' },
         de: { type: 'integer', description: 'Para request_move: etapa de origem esperada (opcional).' },
         comentario: { type: 'string', description: 'Para request_move/request_cancel: comentário (obrigatório em cancel).' },
         grupo: { type: 'string', description: 'Para group_add/group_add_member: id do grupo.' },
-        descricao: { type: 'string', description: 'Para group_add: descrição do grupo.' },
+        descricao: { type: 'string', description: 'Para group_add: descrição do grupo. Para push: descrição do dataset ou do mecanismo (--description), ou o nome do formulário no servidor.' },
         login: { type: 'string', description: 'Para group_add_member: login do usuário.' },
         processId: { type: 'string', description: 'Para process_release: id do processo.' },
       },
@@ -369,7 +410,19 @@ const TOOLS: ToolDef[] = [
         if (alvos.length === 0) throw new ErroFluigctl('acao=push exige "alvos" com ao menos um caminho', 2);
         argv.push('push');
         if (tipoArtefato) argv.push(tipoArtefato);
-        argv.push(...alvos, '--server', servidor);
+        const porAlvo = args['opcoesPorAlvo'];
+        if (porAlvo !== undefined && (!porAlvo || typeof porAlvo !== 'object' || Array.isArray(porAlvo))) throw new ErroFluigctl('parâmetro "opcoesPorAlvo" deve ser um objeto', 2);
+        const doTopo = flagsDoAlvo(args, '');
+        if (doTopo.length && alvos.length > 1) throw new ErroFluigctl('com vários alvos, as opções de criação e versão vão em "opcoesPorAlvo" (chave = o caminho em "alvos")', 2);
+        const porAlvoObj = (porAlvo ?? {}) as Record<string, unknown>;
+        const desconhecido = Object.keys(porAlvoObj).find((k) => !alvos.includes(k));
+        if (desconhecido) throw new ErroFluigctl(`"opcoesPorAlvo" tem "${desconhecido}", que não está em "alvos"`, 2);
+        for (const alvo of alvos) {
+          const o = porAlvoObj[alvo];
+          if (o !== undefined && (!o || typeof o !== 'object' || Array.isArray(o))) throw new ErroFluigctl(`opcoesPorAlvo["${alvo}"] deve ser um objeto`, 2);
+          argv.push(alvo, ...(alvos.length === 1 ? doTopo : []), ...(o ? flagsDoAlvo(o as Record<string, unknown>, `opcoesPorAlvo["${alvo}"].`) : []));
+        }
+        argv.push('--server', servidor);
         const desde = optStr(args['desde'], 'desde');
         if (desde) argv.push('--desde', desde);
         if (optBool(args['commitado'], 'commitado')) argv.push('--commitado');
