@@ -84,7 +84,7 @@ test('fluig_approve: em produção simula, mostra o diálogo e só executa quand
   assert.equal(c.pedidos[0]!.method, 'elicitation/create');
   assert.match(c.pedidos[0]!.message, /^\[PRODUÇÃO\] Mover a solicitação 744341/);
   assert.match(c.pedidos[0]!.message, /Motivo: 481 falhou/);
-  assert.match(c.pedidos[0]!.message, /etapa 478 "Tratar erro".*Iria para a etapa 481/s);
+  assert.match(c.pedidos[0]!.message, /^Simulação: está na 478 "Tratar erro", iria para a 481/m);
   assert.equal(lerProposta(p.id)!.estado, 'executada');
   assert.ok(lerDiario({ limite: 20 }).entradas.some((e) => e.comando === 'Proposta · aprovar' && e.ator === 'humano'));
 });
@@ -96,6 +96,11 @@ test('fluig_approve: fechar o diálogo, recusar e pedir ajuste não executam nad
   const r1 = await cliente(h.deps, () => ({ action: 'cancel' })).aprovar(fechada.id);
   assert.equal(r1.dados['decisao'], 'nenhuma');
   assert.equal(lerProposta(fechada.id)!.estado, 'pendente');
+
+  const declinada = h.proporMover();
+  const r0 = await cliente(h.deps, () => ({ action: 'decline' })).aprovar(declinada.id);
+  assert.equal(r0.dados['decisao'], 'recusada');
+  assert.equal(lerProposta(declinada.id)!.estado, 'recusada');
 
   const recusada = h.proporMover();
   const r2 = await cliente(h.deps, () => ({ action: 'accept', content: { decisao: 'recusar', comentario: 'ainda não' } })).aprovar(recusada.id);

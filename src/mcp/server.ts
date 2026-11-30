@@ -412,7 +412,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_approve',
-    description: 'Leva uma proposta pendente à pessoa para decisão, sem sair do cliente: simula (nada é enviado), abre um diálogo de elicitation com o resultado e só executa se a PESSOA escolher aprovar. Você não decide nem responde o diálogo. Em produção, o aprovar do diálogo vale como a confirmação humana; a senha vem do cadastro (variável, arquivo ou Keychain). Retorna a decisão: aprovada (com o resultado da execução), recusada, ajuste (com o comentário) ou nenhuma (diálogo fechado; a proposta segue pendente).',
+    description: 'Leva uma proposta pendente à pessoa para decisão, sem sair do cliente: simula (nada é enviado), abre um diálogo de elicitation com o resultado e só executa se a PESSOA escolher aprovar. Você não decide nem responde o diálogo. Em produção, o aprovar do diálogo vale como a confirmação humana; a senha vem do cadastro (variável, arquivo ou Keychain). Retorna a decisão: aprovada (com o resultado da execução), recusada (também pelo botão Decline), ajuste (com o comentário) ou nenhuma (diálogo fechado com Esc; a proposta segue pendente).',
     inputSchema: {
       type: 'object',
       required: ['id'],

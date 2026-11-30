@@ -45,11 +45,11 @@ const ESQUEMA = {
 
 function resumoDaSimulacao(r: Record<string, unknown>): string {
   if (Array.isArray(r['resultados'])) {
-    return (r['resultados'] as Array<{ rotulo: string; estado: string; resumo: string }>).map((x) => `- ${x.rotulo} (${x.estado}): ${x.resumo}`).join('\n');
+    return (r['resultados'] as Array<{ rotulo: string; estado: string; resumo: string }>).map((x) => `${x.rotulo} (${x.estado}): ${x.resumo}`).join(' | ');
   }
   if (r['acao'] === 'mover') {
     const de = r['de'] as { estado: number; nome: string; sequencia: number; responsavel: string };
-    return `Hoje está na etapa ${de.estado}${de.nome ? ` "${de.nome}"` : ''} (movimento ${de.sequencia}${de.responsavel ? `, com ${de.responsavel}` : ''}). Iria para a etapa ${String(r['para'])}.`;
+    return `está na ${de.estado}${de.nome ? ` "${de.nome}"` : ''}, iria para a ${String(r['para'])}${de.responsavel ? ` (hoje com ${de.responsavel})` : ''}`;
   }
   if (r['acao'] === 'cancelar') return `A solicitação ${String(r['numero'])} (processo ${String(r['processId'])}, versão ${String(r['versao'])}) seria cancelada.`;
   return typeof r['resumo'] === 'string' ? r['resumo'] : 'Simulação concluída sem detalhes.';
@@ -58,11 +58,9 @@ function resumoDaSimulacao(r: Record<string, unknown>): string {
 function mensagem(p: Proposta, producao: boolean, simulacao: string): string {
   return [
     `${producao ? '[PRODUÇÃO] ' : ''}${p.titulo}`,
-    `Servidor: ${p.servidor} · proposta ${p.id} · por ${p.ator}`,
+    `Simulação: ${simulacao}`,
     ...(p.motivo ? [`Motivo: ${p.motivo}`] : []),
-    '',
-    'Simulação (nada foi enviado ainda):',
-    simulacao,
+    `Servidor ${p.servidor} · proposta ${p.id} · por ${p.ator}`,
   ].join('\n');
 }
 
@@ -91,6 +89,9 @@ export function criarAprovacao(deps: AprovacaoDeps = {}) {
     const sim = await propostas.executar(project, { ...corpo, simular: true }) as Record<string, unknown>;
     const resposta = await elicitar({ message: mensagem(p, producao, resumoDaSimulacao(sim)), requestedSchema: ESQUEMA });
 
+    if (resposta.action === 'decline') {
+      return { decisao: 'recusada', ...propostas.recusar({ id: p.id, motivo: 'Recusada pela pessoa no diálogo do cliente.' }) };
+    }
     if (resposta.action !== 'accept') {
       return { decisao: 'nenhuma', proposta: lerProposta(p.id), instrucao: 'A pessoa fechou o diálogo sem decidir. A proposta continua pendente; não chame fluig_approve de novo sem ela pedir.' };
     }
