@@ -1,18 +1,13 @@
 /**
  * Aba "Pendentes": o que um agente propôs (fluigctl propose) ou perguntou (fluigctl ask) e espera a pessoa. Uma pergunta se responde com um
- * clique numa opção ou com texto, ou se dispensa; uma proposta se aprova, se recusa ou se devolve com um pedido de ajuste (o texto vai para
- * o agente). Nada de uma mensagem desta tela autoriza escrever em produção: isso só a aprovação, com a senha digitada.
- *
- * Sobre as propostas: Nada é enviado antes de aprovar: "Simular
- * agora" mostra o que mudaria neste momento, e "Aprovar e executar" usa os mesmos caminhos de Publicar mudanças e das ações do suporte
- * (em produção, a senha digitada). O que se executa é o que está guardado na proposta, não o que esta tela mandar. Texto vai ao DOM por
- * textContent.
+ * clique numa opção ou com texto, ou se dispensa. Uma proposta só se acompanha aqui (o que muda, lint e diff, o resultado): aprovar, recusar
+ * ou pedir ajuste é só no diálogo do cliente MCP, que abre quando o agente chama fluig_approve. Nada desta tela autoriza escrever em
+ * produção. Texto vai ao DOM por textContent.
  */
 export function initPendentes({ $, api, conexao, projeto }) {
   const ABERTA_MS = 4000, FECHADA_MS = 10_000, VISIVEIS = 5;
   const tituloBase = document.title;
   let propostas = [], perguntas = [], tarefas = [], inboxVivo = false, timer = null, aberta = false, lendo = false, catalogo = null, todasDecididas = false, confirmandoLimpeza = false;
-  const simulado = new Map(); // id -> { ok, texto, producao } da última simulação desta tela
   const revisoes = new Map(); // id -> resultado de /api/propostas/revisao
 
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
@@ -28,17 +23,6 @@ export function initPendentes({ $, api, conexao, projeto }) {
     if (!Number.isFinite(ms) || ms < 0) return iso;
     return ms < 60_000 ? 'agora há pouco' : ms < 3_600_000 ? `há ${Math.round(ms / 60_000)} min` : ms < 86_400_000 ? `há ${Math.round(ms / 3_600_000)} h` : new Date(iso).toLocaleDateString('pt-BR');
   };
-
-  async function revisao() { if (!catalogo) catalogo = await api('/api/servers'); return catalogo.revision; }
-
-  /** O que a simulação diz, em texto: um item por linha (publicar) ou o plano da solicitação/grupo/versão. */
-  function textoDaSimulacao(p, r) {
-    // O resumo de um item que dá certo já diz "seria ..."; o que não dá certo ganha o motivo na frente.
-    if (p.tipo === 'publicar') return r.resultados.map((x) => `${{ ok: '', erro: 'Falhou · ', 'nao-executado': 'Não executado · ', pasta: 'Falta a pasta · ' }[x.estado] ?? `${x.estado} · `}${x.rotulo}: ${x.resumo}`).join('\n');
-    if (p.tipo === 'grupo' || p.tipo === 'versao') return r.resumo || p.titulo;
-    if (r.acao === 'cancelar') return `Cancelar a solicitação ${r.numero} (${r.processId} v${r.versao}).\nCancelar é definitivo: o motivo fica no histórico.`;
-    return `Solicitação ${r.numero}\nDe: "${r.de.nome}" (estado ${r.de.estado}, com ${r.de.responsavel || 'ninguém'})\nPara: etapa ${r.para}${r.assumida ? '\nAntes de mover, assume a tarefa do grupo.' : ''}`;
-  }
 
   const TIPO_DO_ITEM = { dataset: 'dataset', form: 'formulário', process: 'processo', diagram: 'diagrama', widget: 'widget', mechanism: 'mecanismo', sentenca: 'sentença', evento: 'evento' };
   const nomeDoItem = (id) => { const i = id.indexOf(':'); const caminho = id.slice(i + 1).replace(/\/$/, ''); return { tipo: TIPO_DO_ITEM[id.slice(0, i)] || id.slice(0, i), nome: caminho.split('/').pop() || caminho, caminho }; };
@@ -95,9 +79,8 @@ export function initPendentes({ $, api, conexao, projeto }) {
     li.append(meta);
     if (p.motivo) li.append(el('p', 'pend-motivo', `Motivo: ${p.motivo}`));
     if (p.estado === 'pendente') {
-      const vivo = !!p.agenteEsperando;
-      const presenca = el('p', 'pend-presenca', vivo ? 'O agente está esperando sua decisão e recebe a resposta na hora.' : 'O agente não está esperando agora. Se você pedir ajuste, o texto fica na caixa dele e você pode copiá-lo para colar no terminal.');
-      presenca.dataset.vivo = String(vivo); li.append(presenca);
+      li.append(el('p', 'directory-note pend-onde-decide', `Você decide no diálogo do Claude Code, que abre quando o agente chama fluig_approve com o id ${p.id}: lá você aprova, recusa ou pede ajuste. Esta tela só mostra a proposta.`));
+      if (p.desatualizada) li.append(el('p', 'atv-erro pend-aviso', 'Desatualizada: algum arquivo mudou depois que o agente propôs. Aprovar seria recusado; no diálogo, peça ajuste para o agente propor de novo com o que está agora.'));
     }
     if (p.tipo === 'publicar' && (p.pedido?.itens || []).length > 1) {
       const d = el('details', 'pend-itens'); d.append(el('summary', '', `Ver os ${p.pedido.itens.length} itens`));
@@ -146,80 +129,7 @@ export function initPendentes({ $, api, conexao, projeto }) {
         if (entrega.texto) li.append(el('p', 'pend-entrega', entrega.texto));
         if (entrega.pendente) { const linha = el('p', 'pend-botoes'); linha.append(botaoCopiar(() => textoParaOAgente(p))); li.append(linha); }
       }
-      return li;
     }
-    // Publicar só vale no projeto em que foi proposto e na conexão proposta; as duas coisas têm de bater para liberar os botões.
-    const conexaoCerta = conexao() === p.servidor, projetoCerto = p.tipo !== 'publicar' || !p.projeto || projeto() === p.projeto;
-    const velha = !!p.desatualizada;
-    const aqui = conexaoCerta && projetoCerto && !velha;
-    const faltas = [];
-    if (!projetoCerto) faltas.push(`abra o projeto ${p.projeto} (Contexto > Projeto)`);
-    if (!conexaoCerta) faltas.push(`escolha a conexão ${p.servidor} (Contexto > Conexão)`);
-    if (velha) li.append(el('p', 'atv-erro pend-aviso', 'Desatualizada: algum arquivo mudou depois que o agente propôs. Aprovar seria recusado. Use Pedir ajuste para o agente propor de novo com o que está agora.'));
-    if (faltas.length) li.append(el('p', 'directory-note pend-aviso', `Para simular ou aprovar: ${faltas.join(' e ')}.`));
-    const saida = el('pre', 'diag-log pend-saida'); saida.hidden = true; saida.tabIndex = 0; saida.setAttribute('aria-label', 'O que mudaria agora');
-    const senhaRotulo = el('label', 'pend-senha', 'Senha de produção, para aprovar'); senhaRotulo.hidden = true;
-    const senha = el('input'); senha.id = `pend-senha-${p.id}`; senha.type = 'password'; senha.autocomplete = 'off'; senha.spellcheck = false; senha.maxLength = 4096; senhaRotulo.append(senha);
-    const msg = el('p', 'feedback'); msg.hidden = true; msg.setAttribute('role', 'status');
-    const mostra = (texto, tom = 'info') => { msg.hidden = !texto; msg.textContent = texto; msg.dataset.tone = tom; };
-    const comentarioRotulo = el('label', 'pend-comentario', 'O que ajustar? (o agente recebe este texto; ao recusar, vira o motivo)');
-    const comentario = el('input'); comentario.id = `pend-comentario-${p.id}`; comentario.type = 'text'; comentario.maxLength = 500; comentario.autocomplete = 'off'; comentarioRotulo.append(comentario);
-    const botoes = el('p', 'pend-botoes');
-    const simular = el('button', 'button-small button-primary', 'Simular agora'), aprovar = el('button', 'button-small button-primary', 'Aprovar e executar'), ajuste = el('button', 'button-small', 'Pedir ajuste ao agente'), recusar = el('button', 'button-small sup-perigo', 'Recusar');
-    for (const b of [simular, aprovar, ajuste, recusar]) b.type = 'button';
-    simular.disabled = !aqui; aprovar.disabled = true; aprovar.hidden = true;
-    const passos = el('ol', 'pend-passos');
-    const passo1 = el('li', '', 'Simular: ver o que mudaria, sem enviar nada'), passo2 = el('li', '', 'Aprovar e executar');
-    passos.append(passo1, passo2); li.append(passos);
-    // Um passo de cada vez: antes da simulação só ela aparece (em destaque); depois dela OK aparece Aprovar e a simulação vira "de novo".
-    const marcarPassos = (feito) => {
-      passo1.dataset.estado = feito ? 'feito' : aqui ? 'agora' : 'espera'; passo2.dataset.estado = feito ? 'agora' : 'espera';
-      aprovar.hidden = !feito; simular.textContent = feito ? 'Simular de novo' : 'Simular agora'; simular.classList.toggle('button-primary', !feito);
-    };
-    marcarPassos(!!simulado.get(p.id)?.ok);
-    const anterior = simulado.get(p.id);
-    if (anterior) { saida.hidden = false; saida.textContent = anterior.texto; aprovar.disabled = !aqui || !anterior.ok; senhaRotulo.hidden = !(anterior.ok && anterior.producao); }
-    simular.addEventListener('click', async () => {
-      simular.disabled = true; aprovar.disabled = true; mostra('Simulando…');
-      try {
-        const r = await api('/api/propostas/executar', { method: 'POST', body: { id: p.id, server: p.servidor, revision: await revisao(), simular: true }, timeout: 130000 });
-        const ok = p.tipo !== 'publicar' || r.resultados.every((x) => x.estado === 'ok');
-        const texto = textoDaSimulacao(p, r);
-        simulado.set(p.id, { ok, texto, producao: !!r.producao });
-        saida.hidden = false; saida.textContent = texto;
-        // Simulação com problema: o ajuste já sai com o motivo, a pessoa só confere e envia.
-        if (!ok && !comentario.value.trim()) comentario.value = `A simulação falhou: ${texto.split('\n').filter((l) => !/^\s*$/.test(l)).join(' | ')}`.slice(0, 500);
-        aprovar.disabled = !ok; senhaRotulo.hidden = !(ok && r.producao); marcarPassos(ok);
-        mostra(ok ? 'Nada foi enviado. Confira o que seria feito e, se estiver certo, aprove.' : 'A simulação achou um problema: não dá para aprovar assim. Peça uma nova proposta ou recuse.', ok ? 'info' : 'error');
-      } catch (erro) { simulado.delete(p.id); marcarPassos(false); mostra(erro.message, 'error'); }
-      finally { simular.disabled = !aqui; }
-    });
-    aprovar.addEventListener('click', async () => {
-      const digitada = senha.value; senha.value = '';
-      aprovar.disabled = true; simular.disabled = true; recusar.disabled = true; ajuste.disabled = true; mostra('Executando…');
-      try {
-        const r = await api('/api/propostas/executar', { method: 'POST', body: { id: p.id, server: p.servidor, revision: await revisao(), simular: false, ...(digitada ? { senha: digitada } : {}) }, timeout: 130000 });
-        simulado.delete(p.id);
-        mostra(r.proposta.estado === 'executada' ? 'Executada.' : `Falhou: ${r.proposta.resultado}`, r.proposta.estado === 'executada' ? 'success' : 'error');
-        await ler(true);
-      } catch (erro) { mostra(erro.message, 'error'); recusar.disabled = false; ajuste.disabled = false; simular.disabled = !aqui; aprovar.disabled = false; }
-    });
-    recusar.addEventListener('click', async () => {
-      recusar.disabled = true;
-      try { await api('/api/propostas/recusar', { method: 'POST', body: { id: p.id, motivo: comentario.value.trim() || 'Recusada pela pessoa.' } }); simulado.delete(p.id); await ler(true); }
-      catch (erro) { mostra(erro.message, 'error'); recusar.disabled = false; }
-    });
-    ajuste.addEventListener('click', async () => {
-      if (!comentario.value.trim()) { mostra('Diga o que ajustar no campo de comentário.', 'error'); comentario.focus(); return; }
-      ajuste.disabled = true;
-      try { await api('/api/propostas/ajustar', { method: 'POST', body: { id: p.id, comentario: comentario.value.trim() } }); simulado.delete(p.id); await ler(true); }
-      catch (erro) { mostra(erro.message, 'error'); ajuste.disabled = false; }
-    });
-    botoes.append(simular, aprovar);
-    const naoCerto = el('details', 'pend-naocerto'); naoCerto.append(el('summary', '', 'Não está certo?'));
-    naoCerto.append(el('p', 'directory-note', 'Pedir ajuste devolve ao agente com o seu texto, para ele propor de novo. Recusar encerra esta proposta.'), comentarioRotulo);
-    const botoes2 = el('p', 'pend-botoes'); botoes2.append(ajuste, recusar); naoCerto.append(botoes2);
-    li.append(saida, senhaRotulo, botoes, naoCerto, msg);
     return li;
   }
 
@@ -320,7 +230,7 @@ export function initPendentes({ $, api, conexao, projeto }) {
     const totalPendentesGlobal = propostas.filter((x) => x.estado === 'pendente').length + perguntas.filter((x) => x.estado === 'pendente').length;
     $('pend-resumo').textContent = todos.length ? `${pendentes} aguardando você · ${todos.length - pendentes} decidida(s)` : 'Nada por aqui ainda.';
     $('pend-vazio').hidden = todos.length > 0;
-    // Redesenhar enquanto a pessoa digita (senha, comentário ou resposta) apagaria o que ela digitou.
+    // Redesenhar enquanto a pessoa digita uma resposta apagaria o que ela digitou.
     if (forcar || !emUso()) {
       const nos = []; let grupo = null, decididas = 0;
       const totalDecididas = todos.length - pendentes;
@@ -355,15 +265,6 @@ export function initPendentes({ $, api, conexao, projeto }) {
     $('pend-tarefas').replaceChildren(...tarefasVisiveis.map(cardDeTarefa));
   }
 
-  async function lerPoliticaTela() {
-    const sel = $('pend-politica');
-    if (!sel) return;
-    try {
-      const p = await api('/api/politica');
-      sel.value = p.aprovacao;
-    } catch { /* segue com o valor atual */ }
-  }
-
   /** `forcar`: depois de uma ação da pessoa o cartão muda de estado, mesmo com o foco ainda num campo dele. */
   async function ler(forcar = false) {
     if (lendo) return;
@@ -382,18 +283,6 @@ export function initPendentes({ $, api, conexao, projeto }) {
   }
 
   $('pend-so-projeto')?.addEventListener('change', () => render(true));
-  $('pend-politica')?.addEventListener('change', async (event) => {
-    const sel = event.currentTarget, status = $('pend-politica-status');
-    sel.disabled = true;
-    try {
-      const r = await api('/api/politica', { method: 'POST', body: { aprovacao: sel.value } });
-      sel.value = r.aprovacao;
-      if (status) { status.hidden = false; status.dataset.tone = 'success'; status.textContent = `Política atualizada para "${r.aprovacao}".`; setTimeout(() => { status.hidden = true; }, 4000); }
-    } catch (erro) {
-      await lerPoliticaTela();
-      if (status) { status.hidden = false; status.dataset.tone = 'error'; status.textContent = erro.message; }
-    } finally { sel.disabled = false; }
-  });
   // Limpar tira as decididas da lista (ficam guardadas fora da tela); pede um segundo clique para confirmar.
   $('pend-limpar').addEventListener('click', async () => {
     const b = $('pend-limpar');
@@ -407,14 +296,13 @@ export function initPendentes({ $, api, conexao, projeto }) {
     b.disabled = false; await ler(true);
   });
   $('pend-nova-mensagem').addEventListener('click', () => document.dispatchEvent(new CustomEvent('fluigctl:para-agente', { detail: { tipo: 'nota', ...(conexao() ? { servidor: conexao() } : {}) } })));
-  void lerPoliticaTela(); void ler(); agendar();
+  void ler(); agendar();
   return {
     /** Uma mensagem acabou de ser enviada ou um evento SSE chegou: atualiza já. */
     recarregar() { void ler(true); },
-    recarregarPolitica() { void lerPoliticaTela(); },
-    show() { aberta = true; void lerPoliticaTela(); void ler(); agendar(); },
+    show() { aberta = true; void ler(); agendar(); },
     hide() { aberta = false; agendar(); },
-    /** A conexão ou o projeto do Contexto mudou: os botões e o filtro dependem deles. */
+    /** A conexão ou o projeto do Contexto mudou: a revisão e o filtro dependem deles. */
     contextChanged() { revisoes.clear(); if (aberta) render(true); },
   };
 }

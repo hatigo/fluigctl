@@ -26,7 +26,7 @@ import { criarAprovacao, type AprovacaoDeps, type Elicitacao, type Elicitar } fr
  * Servidor MCP (Model Context Protocol) sobre stdio (JSON-RPC 2.0 delimitado por quebra de linha),
  * sem dependências externas. Expõe ferramentas de leitura e cooperação (propostas, perguntas e inbox). O agente nunca escreve
  * em servidor por aqui: propõe com `fluig_propose`, e a escrita só acontece quando a pessoa aprova, num diálogo do próprio cliente
- * (`fluig_approve`, via elicitation) ou em `fluigctl ui → Pendentes`.
+ * (`fluig_approve`, via elicitation). Não há outro caminho de aprovação.
  */
 
 const VERSOES_SUPORTADAS = new Set(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
@@ -127,7 +127,7 @@ function pastaProjeto(args: Record<string, unknown>, deps: McpDeps): string {
 const TOOLS: ToolDef[] = [
   {
     name: 'fluig_context',
-    description: 'Retorna o contexto completo do workspace Fluig sem tocar rede nem credenciais: versão, política, ramo git, artefatos alterados, servidores cadastrados (com marca de produção), propostas/perguntas pendentes e mensagens novas da pessoa.',
+    description: 'Retorna o contexto completo do workspace Fluig sem tocar rede nem credenciais: versão, ramo git, artefatos alterados, servidores cadastrados (com marca de produção), propostas/perguntas pendentes e mensagens novas da pessoa.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -406,13 +406,13 @@ const TOOLS: ToolDef[] = [
       const proposta = proporViaArgs(argv, cwd);
       return {
         proposta,
-        instrucao: `Proposta registrada localmente (nada foi enviado ao servidor). Chame fluig_approve com id "${proposta.id}": a pessoa vê a simulação e decide num diálogo aqui mesmo. Sem diálogo no cliente, ela aprova em fluigctl ui → Pendentes.`,
+        instrucao: `Proposta registrada localmente (nada foi enviado ao servidor). Chame fluig_approve com id "${proposta.id}": a pessoa vê a simulação e decide num diálogo aqui mesmo. É o único jeito de aprovar uma proposta.`,
       };
     },
   },
   {
     name: 'fluig_approve',
-    description: 'Leva uma proposta pendente à pessoa para decisão, sem sair do cliente: simula (nada é enviado), abre um diálogo de elicitation com o resultado e só executa se a PESSOA escolher aprovar. Você não decide nem responde o diálogo. Em produção, o aprovar do diálogo vale como a confirmação humana; a senha vem do cadastro (variável, arquivo ou Keychain). Retorna a decisão: aprovada (com o resultado da execução), recusada (também pelo botão Decline), ajuste (com o comentário) ou nenhuma (diálogo fechado com Esc; a proposta segue pendente).',
+    description: 'Leva uma proposta pendente à pessoa para decisão, sem sair do cliente (é o único caminho de aprovação): simula (nada é enviado), abre um diálogo de elicitation com o resultado e só executa se a PESSOA escolher aprovar. Você não decide nem responde o diálogo. Em produção, o aprovar do diálogo vale como a confirmação humana; a senha vem do cadastro (variável, arquivo ou Keychain). Retorna a decisão: aprovada (com o resultado da execução), recusada (também pelo botão Decline), ajuste (com o comentário) ou nenhuma (diálogo fechado com Esc; a proposta segue pendente).',
     inputSchema: {
       type: 'object',
       required: ['id'],
@@ -426,7 +426,7 @@ const TOOLS: ToolDef[] = [
     handler: (args, _deps, sessao) => {
       const id = str(args['id'], 'id');
       if (!sessao.elicitar) {
-        throw new ErroFluigctl('este cliente MCP não mostra diálogos (elicitation). Peça à pessoa para aprovar em fluigctl ui → Pendentes.', 2);
+        throw new ErroFluigctl('este cliente MCP não mostra diálogos (elicitation), e o diálogo do fluig_approve é o único jeito de aprovar uma proposta. A proposta continua pendente: pare e peça à pessoa para conectar o MCP do fluigctl num cliente que mostre o diálogo (Claude Code).', 2);
       }
       return sessao.aprovar()(id, sessao.elicitar);
     },
@@ -534,7 +534,7 @@ const RESOURCES = [
   {
     uri: 'fluig://context',
     name: 'Contexto do workspace Fluig',
-    description: 'Resumo completo sem rede (política, git, servidores, pendências e atividade recente).',
+    description: 'Resumo completo sem rede (git, servidores, pendências e atividade recente).',
     mimeType: 'application/json',
   },
   {

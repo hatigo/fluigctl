@@ -9,8 +9,8 @@ comando e por uma tela local (`fluigctl ui`).
 - **Dar suporte:** a fila das solicitações paradas, o diagnóstico de cada uma, a busca (inclusive pelo valor de um campo do formulário), o
   log do servidor, o SQL somente leitura e as poucas ações que escrevem (mover, repetir etapa, cancelar), sempre simuladas antes.
 - **Trabalhar em par com uma IA:** o mesmo conjunto serve a você e a um agente (Claude Code, CI). O agente usa o terminal e as skills deste
-  repositório; você vê, na tela, o que ele faz (aba Atividade), aprova o que ele propõe (Pendentes), responde às perguntas dele e deixa
-  mensagens para ele. Escrever em produção continua sendo seu: a senha é digitada por você num terminal.
+  repositório; você vê, na tela, o que ele faz (aba Atividade), responde às perguntas dele e deixa mensagens para ele. Em produção ele
+  não escreve: propõe, e você aprova, recusa ou pede ajuste num diálogo do próprio Claude Code (`fluig_approve`).
 
 ## Por que usar
 
@@ -91,7 +91,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `server ui` (tela no terminal para o cadastro) | pronto |
 | `inbox`, o hook de caixa de entrada e as mensagens para o agente (você deixa, ele lê e responde) | pronto |
 | `ask`, `questions` e as perguntas na aba Pendentes (o agente pergunta, você responde na tela) | pronto |
-| `propose`, `proposals`, `policy` e a aba Pendentes (o agente propõe, você aprova na tela) | pronto |
+| `propose`, `proposals` e o `fluig_approve` (o agente propõe, você decide num diálogo do Claude Code) | pronto |
 | `context` e `--json` em todo comando de leitura (a saída que um agente lê por programa) | pronto |
 | `activity` e a aba Atividade (o diário de execução: o que agentes, você e a tela fizeram) | pronto |
 | A tela acompanha o disco: arquivo que o agente cria ou edita aparece na árvore, o aberto é relido (com rascunho seu, só avisa) e "Mudou desde que abri" lista o que mudou | pronto |
@@ -1402,7 +1402,7 @@ A gaveta **Operações** também carrega, sob demanda, um histórico local somen
 Entram nele as ações do suporte (mover, repetir etapa e cancelar uma solicitação) e cada item de **Publicar mudanças** enviado de verdade. **Conferido** só aparece
 quando o próprio comando releu o servidor (cancelar, mover, dataset); sem releitura o registro diz **Aceito pelo servidor**, e erro de comunicação é **Resultado incerto**.
 
-Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget|layout/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente ou cria um ausente com pasta-mãe/dataset/persistência revisáveis; processo existente recebe nova versão importada e liberada ou um processo ausente é criado com opção de liberar ou manter em edição; widget/layout envia o WAR e a instalação fica assíncrona. Por este caminho (o botão no arquivo), **produção continua exclusiva do terminal**; em produção, a tela publica pelo **Publicar mudanças** e pelas propostas aprovadas em **Pendentes**, que pedem a senha digitada.
+Arquivos `events/<id>.js`, `mechanisms/<id>.js`, `workflow/diagrams/<nome>.process`, arquivos dentro de `forms/<nome>/` e arquivos dentro de `wcm/widget|layout/<nome>/` oferecem **Publicar no Fluig…**: preparação somente leitura, confirmação e recibo. Evento pode criar/atualizar; mecanismo só atualiza existente; formulário atualiza um existente ou cria um ausente com pasta-mãe/dataset/persistência revisáveis; processo existente recebe nova versão importada e liberada ou um processo ausente é criado com opção de liberar ou manter em edição; widget/layout envia o WAR e a instalação fica assíncrona. Por este caminho (o botão no arquivo), **produção continua exclusiva do terminal**; em produção, a tela publica só pelo **Publicar mudanças**, que pede a senha digitada (as propostas do agente se aprovam no diálogo do `fluig_approve`).
 
 Antes da confirmação, formulário e processo passam por **Revisar publicação**:
 
@@ -1591,7 +1591,7 @@ fluigctl api call solicitacao-abrir --param processId=compras --server cetenco-h
 - **Leitura é livre**, em produção também: `GET`/`HEAD`/`OPTIONS` e as consultas que o mapa marca como leitura (a consulta
   de dataset é um `POST` e lê; ela executa o script do dataset, então um dataset que escreve, escreve). Tudo o mais é
   escrita: `--dry-run` mostra a chamada sem enviar e, em produção, o envio pede a **senha digitada** no terminal (fora de produção, escrever é livre). Um
-  agente lê e simula; em produção (e em qualquer servidor, com a política `todas`) ele não escreve, e como o `api call` não
+  agente lê e simula; em produção ele não escreve, e como o `api call` não
   tem proposta, essa escrita fica com a pessoa.
 - A resposta mostra status, tempo e tamanho; o corpo JSON sai formatado, acima de 2 MB é cortado e conteúdo binário não é
   impresso. Status 400 ou mais sai com código 7. `--json` imprime só um JSON; `--out` grava o corpo num arquivo.
@@ -1935,13 +1935,13 @@ o `--dry-run` depois (produção pede a senha digitada).
 Um agente (ou um script) lê a saída por programa, então ela tem de ser previsível:
 
 - **`--json` em todo comando de leitura.** Com ele, o stdout é **só JSON**; avisos e erros vão para o stderr e o **código de saída** diz se deu
-  certo ([Códigos de saída](#códigos-de-saída)). Isso vale para `server ls`, `rm ls`, `skill`, `changed`, `request prazos`, `policy`,
+  certo ([Códigos de saída](#códigos-de-saída)). Isso vale para `server ls`, `rm ls`, `skill`, `changed`, `request prazos`,
   `sentence ls`, `group ls|show`, `process versions`, `server test` e `rm test`, além dos que já tinham (`process states|error-log|deadline|open-requests`, `request stuck|find|health|diagnose|show`,
   `logs`, `logs summary`, `status`, `usages`, `lint`, `compare`, `promote`, `dataset run`, `sql run`, `db`, `diagram check|show`, `activity`,
   `proposals`). Um teste confere que todo comando de leitura da ajuda aceita `--json`, e que as listas simples recusam uma opção que não
   conhecem em vez de ignorá-la em silêncio.
 - **`fluigctl context [--json]`**: o que o agente precisa saber, **numa chamada, sem rede e sem ler senha**: a versão, quem está chamando, a
-  política, a pasta e o git (ramo e o que mudou por tipo de artefato), os servidores Fluig e RM com a marca de produção, as skills
+  pasta e o git (ramo e o que mudou por tipo de artefato), os servidores Fluig e RM com a marca de produção, as skills
   instaladas, as propostas esperando a pessoa, o que foi feito na última hora, a tabela de códigos de saída e os próximos passos sugeridos.
   É o primeiro comando de uma sessão; para saber se um servidor responde, `fluigctl status`.
 
@@ -1965,51 +1965,44 @@ o código e a mensagem) e a duração.
   agente fez desde a última vez que você olhou.
 - É melhor esforço: se o diário não puder ser gravado, o comando segue e o resultado dele não muda.
 
-## Propostas: o agente propõe, você aprova (`fluigctl propose`, `proposals`, `policy` e a aba Pendentes)
+## Propostas: o agente propõe, você decide no diálogo (`fluigctl propose`, `proposals` e `fluig_approve`)
 
-Ver o que a IA faz não basta quando você quer decidir antes. Por padrão, em **servidor de produção** um agente **não escreve**: ele deixa uma
-**proposta** e você aprova na tela, com a senha digitada. Nos outros servidores (hml) ele escreve como sempre.
+Ver o que a IA faz não basta quando você quer decidir antes. Em **servidor de produção** um agente **não escreve**: ele deixa uma
+**proposta** e você a aprova, recusa ou devolve com um pedido de ajuste **num diálogo do próprio Claude Code** (`fluig_approve`). Nos outros
+servidores (hml) ele escreve como sempre. A regra é fixa: não há política para configurar.
 
 ```sh
-fluigctl policy                        # mostra a política; o padrão é aprovacao: producao
-fluigctl policy --aprovacao todas      # um agente propõe em qualquer servidor ("nenhuma" tira as propostas)
-fluigctl propose push dataset datasets/dsFoo.js --server cetenco-hml
-fluigctl propose request move 14693 --to 143 --server cetenco-hml --comment "refaturar"
-fluigctl propose request cancel 14693 --comment "duplicada" --server cetenco-hml
+fluigctl propose push dataset datasets/dsFoo.js --server cetenco-prod
+fluigctl propose request move 14693 --to 143 --server cetenco-prod --comment "refaturar"
+fluigctl propose request cancel 14693 --comment "duplicada" --server cetenco-prod
 fluigctl proposals                     # pendentes primeiro; show <id> detalha; wait <id> espera sua decisão
 ```
 
-- **O que se propõe:** publicar (dataset, form, process, diagram, event, mechanism, widget, layout; só o que mudou no git) e mover ou cancelar
-  uma solicitação. Nada vai ao servidor ao propor. Um agente que tenta `push`, `request move` e afins em produção (ou em qualquer servidor, com a
-  política `todas`) recebe o exit 5 com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres, em produção também.
-- **Na tela, aba Pendentes (menu ACOMPANHAR):** cada proposta mostra quem propôs, quando, o servidor (com a marca **PRODUÇÃO**) e três botões:
-  **Simular agora** (o que mudaria neste momento, sem escrever), **Aprovar e executar** (só depois de simular; em produção pede a **senha digitada**) e
-  **Recusar**. O menu avisa quantas esperam você. É preciso estar na conexão da proposta (escolha no Contexto).
-- **Sem sair do Claude Code (`fluig_approve`):** com o servidor MCP do fluigctl registrado (`fluigctl mcp config`), o agente chama
+- **O que se propõe:** publicar (dataset, form, process, diagram, event, mechanism, widget, layout; só o que mudou no git), mover ou cancelar
+  uma solicitação, criar grupo ou pôr alguém nele e liberar a versão de um processo. Nada vai ao servidor ao propor. Um agente que tenta `push`,
+  `request move` e afins em produção recebe o exit 5 com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres, em
+  produção também.
+- **Quem decide é você, no diálogo (`fluig_approve`):** com o servidor MCP do fluigctl registrado (`fluigctl mcp config`), o agente chama
   `fluig_approve` com o id da proposta. O fluigctl simula e abre um diálogo no próprio Claude Code (elicitation) com o título, o servidor, o motivo
   e o resultado da simulação. Você escolhe **Aprovar e executar agora**, **Recusar** ou **Pedir ajuste ao agente** (com comentário); fechar o
-  diálogo com Esc deixa a proposta pendente; o botão **Decline** do Claude Code recusa. O agente não vê nem responde o diálogo, e a execução é a mesma da tela. Em produção, o seu aprovar no diálogo
-  é a confirmação humana; a senha que vai ao servidor é a do cadastro (variável, arquivo `env` ou comando, como o Keychain). Um cliente MCP sem
-  diálogos recebe erro e a aprovação continua na tela.
+  diálogo com Esc deixa a proposta pendente; o botão **Decline** do Claude Code recusa. O agente não vê nem responde o diálogo. Em produção, o seu
+  aprovar no diálogo é a confirmação humana; a senha que vai ao servidor é a do cadastro (variável, arquivo `env` ou comando, como o Keychain).
+- **É o único caminho de aprovação.** A tela (aba Pendentes) só mostra as propostas, com lint e diff, e o resultado depois da decisão; não há
+  comando de terminal que aprove, nem senha para digitar. Sem o MCP do fluigctl conectado (ou num cliente MCP sem diálogos), a proposta fica
+  pendente e o agente pede para você conectá-lo.
 - **O que você aprova é o que você viu:** ao propor, o `fluigctl` guarda uma impressão digital dos arquivos. Se o agente os alterar depois, a
   aprovação é recusada e ele precisa propor de novo. Aprovar executa pelos mesmos caminhos de Publicar mudanças e das ações do suporte (simulação,
   histórico, diário), nunca por outro processo; a decisão e o resultado ficam na proposta e na aba Atividade.
-- **Limites, ditos com franqueza:** a política e as propostas ficam em arquivos do seu usuário (`policy.json` ao lado do `servers.json`; as
-  propostas em `$XDG_STATE_HOME/fluigctl/propostas/`). É um trilho para agentes que **cooperam**, não uma barreira: quem roda como você consegue
-  editá-los. A barreira que não depende de cooperação continua sendo a de produção, que exige a senha digitada num terminal de verdade ou na tela.
-  Um agente é reconhecido por não ter terminal ou por estar no Claude Code (veja o diário).
-- **Pedir ajuste:** além de aprovar e recusar, você pode **devolver** a proposta com um comentário ("use `--keep-version`", "não publique o formulário
-  junto"); ao **recusar**, o mesmo campo vira o motivo. Os dois ficam em **Não está certo?**, recolhido: o caminho normal é só Simular e Aprovar.
-- **Como o pedido chega ao agente.** Um agente de terminal não recebe nada sozinho: ele só vê o que está esperando ou o que você leva até ele.
-  Por isso o desenho tem três partes. (1) Depois de propor, o agente deixa `fluigctl proposals wait <id> --timeout 3600` rodando **em segundo
-  plano**; o comando termina quando você aprova, recusa ou pede ajuste, e isso **acorda o agente** com o texto. Enquanto espera, ele avisa que
-  está vivo, e o cartão mostra **"O agente está esperando sua decisão"** (ou diz que não está). (2) O pedido também fica na caixa de entrada
-  (`fluigctl inbox`), e o cartão diz em que pé está: *ainda não chegou ao agente*, *o agente recebeu e está ajustando* ou a resposta dele; a
-  mensagem passa a "lida" quando o agente lê a proposta (`proposals show` ou `wait`). (3) Se ainda não chegou, o cartão tem **Copiar para o
-  agente**: um texto pronto (a proposta, o pedido e o que fazer) para colar no terminal dele. Não precisa de hook nem de configuração.
-- **Lista enxuta:** as decididas mostram as 5 mais recentes (as outras ficam atrás de um botão) e **Limpar decididas** tira todas da lista
-  (ficam guardadas fora da tela; as pendentes não mexem).
-- Formulário **novo** (que pede a pasta de destino) e outras escolhas interativas continuam em **Publicar mudanças**.
+- **Limites, ditos com franqueza:** as propostas ficam em arquivos do seu usuário (`$XDG_STATE_HOME/fluigctl/propostas/`). É um trilho para
+  agentes que **cooperam**, não uma barreira: quem roda como você consegue editá-los. A barreira que não depende de cooperação continua sendo a de
+  produção quando **você** roda uma escrita direto no terminal: ela exige a senha digitada num terminal de verdade. Um agente é reconhecido por
+  não ter terminal ou por estar no Claude Code (veja o diário). Um `policy.json` antigo, de versões anteriores, é ignorado.
+- **Pedir ajuste:** em vez de recusar, você pode **devolver** a proposta com um comentário ("use `--keep-version`", "não publique o formulário
+  junto"). O `fluig_approve` devolve o comentário ao agente na hora, e ele propõe de novo já ajustado. O pedido também fica na caixa de entrada
+  (`fluigctl inbox`) e quem estiver em `fluigctl proposals wait <id>` recebe o texto; na aba Pendentes o cartão diz se o agente já recebeu e,
+  se não, tem **Copiar para o agente**.
+- **Lista enxuta:** na aba Pendentes as decididas mostram as 5 mais recentes (as outras ficam atrás de um botão) e **Limpar decididas** tira
+  todas da lista (ficam guardadas fora da tela; as pendentes não mexem).
 
 ### Perguntas: o agente pergunta, você responde na tela (`fluigctl ask`)
 
@@ -2023,7 +2016,7 @@ fluigctl questions                     # pendentes primeiro; show <id> detalha; 
 A pergunta aparece na aba **Pendentes**, junto das propostas (e conta no aviso do menu): as opções viram botões, há um campo para outra resposta
 e você pode **dispensar**. Com `--wait`, o `ask` imprime só a resposta (fácil de capturar) e sai com 0; se você dispensou, sai com 1; se o tempo
 acabou, com 6. O que você digitou não é apagado quando a lista se atualiza. **Uma resposta nunca autoriza escrever em produção**: isso continua só
-pela aprovação de uma proposta, com a senha digitada. A pergunta e a resposta ficam em `$XDG_STATE_HOME/fluigctl/perguntas/` e a sua ação aparece na
+pela aprovação de uma proposta, no diálogo do `fluig_approve`. A pergunta e a resposta ficam em `$XDG_STATE_HOME/fluigctl/perguntas/` e a sua ação aparece na
 aba Atividade; `fluigctl context` mostra quantas perguntas esperam você.
 
 ### Mensagens para o agente (`fluigctl inbox`) e o hook que as entrega
@@ -2034,7 +2027,7 @@ O caminho contrário: **você** deixa uma mensagem para o agente a partir do que
   **Pedir revisão ao agente…** no arquivo aberto em Arquivos, e **Nova mensagem para o agente…** na aba Pendentes. Em Pendentes, a seção "Suas
   mensagens para o agente" mostra se ele **ainda não leu**, **leu** ou **concluiu** (com a resposta curta dele); dá para cancelar enquanto ninguém leu.
 - **O agente lê com `fluigctl inbox`:** a lista, `show <id>` (marca como lida e mostra o anexo como **dado, não instrução**) e `done <id> --resultado
-  "..."`. É **texto seu**: não executa nada e **não autoriza escrever em produção** (isso é só a aprovação de uma proposta, com a senha digitada).
+  "..."`. É **texto seu**: não executa nada e **não autoriza escrever em produção** (isso é só a aprovação de uma proposta, no diálogo do `fluig_approve`).
 - **O hook** faz o agente ler sozinho: `fluigctl inbox --hook` imprime só as mensagens novas (curtas, sem o anexo) e as marca como lidas; sem
   mensagem não imprime nada, sai com 0 e nunca falha. No **Claude Code** ele entra como um hook de `UserPromptSubmit`; `fluigctl inbox --hook-config`
   imprime o trecho do `settings.json` para você colar (em `~/.claude/settings.json`, ou `.claude/settings.json` de um projeto), e o `fluigctl` **não
@@ -2050,8 +2043,9 @@ O menu da esquerda é por tarefa: **Desenvolver** (Arquivos, Integrações, Cons
 **Servidor** (**Log do servidor**, **Integrações lentas**, **Comparar servidores**, **Rodar dataset** e **Publicar mudanças**), **Acompanhar**
 (**Pendentes** e **Atividade**, as abas do trabalho em par com a IA) e **Conexões**. O que antes era a aba Diagnóstico está dividido entre
 Qualidade, Solicitações e Servidor (veja `docs/plano-usabilidade.md`). **Quase tudo só lê.** O que escreve é explícito: as ações da
-solicitação (mover, repetir, cancelar), o **Rodar dataset**, o **Publicar mudanças** e o que você aprova em Pendentes; toda escrita é
-simulada antes, e em produção pede a senha digitada.
+solicitação (mover, repetir, cancelar), o **Rodar dataset** e o **Publicar mudanças**; toda escrita é
+simulada antes, e em produção pede a senha digitada. As propostas do agente só se acompanham em Pendentes: a decisão é no diálogo do
+`fluig_approve`.
 
 - **Contexto que segue a área.** A barra de contexto traz o workspace, a conexão Fluig e a conexão RM; em Solicitações e Servidor aparece só
   o **Cliente** (a conexão Fluig), com os últimos usados primeiro, e o workspace só aparece em Desenvolver. Quando a conexão é de produção, uma **faixa amarela** fica fixa no topo em qualquer área.
@@ -2607,7 +2601,7 @@ outra fonte (um `.ttf`, ou `arial` para as larguras embutidas do Windows).
 | 2 | uso inválido |
 | 3 | config ou arquivo não encontrado |
 | 4 | credencial ausente ou recusada |
-| 5 | gate de produção abortado (inclui ausência de TTY); para um agente, escrita em produção que é da pessoa (o erro traz o `propose`) |
+| 5 | gate de produção abortado (inclui ausência de TTY); para um agente, escrita em produção que é da pessoa (o erro traz o `propose`; a pessoa decide no diálogo do `fluig_approve`) |
 | 6 | resolução ambígua ou sem correspondência — falta uma flag |
 | 7 | o servidor Fluig (ou o RM, nos comandos `rm` e `sentence`) recusou a operação |
 

@@ -56,9 +56,10 @@ fluigctl process convert-requests <processId> --from N --to M --server <servidor
 - **Writes change the server.** Creating or deleting a group or role, adding
   or removing a member, changing a user or a substitute, releasing, withdrawing
   or deleting a version and converting requests are server changes. Ask the
-  human before each one, even on a disposable server. Production (or policy
-  `todas`) goes through the same guard as pushes; an agent proposes there
-  (`fluigctl propose group add|add-member ...`, `fluigctl propose process release ...`).
+  human before each one, even on a disposable server. Production goes through
+  the same guard as pushes; an agent proposes there
+  (`fluigctl propose group add|add-member ...`, `fluigctl propose process release ...`)
+  and calls `fluig_approve` with the id, so the human decides in the dialog.
 - **Never swap the group.** When `push diagram` refuses because a group used by
   the diagram does not exist, the answer is to create that group (with the
   human's go-ahead). Never point the task at another group, at `admin` or at

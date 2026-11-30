@@ -7,9 +7,7 @@ import { ErroFluigctl } from '../errors.js';
 import { detectarAtor } from '../diario.js';
 import { criarProposta, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { lerTarefa, marcarLida } from '../tarefas.js';
-import { arquivoDaPolitica, gravarPolitica, lerPolitica } from '../politica.js';
 import { itemDe } from '../web/mudancas.js';
-import { emitirJson, saidaJson } from '../saida-json.js';
 import { changedArtifacts, classificar, raizDoRepositorio, type Artefato } from './changed.js';
 
 export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagram|event|mechanism|widget|layout>] <caminho|processId>... --server <nome> [--desde <ref>] [--motivo "por quê"]
@@ -18,16 +16,13 @@ export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagr
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
   fluigctl propose group add-member <grupo> <login> --server <nome> [--motivo "por quê"]
   fluigctl propose process release <processId> --server <nome> [--motivo "por quê"]
-      em vez de escrever, deixa uma PROPOSTA para a pessoa aprovar na tela (fluigctl ui, aba Pendentes), que mostra o que muda, simula e, em
-      produção, pede a senha digitada. É o caminho de um agente em produção (e em qualquer servidor, se a política for "todas"). Guarda uma impressão
+      em vez de escrever, deixa uma PROPOSTA para a pessoa decidir. Quem leva a proposta até ela é a ferramenta fluig_approve do MCP do
+      fluigctl: simula, mostra o resultado num diálogo do cliente (Claude Code) e só executa se a pessoa aprovar; ela também pode recusar
+      ou pedir ajuste. É o caminho de um agente em produção (nos outros servidores ele escreve normalmente). Guarda uma impressão
       digital dos arquivos: se eles mudarem depois de propor, a aprovação é recusada e é preciso propor de novo. Sem o <tipo> no push, aceita vários
       caminhos de tipos diferentes na mesma proposta (executados na ordem de dependência) e também arquivos já commitados. Nada é enviado ao servidor
   fluigctl proposals [--todas] [--json] | show <id> | wait <id> [--timeout 600]
-      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada, falhou ou pediu ajuste; o texto do ajuste sai na tela). Rode o wait em segundo plano logo depois de propor: é assim que um pedido de ajuste da pessoa chega até você
-  fluigctl policy [--aprovacao producao|todas|nenhuma] [--json]
-      a política da pessoa para o que um agente faz sozinho. "producao" (padrão): em servidor de produção o agente só propõe e a pessoa
-      aprova na tela com a senha digitada; nos outros escreve como sempre. "todas": o agente propõe em qualquer servidor. "nenhuma": sem
-      proposta (em produção, só a recusa do portão). É um trilho para agentes que cooperam, não uma barreira`;
+      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada, falhou ou pediu ajuste; o texto do ajuste sai na tela). Rode o wait em segundo plano logo depois de propor: é assim que um pedido de ajuste da pessoa chega até você`;
 
 const TIPOS = ['dataset', 'form', 'process', 'diagram', 'event', 'mechanism', 'widget', 'layout'] as const;
 type TipoPushProposta = (typeof TIPOS)[number];
@@ -184,7 +179,7 @@ export function comandoPropose(argv: string[], cwd: string = process.cwd()): voi
   const json = argv.includes('--json');
   const p = proporViaArgs(argv, cwd);
   if (json) { console.log(JSON.stringify(p, null, 2)); return; }
-  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa: fluigctl ui → Pendentes (mostra o que muda, simula e, em produção, pede a senha digitada).\nPara saber a decisão (e receber um pedido de ajuste na hora), deixe rodando em SEGUNDO PLANO: fluigctl proposals wait ${p.id} --timeout 3600\n(ele termina quando a pessoa aprova, recusa ou pede ajuste, e acorda você com o texto; sem isso, a mensagem só chega se a pessoa a levar até você). Para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
+  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa, no diálogo do cliente MCP: chame a ferramenta fluig_approve com o id ${p.id} (ela simula, mostra o resultado e a pessoa aprova, recusa ou pede ajuste). Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config).\nO fluig_approve devolve a decisão (aprovada, recusada ou ajuste, com o comentário). Para acompanhar de outro processo: fluigctl proposals wait ${p.id} --timeout 3600; para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
 }
 
 export async function comandoProposals(argv: string[], deps: { esperar?: (ms: number) => Promise<void> } = {}): Promise<void> {
@@ -218,15 +213,3 @@ export async function comandoProposals(argv: string[], deps: { esperar?: (ms: nu
   console.log(mostradas.length ? mostradas.map(mostrar).join('\n') : 'Nenhuma proposta.');
 }
 
-export function comandoPolicy(argv: string[]): void {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { aprovacao: { type: 'string' } } });
-  if (positionals.length > 0) throw new ErroFluigctl('uso: fluigctl policy [--aprovacao producao|todas|nenhuma]', 2);
-  if (values.aprovacao !== undefined) {
-    if (values.aprovacao !== 'nenhuma' && values.aprovacao !== 'producao' && values.aprovacao !== 'todas') throw new ErroFluigctl('--aprovacao é producao, todas ou nenhuma', 2);
-    gravarPolitica({ aprovacao: values.aprovacao });
-  }
-  const p = lerPolitica();
-  if (saidaJson()) { emitirJson({ aprovacao: p.aprovacao, arquivo: arquivoDaPolitica() }); return; }
-  const explica = { producao: 'um agente propõe em produção e escreve nos outros servidores', todas: 'um agente não escreve em nenhum servidor: propõe', nenhuma: 'sem proposta: em produção um agente só recebe a recusa do portão' }[p.aprovacao];
-  console.log(`aprovacao: ${p.aprovacao} (${explica})\narquivo: ${arquivoDaPolitica()}`);
-}
