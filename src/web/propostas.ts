@@ -6,7 +6,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { raizDoRepositorio } from '../commands/changed.js';
 import { adicionarMembro, criarGrupo } from '../commands/group.js';
 import { liberarVersao } from '../commands/process-versions.js';
-import { registrar as registrarNoDiario } from '../diario.js';
+import { registrar as registrarNoDiario, type Ator } from '../diario.js';
 import { ErroFluigctl } from '../errors.js';
 import type { PromptSenha } from '../guard.js';
 import { lintarArquivo, type Achado } from '../lint/lint.js';
@@ -30,6 +30,8 @@ export interface PropostasDeps {
   adicionarMembro?: typeof adicionarMembro;
   liberarVersao?: typeof liberarVersao;
   agora?: () => number;
+  /** Quem decide no diário: a tela, ou a pessoa num diálogo do cliente MCP. */
+  ator?: Ator;
 }
 
 const fail = (status: number, message: string): never => { throw new ProjectError(status, message); };
@@ -83,7 +85,7 @@ export function propostasDaTela(mudancas: Executor, acoes: Acoes, settings?: Ret
     if (p.estado !== 'pendente') return fail(409, `Essa proposta já foi decidida (${p.estado}).`);
     return p;
   };
-  const diario = (p: Proposta, acao: string, estado: 'ok' | 'erro', mensagem: string): void => registrarNoDiario({ ator: 'tela', comando: `Proposta · ${acao}`, efeito: 'leitura', simulacao: false, servidor: p.servidor, projeto: p.projeto, args: p.id, estado, mensagem });
+  const diario = (p: Proposta, acao: string, estado: 'ok' | 'erro', mensagem: string): void => registrarNoDiario({ ator: deps.ator ?? 'tela', comando: `Proposta · ${acao}`, efeito: 'leitura', simulacao: false, servidor: p.servidor, projeto: p.projeto, args: p.id, estado, mensagem });
 
   return {
     /**
