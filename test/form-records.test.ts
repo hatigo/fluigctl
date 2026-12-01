@@ -73,8 +73,12 @@ function servidorDeMentira(e: Estado): Record<string, RotaResposta | ((r: Requis
     [BASE]: (req) => {
       if (req.method === 'POST') {
         const id = 200000 + e.cards.size;
-        const values = Object.fromEntries((JSON.parse(req.body) as { values: CampoRest[] }).values.map((v) => [v.fieldId, v.value ?? '']));
-        e.cards.set(id, { version: 1000, values, filhos: [] });
+        const enviados = (JSON.parse(req.body) as { values: CampoRest[] }).values;
+        const values = Object.fromEntries(enviados.filter((v) => !/___\d+$/.test(v.fieldId)).map((v) => [v.fieldId, v.value ?? '']));
+        // As linhas do corpo (tableid___N + campo___N) viram linhas, como o /childrens as devolve.
+        const ns = [...new Set(enviados.map((v) => /___(\d+)$/.exec(v.fieldId)?.[1]).filter((n): n is string => !!n))];
+        const filhos = ns.map((n) => linha(enviados.find((v) => v.fieldId === `tableid___${n}`)?.value ?? '', Number(n), Object.fromEntries(enviados.filter((v) => v.fieldId.endsWith(`___${n}`) && !v.fieldId.startsWith('tableid___')).map((v) => [v.fieldId.replace(/___\d+$/, ''), v.value ?? '']))));
+        e.cards.set(id, { version: 1000, values, filhos });
         return json(cardJson(id));
       }
       const q = new URL(req.url, 'http://x').searchParams;
@@ -195,7 +199,7 @@ test('agrupar: sem tableId solto, vale o tableid___N; sem rowId, o sufixo', () =
 test('create: dry-run e nome errado não escrevem; o real confere relendo', async (t) => {
   const e = estadoBase();
   const { o, escritas } = await montar(t, e);
-  assert.deepEqual(await criarRegistro(o, DOC, { tpSol: 'x' }, true), { documentId: DOC, campos: { tpSol: 'x' } });
+  assert.deepEqual(await criarRegistro(o, DOC, { tpSol: 'x' }, true), { documentId: DOC, campos: { tpSol: 'x' }, linhas: {} });
   await assert.rejects(criarRegistro(o, DOC, { tpsol: 'x' }, false), (x: unknown) => x instanceof ErroFluigctl && x.codigo === 6);
   await assert.rejects(criarRegistro(o, DOC, { 'txt_valorUtil___1': '1' }, false), (x: unknown) => x instanceof ErroFluigctl && x.codigo === 2 && /linha pai-filho/.test(x.message));
   await assert.rejects(criarRegistro(o, DOC, {}, false), (x: unknown) => x instanceof ErroFluigctl && x.codigo === 2);
@@ -203,6 +207,25 @@ test('create: dry-run e nome errado não escrevem; o real confere relendo', asyn
   const r = await criarRegistro(o, DOC, { tpSol: 'novo', processo: '1' }, false);
   assert.equal(r.cardId, 200001);
   assert.deepEqual(JSON.parse(escritas()[0]!.body), { values: [{ fieldId: 'tpSol', value: 'novo' }, { fieldId: 'processo', value: '1' }] });
+});
+
+test('create com linhas pai-filho: vão no corpo do POST como tableid___N e campo___N, numeradas no registro todo, e são relidas', async (t) => {
+  const e = estadoBase();
+  const { o, escritas } = await montar(t, e);
+  const r = await criarRegistro(o, DOC, { tpSol: 'novo' }, false, [
+    { tableId: 'dadosrateio', linhas: [{ txt_codrecurso: 'A', txt_valorUtil: '1,00' }, { txt_codrecurso: 'B', txt_valorUtil: '2,00' }] },
+    { tableId: 'itens', linhas: [{ txt_codrecurso: 'X' }] },
+  ]);
+  assert.deepEqual(r.linhas, { dadosrateio: 2, itens: 1 });
+  assert.equal(escritas().length, 1, 'um POST só');
+  assert.deepEqual(JSON.parse(escritas()[0]!.body), { values: [
+    { fieldId: 'tpSol', value: 'novo' },
+    { fieldId: 'tableid___1', value: 'dadosrateio' }, { fieldId: 'txt_codrecurso___1', value: 'A' }, { fieldId: 'txt_valorUtil___1', value: '1,00' },
+    { fieldId: 'tableid___2', value: 'dadosrateio' }, { fieldId: 'txt_codrecurso___2', value: 'B' }, { fieldId: 'txt_valorUtil___2', value: '2,00' },
+    { fieldId: 'tableid___3', value: 'itens' }, { fieldId: 'txt_codrecurso___3', value: 'X' },
+  ] });
+  const lido = await verRegistro(o, DOC, r.cardId!);
+  assert.deepEqual(lido.tabelas!.map((tb) => [tb.tableId, tb.linhas.length]), [['dadosrateio', 2], ['itens', 1]]);
 });
 
 test('create em produção: senha digitada errada não escreve (5)', async (t) => {

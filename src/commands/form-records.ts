@@ -40,7 +40,20 @@ import { erroDoRest, lerCampo } from './request.js';
  *   e as manda junto, guarda o registro de antes num arquivo e confere depois que as linhas continuam lá;
  * - os eventos do formulário (displayFields, validateForm etc.) NÃO rodam por este caminho: os dados entram como
  *   enviados, sem crítica.
+ *
+ * Linhas pai-filho na escrita: vão no mesmo corpo do pai, cada linha com `tableid___N` (o nome da tabela) e os campos com
+ * o mesmo `___N` — o formato que o `/childrens` devolve e que o PUT aceita (é assim que o update as preserva). O `___N`
+ * é do registro inteiro, não da tabela: numeram-se as linhas de todas as tabelas em sequência. O POST de criação não é
+ * documentado para linhas; se o servidor criar o registro sem elas, elas vão num PUT logo em seguida, e o registro só
+ * conta como criado quando a releitura do `/childrens` traz as linhas como foram enviadas.
  */
+
+export const USO_COPY = `  fluigctl form records copy --from <servidor> --from-form <id|nome> --to <servidor> --to-form <id|nome> [--where campo=valor]...
+                              [--key campo] [--dry-run] [--json]
+      copia os registros de um formulário para outro (de homolog para produção, por exemplo), com as linhas pai-filho e sem os
+      campos de sistema; os nomes de campo são conferidos no destino antes. --key campo pula (e lista) os registros cujo valor
+      desse campo já existe no destino: rodar de novo não duplica. --dry-run mostra o que seria criado (cada registro e as
+      linhas por tabela). Um agente não copia para produção: propõe com fluigctl propose form records copy (mesmas flags)`;
 
 export const USO_FORM_RECORDS = `  fluigctl form fields <documentId|pasta|nome> --server <nome> [--json]
       os nomes de campo válidos do formulário (SOAP getFormFields), inclusive os das tabelas pai-filho, sem o ___N.
@@ -58,7 +71,11 @@ export const USO_FORM_RECORDS = `  fluigctl form fields <documentId|pasta|nome> 
       escrevem no formulário pelo porteiro de produção, conferindo os nomes de campo antes e relendo o servidor depois.
       Os eventos do formulário (displayFields, validateForm) NÃO rodam por aqui: os dados entram como enviados.
       O update só muda os campos dados e reenvia as linhas pai-filho (o PUT da API apaga as que não vão no corpo); o
-      registro de antes fica em ~/.local/state/fluigctl/form-records/. Linhas pai-filho não se escrevem por aqui`;
+      registro de antes fica em ~/.local/state/fluigctl/form-records/.
+      Linhas pai-filho vão no --fields-file: {"campo":"valor","tabela":[{"campoDaLinha":"v"},...]} (lista = linhas da tabela)
+      ou a própria saída de form records show --json (campos de sistema são descartados). No create, as linhas entram
+      com o registro; no update, a tabela dada SUBSTITUI as linhas dela e as outras tabelas continuam como estão
+${USO_COPY}`;
 
 /** Um par `fieldId`/`value` da REST v2 (no SOAP é `field`/`value`). */
 export interface CampoRest {
@@ -124,6 +141,55 @@ const MAX_PAGINAS = 1000;
 const SUFIXO = /___(\d+)$/;
 /** Campos de controle que o Fluig põe em cada linha pai-filho; o modo humano os esconde, o --json mostra. */
 const CONTROLE_DA_LINHA = /^(cardid|companyid|documentid|masterid|tableid|version|anonymization_.*)$/i;
+/** Campos que o Fluig preenche sozinho (no pai e em cada linha): numa cópia ou num registro novo eles não vão. */
+export const CAMPO_DE_SISTEMA = /^(companyid|masterid|documentid|cardid|version|tableid|rowid|anonymization_.*|metadata#.*)$/i;
+const NOME_DE_TABELA = /^[A-Za-z_][\w-]{0,99}$/;
+
+/** Uma tabela pai-filho a escrever: as linhas na ordem em que vão, só os campos do formulário (sem `___N`). */
+export interface TabelaNova {
+  tableId: string;
+  linhas: Array<Record<string, string>>;
+}
+
+/** Tira os campos de sistema (os que o servidor preenche) de um registro ou de uma linha. */
+export function semSistema(campos: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(campos).filter(([k]) => !CAMPO_DE_SISTEMA.test(k)));
+}
+
+/** As linhas lidas (`show`) como tabelas para escrever: sem campos de sistema, na ordem de rowId. */
+export function tabelasParaEscrever(tabelas: Tabela[]): TabelaNova[] {
+  return tabelas.filter((t) => t.linhas.length > 0).map((t) => ({ tableId: t.tableId, linhas: t.linhas.map((l) => semSistema(l.campos)) }));
+}
+
+/** As linhas no corpo da REST: `tableid___N` e `campo___N`, numeradas em sequência a partir de `inicio` (o N é do registro, não da tabela). */
+export function valoresDasLinhas(tabelas: TabelaNova[], inicio = 1): CampoRest[] {
+  const valores: CampoRest[] = [];
+  let n = inicio;
+  for (const t of tabelas) {
+    for (const linha of t.linhas) {
+      valores.push({ fieldId: `tableid___${n}`, value: t.tableId });
+      for (const [k, v] of Object.entries(linha)) valores.push({ fieldId: `${k}___${n}`, value: v });
+      n++;
+    }
+  }
+  return valores;
+}
+
+/** O que falta no servidor em relação às tabelas enviadas: contagem por tabela e, linha a linha, os valores. */
+export function diferencasDasLinhas(enviadas: TabelaNova[], lidas: Tabela[]): string[] {
+  const problemas: string[] = [];
+  for (const t of enviadas) {
+    const lida = lidas.find((x) => x.tableId === t.tableId)?.linhas ?? [];
+    if (lida.length !== t.linhas.length) { problemas.push(`${t.tableId}: ${t.linhas.length} linha(s) enviada(s), ${lida.length} no servidor`); continue; }
+    t.linhas.forEach((linha, i) => {
+      const errados = Object.entries(linha).filter(([k, v]) => (lida[i]!.campos[k] ?? '') !== v).map(([k]) => k);
+      if (errados.length) problemas.push(`${t.tableId} linha ${i + 1}: ${errados.join(', ')} diferente(s)`);
+    });
+  }
+  return problemas;
+}
+
+export const contarTabelas = (tabelas: TabelaNova[]): Record<string, number> => Object.fromEntries(tabelas.map((t) => [t.tableId, t.linhas.length]));
 
 function cardAusente(texto: string, status: number): string | undefined {
   try {
@@ -387,32 +453,76 @@ export async function tabelasDaSolicitacao(o: OpcoesRegistros, id: number): Prom
   return alvo && agruparLinhas(await linhasDoCard(o, alvo.documentId, alvo.cardId));
 }
 
-/** `campo=valor` da linha de comando, mais um JSON plano de `--fields-file`; o `--field` ganha. */
-export function juntarCampos(doArquivo: unknown, campos: Array<[string, string]>): Record<string, string> {
+const textoDoCampo = (k: string, v: unknown, onde: string): string => {
+  if (v !== null && typeof v === 'object') throw new ErroFluigctl(`${onde}: o campo "${k}" não é texto nem número`, 2);
+  return v === null || v === undefined ? '' : String(v);
+};
+
+function linhaDoArquivo(tabela: string, linha: unknown, i: number): Record<string, string> {
+  if (!linha || typeof linha !== 'object' || Array.isArray(linha)) throw new ErroFluigctl(`--fields-file: a linha ${i + 1} da tabela ${tabela} não é um objeto {"campo":"valor"}`, 2);
+  // A saída do show traz {rowId, campos}; uma linha escrita à mão é o próprio objeto de campos.
+  const o = linha as Record<string, unknown>;
+  const campos = o['campos'] && typeof o['campos'] === 'object' && !Array.isArray(o['campos']) ? (o['campos'] as Record<string, unknown>) : o;
+  return semSistema(Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, textoDoCampo(k, v, `--fields-file (tabela ${tabela})`)])));
+}
+
+/**
+ * `campo=valor` da linha de comando, mais o `--fields-file`; o `--field` ganha. O arquivo é um objeto plano (`{"campo":"valor"}`, e
+ * uma lista de objetos é uma tabela pai-filho: `{"tabela":[{"campo":"v"}]}`) ou a saída de `form records show --json` (`campos` e
+ * `tabelas`). Campos de sistema (companyid, cardid, version, tableid, anonymization_*...) são descartados.
+ */
+export function juntarEntrada(doArquivo: unknown, campos: Array<[string, string]>): { campos: Record<string, string>; tabelas: TabelaNova[] } {
   const saida: Record<string, string> = {};
+  const tabelas: TabelaNova[] = [];
   if (doArquivo !== undefined) {
-    if (doArquivo === null || typeof doArquivo !== 'object' || Array.isArray(doArquivo)) throw new ErroFluigctl('--fields-file: use um objeto JSON plano {"campo":"valor"}', 2);
-    for (const [k, v] of Object.entries(doArquivo)) {
-      if (v !== null && typeof v === 'object') throw new ErroFluigctl(`--fields-file: o campo "${k}" não é texto nem número`, 2);
-      saida[k] = v === null ? '' : String(v);
+    if (doArquivo === null || typeof doArquivo !== 'object' || Array.isArray(doArquivo)) throw new ErroFluigctl('--fields-file: use um objeto JSON ({"campo":"valor","tabela":[{...}]}) ou a saída de form records show --json', 2);
+    const o = doArquivo as Record<string, unknown>;
+    const doShow = o['campos'] !== null && typeof o['campos'] === 'object' && !Array.isArray(o['campos']);
+    const pai = doShow ? (o['campos'] as Record<string, unknown>) : o;
+    for (const [k, v] of Object.entries(pai)) {
+      if (Array.isArray(v)) { tabelas.push({ tableId: k, linhas: v.map((l, i) => linhaDoArquivo(k, l, i)) }); continue; }
+      if (CAMPO_DE_SISTEMA.test(k)) continue;
+      saida[k] = textoDoCampo(k, v, '--fields-file');
+    }
+    if (doShow && o['tabelas'] !== undefined) {
+      if (!Array.isArray(o['tabelas'])) throw new ErroFluigctl('--fields-file: "tabelas" deve ser a lista do form records show --json', 2);
+      for (const t of o['tabelas'] as unknown[]) {
+        const tb = t as { tableId?: unknown; linhas?: unknown };
+        if (!tb || typeof tb.tableId !== 'string' || !Array.isArray(tb.linhas)) throw new ErroFluigctl('--fields-file: cada item de "tabelas" tem tableId e linhas', 2);
+        tabelas.push({ tableId: tb.tableId, linhas: tb.linhas.map((l, i) => linhaDoArquivo(tb.tableId as string, l, i)) });
+      }
     }
   }
   for (const [k, v] of campos) saida[k] = v;
-  return saida;
+  return { campos: saida, tabelas };
 }
 
-async function prepararEscrita(o: OpcoesRegistros, documentId: number, campos: Record<string, string>, comando: string): Promise<void> {
+/** Só os campos do pai (sem tabelas); continua para quem já usava. */
+export function juntarCampos(doArquivo: unknown, campos: Array<[string, string]>): Record<string, string> {
+  return juntarEntrada(doArquivo, campos).campos;
+}
+
+async function prepararEscrita(o: OpcoesRegistros, documentId: number, campos: Record<string, string>, comando: string, tabelas: TabelaNova[] = []): Promise<void> {
   const nomes = Object.keys(campos);
-  if (nomes.length === 0) throw new ErroFluigctl(`${comando}: diga os campos com --field campo=valor (ou --fields-file)`, 2);
+  if (nomes.length === 0 && tabelas.length === 0) throw new ErroFluigctl(`${comando}: diga os campos com --field campo=valor (ou --fields-file)`, 2);
   const filhos = nomes.filter((n) => SUFIXO.test(n));
   if (filhos.length > 0) {
     throw new ErroFluigctl(
-      `${comando}: ${filhos.join(', ')} é campo de linha pai-filho, e este comando não escreve linhas (a API pede uma chamada por linha e o PUT apaga as que não vão). ` +
-        'Para testar um processo com tabela, use request start/move com campo___N',
+      `${comando}: ${filhos.join(', ')} é campo de linha pai-filho com o ___N; as linhas vão no --fields-file como lista ` +
+        '({"tabela":[{"campo":"valor"}]}), e o fluigctl numera e diz a tabela de cada uma',
       2,
     );
   }
-  await conferirCampos(o, documentId, nomes, comando);
+  const repetidas = tabelas.map((t) => t.tableId).filter((t, i, a) => a.indexOf(t) !== i);
+  if (repetidas.length) throw new ErroFluigctl(`${comando}: a tabela ${repetidas[0]} aparece duas vezes`, 2);
+  for (const t of tabelas) {
+    if (!NOME_DE_TABELA.test(t.tableId)) throw new ErroFluigctl(`${comando}: "${t.tableId}" não é nome de tabela pai-filho`, 2);
+    for (const linha of t.linhas) {
+      const ruim = Object.keys(linha).find((k) => SUFIXO.test(k) || CAMPO_DE_SISTEMA.test(k));
+      if (ruim) throw new ErroFluigctl(`${comando}: na tabela ${t.tableId}, "${ruim}" não vai numa linha (sem ___N e sem campos de sistema)`, 2);
+    }
+  }
+  await conferirCampos(o, documentId, [...nomes, ...tabelas.flatMap((t) => t.linhas.flatMap((l) => Object.keys(l)))], comando);
 }
 
 /** O que mudou: só os campos cujo valor no servidor é diferente. */
@@ -426,27 +536,52 @@ export interface ResultadoCriar {
   documentId: number;
   cardId?: number;
   campos: Record<string, string>;
+  /** Linhas pai-filho por tabela (enviadas e, sem dry-run, conferidas no servidor). */
+  linhas: Record<string, number>;
 }
 
-export async function criarRegistro(o: OpcoesRegistros, documentId: number, campos: Record<string, string>, dryRun: boolean): Promise<ResultadoCriar> {
-  await prepararEscrita(o, documentId, campos, 'form records create');
-  if (dryRun) return { documentId, campos };
-  await confirmProduction(o.server, o.senha, `criar um registro no formulário ${documentId}`, o.prompt);
-  const card = await porta(o).criar(documentId, Object.entries(campos).map(([fieldId, value]) => ({ fieldId, value })));
+export async function criarRegistro(o: OpcoesRegistros, documentId: number, campos: Record<string, string>, dryRun: boolean, tabelas: TabelaNova[] = []): Promise<ResultadoCriar> {
+  await prepararEscrita(o, documentId, campos, 'form records create', tabelas);
+  if (dryRun) return { documentId, campos, linhas: contarTabelas(tabelas) };
+  const linhas = tabelas.reduce((n, t) => n + t.linhas.length, 0);
+  await confirmProduction(o.server, o.senha, `criar um registro no formulário ${documentId}${linhas ? ` com ${linhas} linha(s) pai-filho` : ''}`, o.prompt);
+  const cardId = await criarSemPorteiro(o, documentId, campos, tabelas);
+  return { documentId, cardId, campos, linhas: contarTabelas(tabelas) };
+}
+
+/**
+ * Cria e confere um registro, sem perguntar a senha de produção (quem chama já passou pelo porteiro uma vez, para todos).
+ * As linhas vão no corpo do POST; se o servidor criar sem elas, vão num PUT; o registro só vale com as linhas relidas iguais.
+ */
+export async function criarSemPorteiro(o: OpcoesRegistros, documentId: number, campos: Record<string, string>, tabelas: TabelaNova[] = []): Promise<number> {
+  const doPai = Object.entries(campos).map(([fieldId, value]) => ({ fieldId, value }));
+  const dasLinhas = valoresDasLinhas(tabelas);
+  const card = await porta(o).criar(documentId, [...doPai, ...dasLinhas]);
   const cardId = Number(card.cardId);
   if (!Number.isInteger(cardId) || cardId <= 0) throw new ErroFluigctl(`o servidor não devolveu o número do registro criado no formulário ${documentId}`, 7);
   const lido = paraCampos((await lerCard(o, documentId, cardId)).values);
   const diferentes = Object.entries(campos).filter(([k, v]) => lido[k] !== v).map(([k]) => k);
   if (diferentes.length) throw new ErroFluigctl(`o registro ${cardId} foi criado, mas o servidor não gravou ${diferentes.join(', ')} como enviado`, 7);
-  return { documentId, cardId, campos };
+  if (dasLinhas.length === 0) return cardId;
+  const cruas = await linhasDoCard(o, documentId, cardId);
+  let problemas = diferencasDasLinhas(tabelas, agruparLinhas(cruas));
+  if (problemas.length && cruas.length === 0) {
+    // O POST ignorou as linhas: o PUT com elas no corpo é o caminho conferido (o mesmo que preserva as linhas no update).
+    await porta(o).atualizar(documentId, cardId, dasLinhas);
+    problemas = diferencasDasLinhas(tabelas, agruparLinhas(await linhasDoCard(o, documentId, cardId)));
+  }
+  if (problemas.length) throw new ErroFluigctl(`o registro ${cardId} foi criado no formulário ${documentId}, mas as linhas pai-filho não ficaram como enviadas (${problemas.slice(0, 5).join('; ')}). Confira com form records show ${documentId} ${cardId}`, 7);
+  return cardId;
 }
 
 export interface ResultadoAtualizar {
   documentId: number;
   cardId: number;
   mudancas: Mudanca[];
-  /** Linhas pai-filho que vão de volta no PUT, por tabela. */
+  /** Linhas pai-filho que vão de volta no PUT, por tabela (as substituídas, com a contagem nova). */
   linhas: Record<string, number>;
+  /** Tabelas cujas linhas o update substitui: antes → depois. */
+  tabelasTrocadas: Array<{ tableId: string; antes: number; depois: number }>;
   versaoAntes: number;
   versaoDepois?: number;
   /** Onde ficou o registro de antes (campos e linhas), em JSON. */
@@ -470,8 +605,20 @@ function guardarCopia(o: OpcoesRegistros, documentId: number, card: CardRest, li
 
 const contarLinhas = (tabelas: Tabela[]) => Object.fromEntries(tabelas.map((t) => [t.tableId, t.linhas.length]));
 
-export async function atualizarRegistro(o: OpcoesRegistros, documentId: number, cardId: number, campos: Record<string, string>, dryRun: boolean): Promise<ResultadoAtualizar> {
-  await prepararEscrita(o, documentId, campos, 'form records update');
+/** A tabela de uma linha crua do `/childrens`: o `tableId` solto ou o `tableid___N`. */
+function tabelaDaLinha(item: { values?: CampoRest[] }): string {
+  const v = item.values ?? [];
+  return valor(v.find((x) => x.fieldId === 'tableId')?.value) || valor(v.find((x) => /^tableid___\d+$/i.test(x.fieldId))?.value);
+}
+
+const iguaisAsLinhas = (a: Array<Record<string, string>>, b: Array<Record<string, string>>): boolean =>
+  a.length === b.length && a.every((l, i) => {
+    const m = b[i]!;
+    return [...new Set([...Object.keys(l), ...Object.keys(m)])].every((k) => (l[k] ?? '') === (m[k] ?? ''));
+  });
+
+export async function atualizarRegistro(o: OpcoesRegistros, documentId: number, cardId: number, campos: Record<string, string>, dryRun: boolean, tabelas: TabelaNova[] = []): Promise<ResultadoAtualizar> {
+  await prepararEscrita(o, documentId, campos, 'form records update', tabelas);
   const card = await lerCard(o, documentId, cardId);
   const atuais = paraCampos(card.values);
   const mudancas = Object.entries(campos)
@@ -479,22 +626,32 @@ export async function atualizarRegistro(o: OpcoesRegistros, documentId: number, 
     .map(([campo, depois]) => ({ campo, antes: atuais[campo] ?? '', depois }));
   const linhasCruas = await linhasDoCard(o, documentId, cardId);
   const antes = agruparLinhas(linhasCruas);
-  const base = { documentId, cardId, mudancas, linhas: contarLinhas(antes), versaoAntes: Number(card.version ?? 0) };
-  if (dryRun || mudancas.length === 0) return base;
+  const trocadas = tabelas
+    .filter((t) => !iguaisAsLinhas(t.linhas, (antes.find((x) => x.tableId === t.tableId)?.linhas ?? []).map((l) => semSistema(l.campos))))
+    .map((t) => ({ tableId: t.tableId, antes: antes.find((x) => x.tableId === t.tableId)?.linhas.length ?? 0, depois: t.linhas.length }));
+  const novas = tabelas.filter((t) => trocadas.some((x) => x.tableId === t.tableId));
+  const linhas = { ...contarLinhas(antes), ...contarTabelas(novas) };
+  const base = { documentId, cardId, mudancas, linhas, tabelasTrocadas: trocadas, versaoAntes: Number(card.version ?? 0) };
+  if (dryRun || (mudancas.length === 0 && trocadas.length === 0)) return base;
 
   await confirmProduction(o.server, o.senha, `atualizar o registro ${cardId} do formulário ${documentId}`, o.prompt);
   const copia = guardarCopia(o, documentId, card, linhasCruas);
-  // O PUT apaga as linhas pai-filho que não vão no corpo: elas vão junto, como o /childrens as devolveu (é a receita
-  // conferida no Fluiggers). O que vai do pai é só o que muda; o resto o servidor mantém.
+  // O PUT apaga as linhas pai-filho que não vão no corpo: as que ficam vão junto, como o /childrens as devolveu (é a receita
+  // conferida no Fluiggers); as das tabelas trocadas saem e entram as novas, numeradas depois da maior linha que já existe.
+  // O que vai do pai é só o que muda; o resto o servidor mantém.
+  const mantidas = linhasCruas.filter((l) => !novas.some((t) => t.tableId === tabelaDaLinha(l)));
+  const maior = antes.flatMap((t) => t.linhas.map((l) => l.rowId)).reduce((m, n) => Math.max(m, n), 0);
   const valores: CampoRest[] = [
     ...mudancas.map((m) => ({ fieldId: m.campo, value: m.depois })),
-    ...linhasCruas.flatMap((l) => l.values ?? []),
+    ...mantidas.flatMap((l) => l.values ?? []),
+    ...valoresDasLinhas(novas, maior + 1),
   ];
   const resposta = await porta(o).atualizar(documentId, cardId, valores);
 
   const depois = await verRegistro(o, documentId, cardId);
   const naoGravados = mudancas.filter((m) => depois.campos[m.campo] !== m.depois).map((m) => m.campo);
   const perdidas = antes
+    .filter((t) => !novas.some((x) => x.tableId === t.tableId))
     .map((t) => ({ tableId: t.tableId, antes: t.linhas.length, depois: depois.tabelas?.find((d) => d.tableId === t.tableId)?.linhas.length ?? 0 }))
     .filter((t) => t.depois < t.antes);
   if (perdidas.length) {
@@ -504,6 +661,8 @@ export async function atualizarRegistro(o: OpcoesRegistros, documentId: number, 
       7,
     );
   }
+  const trocaErrada = diferencasDasLinhas(novas, depois.tabelas ?? []);
+  if (trocaErrada.length) throw new ErroFluigctl(`o servidor atualizou o registro ${cardId}, mas as linhas trocadas não ficaram como enviadas (${trocaErrada.slice(0, 5).join('; ')}). O registro de antes está em ${copia}`, 7);
   if (naoGravados.length) throw new ErroFluigctl(`o servidor respondeu ao update do registro ${cardId}, mas não gravou ${naoGravados.join(', ')}. O registro de antes está em ${copia}`, 7);
   return { ...base, versaoDepois: Number(resposta.version ?? depois.versao) || depois.versao, copia };
 }
@@ -647,22 +806,25 @@ export async function comandoFormRecords(argv: string[], opcoesDe: (server: Serv
     return saida(r, () => (dry ? `[dry-run] apagaria do formulário ${documentId} em ${onde}: ${lista} (conferidos no servidor). Nada foi enviado.` : `apagado(s) do formulário ${documentId}: ${lista} (conferido no servidor)`));
   }
 
-  const campos = juntarCampos(values['fields-file'] === undefined ? undefined : lerArquivoDeCampos(values['fields-file']), (values.field ?? []).map(lerCampo));
+  const { campos, tabelas } = juntarEntrada(values['fields-file'] === undefined ? undefined : lerArquivoDeCampos(values['fields-file']), (values.field ?? []).map(lerCampo));
   const aviso = 'os eventos do formulário (displayFields, validateForm) não rodam por este caminho: os dados entram sem crítica';
+  const porTabela = (l: Record<string, number>) => Object.entries(l).map(([t, n]) => `${t}: ${n}`).join(', ');
   if (sub === 'create') {
     if (positionals.length !== 1) throw new ErroFluigctl(uso, 2);
-    const r = await criarRegistro(o, documentId, campos, dry);
+    const r = await criarRegistro(o, documentId, campos, dry, tabelas);
     if (!values.json) console.error(`aviso: ${aviso}`);
-    return saida(r, () => (dry ? `[dry-run] criaria um registro no formulário ${documentId} em ${onde} com ${Object.keys(campos).length} campo(s) (nomes conferidos). Nada foi enviado.` : `registro ${r.cardId} criado no formulário ${documentId} (conferido no servidor)`));
+    const comLinhas = tabelas.length ? ` e linhas pai-filho (${porTabela(r.linhas)})` : '';
+    return saida(r, () => (dry ? `[dry-run] criaria um registro no formulário ${documentId} em ${onde} com ${Object.keys(campos).length} campo(s)${comLinhas} (nomes conferidos). Nada foi enviado.` : `registro ${r.cardId} criado no formulário ${documentId}${comLinhas} (conferido no servidor)`));
   }
   if (positionals.length !== 2) throw new ErroFluigctl(uso, 2);
-  const r = await atualizarRegistro(o, documentId, inteiro(positionals[1], 'cardId'), campos, dry);
+  const r = await atualizarRegistro(o, documentId, inteiro(positionals[1], 'cardId'), campos, dry, tabelas);
   if (!values.json) console.error(`aviso: ${aviso}`);
   return saida(r, () => {
-    const linhasPaiFilho = Object.entries(r.linhas).map(([t, n]) => `${t}: ${n}`).join(', ');
+    const linhasPaiFilho = porTabela(r.linhas);
     const mudancas = r.mudancas.map((m) => `  ${limpo(m.campo)}: "${limpo(m.antes)}" → "${limpo(m.depois)}"`);
-    if (r.mudancas.length === 0) return `o registro ${r.cardId} já tem esses valores; nada foi enviado`;
-    if (dry) return [`[dry-run] o registro ${r.cardId} (versão ${r.versaoAntes}) mudaria:`, ...mudancas, linhasPaiFilho ? `  e as linhas pai-filho iriam junto (${linhasPaiFilho})` : '', 'Nada foi enviado.'].filter(Boolean).join('\n');
-    return [`registro ${r.cardId} atualizado (versão ${r.versaoAntes} → ${r.versaoDepois}, conferido no servidor):`, ...mudancas, linhasPaiFilho ? `  linhas pai-filho mantidas (${linhasPaiFilho})` : '', `  o registro de antes ficou em ${r.copia}`].filter(Boolean).join('\n');
+    const trocas = r.tabelasTrocadas.map((t) => `  tabela ${limpo(t.tableId)}: ${t.antes} → ${t.depois} linha(s) (substituídas)`);
+    if (r.mudancas.length === 0 && r.tabelasTrocadas.length === 0) return `o registro ${r.cardId} já tem esses valores; nada foi enviado`;
+    if (dry) return [`[dry-run] o registro ${r.cardId} (versão ${r.versaoAntes}) mudaria:`, ...mudancas, ...trocas, linhasPaiFilho ? `  e as linhas pai-filho iriam junto (${linhasPaiFilho})` : '', 'Nada foi enviado.'].filter(Boolean).join('\n');
+    return [`registro ${r.cardId} atualizado (versão ${r.versaoAntes} → ${r.versaoDepois}, conferido no servidor):`, ...mudancas, ...trocas, linhasPaiFilho ? `  linhas pai-filho no registro (${linhasPaiFilho})` : '', `  o registro de antes ficou em ${r.copia}`].filter(Boolean).join('\n');
   });
 }
