@@ -137,7 +137,8 @@ form's documentId on the target server.
 ### New feature in production (proposal with creation flags)
 
 An agent never pushes to production; it proposes, and the human approves in the
-`fluig_approve` dialog. That includes creating artifacts that do not exist on
+`fluig_approve` dialog (an Approve/Decline card; Decline returns `recusada`:
+ask in the chat what to change before proposing again). That includes creating artifacts that do not exist on
 the server yet: `fluigctl propose push` accepts the same creation and version
 flags as the direct push, stores them in the proposal, shows them in
 `fluigctl proposals show` and in the dialog ("CRIAR formulário formX na pasta
