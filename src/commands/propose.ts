@@ -2,13 +2,16 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { relative, resolve, sep, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { loadConfig, resolveServer } from '../config.js';
+import { loadConfig, resolvePassword, resolveServer } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { detectarAtor } from '../diario.js';
-import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { promptPassword } from '../prompt.js';
+import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { lerTarefa, marcarLida } from '../tarefas.js';
 import { itemDe } from '../web/mudancas.js';
 import { changedArtifacts, classificar, raizDoRepositorio, type Artefato } from './changed.js';
+import { digitalDaCopia, lerParaCopia, type OpcoesDe } from './form-records-copy.js';
+import { resolverFormulario } from './form-records.js';
 
 export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagram|event|mechanism|widget|layout>] <caminho|processId>... --server <nome> [--desde <ref>] [--motivo "por quê"]
       [opções do artefato, as mesmas do push direto, guardadas na proposta e executadas como estão:]
@@ -24,6 +27,11 @@ export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagr
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
   fluigctl propose group add-member <grupo> <login> --server <nome> [--motivo "por quê"]
   fluigctl propose process release <processId> --server <nome> [--motivo "por quê"]
+  fluigctl propose form records copy --from <servidor> --from-form <id|nome> --to <destino> --to-form <id|nome> [--where campo=valor]...
+                              [--key campo] [--motivo "por quê"]   (--server <destino> vale como --to)
+      lê AGORA os registros da origem (com as linhas pai-filho, sem campos de sistema) e os guarda na proposta com uma impressão
+      digital: o que a pessoa aprova é o que vai ser criado no destino, mesmo que a origem mude. A simulação do fluig_approve confere
+      os campos no destino e lista os que seriam pulados pela --key (já existem); aprovada, cria e confere relendo cada registro
       em vez de escrever, deixa uma PROPOSTA para a pessoa decidir. Quem leva a proposta até ela é a ferramenta fluig_approve do MCP do
       fluigctl: simula, mostra o resultado num diálogo do cliente (Claude Code, T3 Code) e só executa se a pessoa aprovar (um cartão
       Aprovar/Recusar; para pedir ajuste, ela recusa e fala com o agente no chat). É o caminho de um agente em produção (nos outros
@@ -239,12 +247,68 @@ export function proporViaArgs(argv: string[], cwd: string = process.cwd()): Prop
   if (argv[0] === 'request') return proporSolicitacao(argv.slice(1), cwd);
   if (argv[0] === 'group') return proporGrupo(argv.slice(1), cwd);
   if (argv[0] === 'process') return proporProcesso(argv.slice(1), cwd);
-  throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process ...\n\n${USO_PROPOSE}`, 2);
+  if (argv[0] === 'form') throw new ErroFluigctl('propose form records copy lê a origem: use propor() (assíncrono)', 2);
+  throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process|form records copy ...\n\n${USO_PROPOSE}`, 2);
 }
 
-export function comandoPropose(argv: string[], cwd: string = process.cwd()): void {
+export interface DepsDePropor {
+  /** Para testes: como falar com um servidor (o padrão é a REST de verdade). */
+  opcoesDe?: OpcoesDe;
+}
+
+/** Copiar registros: lê a origem agora e guarda o instantâneo (e a digital dele) na proposta. Só lê servidores. */
+async function proporCopiaDeRegistros(argv: string[], cwd: string, deps: DepsDePropor): Promise<Proposta> {
+  const uso = 'uso: fluigctl propose form records copy --from <servidor> --from-form <id|nome> --to <destino> --to-form <id|nome> [--where campo=valor]... [--key campo] [--motivo "..."]';
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { from: { type: 'string' }, 'from-form': { type: 'string' }, to: { type: 'string' }, 'to-form': { type: 'string' }, server: { type: 'string', short: 's' }, where: { type: 'string', multiple: true }, key: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } },
+  });
+  if (values.to && values.server && values.to !== values.server) throw new ErroFluigctl(`--to ${values.to} e --server ${values.server} não combinam: o destino é um só`, 2);
+  const destino = values.to ?? values.server;
+  if (positionals.length || !values.from || !values['from-form'] || !destino || !values['to-form']) throw new ErroFluigctl(uso, 2);
+  if (values.key !== undefined && !/^\w+$/.test(values.key)) throw new ErroFluigctl(`--key "${values.key}": use o nome de um campo do formulário`, 2);
+  const where = values.where ?? [];
+  if (where.length > 20 || where.some((w) => w.length > 200)) throw new ErroFluigctl('--where: até 20 filtros de até 200 caracteres', 2);
+  const motivo = validarMotivo(values.motivo);
+  const config = loadConfig();
+  const deServidor = resolveServer(config, values.from);
+  const paraServidor = resolveServer(config, destino);
+  const opcoesDe: OpcoesDe = deps.opcoesDe ?? ((server, senha) => ({ server, senha, prompt: promptPassword }));
+  const origem = opcoesDe(deServidor, resolvePassword(deServidor));
+  const formOrigem = await resolverFormulario(origem, values['from-form']);
+  // Pelo documentId não se fala com o destino; pelo nome, lê o catálogo dele (só leitura).
+  const formDestino = /^\d+$/.test(values['to-form']) ? Number(values['to-form']) : await resolverFormulario(opcoesDe(paraServidor, resolvePassword(paraServidor)), values['to-form']);
+  if (values.from === destino && formOrigem === formDestino) throw new ErroFluigctl('origem e destino são o mesmo formulário no mesmo servidor', 2);
+  const registros = await lerParaCopia(origem, formOrigem, where);
+  if (registros.length === 0) throw new ErroFluigctl(`nenhum registro no formulário ${formOrigem} de ${values.from}${where.length ? ' com esse filtro' : ''}: nada a propor`, 3);
+  let projeto = cwd;
+  try { projeto = raizDoRepositorio(cwd); } catch { /* fora de git */ }
+  const pedido: PedidoDeCopiaDeRegistros = { acao: 'copiar', origem: values.from, formOrigem, formDestino, where, ...(values.key ? { chave: values.key } : {}), lidoEm: new Date().toISOString(), registros };
+  return criarProposta({
+    ator: detectarAtor(),
+    projeto,
+    servidor: destino,
+    tipo: 'registros',
+    titulo: `Copiar ${registros.length} registro(s) do formulário ${formOrigem} (${values.from}) para o formulário ${formDestino} em ${destino}`,
+    ...(motivo ? { motivo } : {}),
+    pedido,
+    digitais: { registros: digitalDaCopia(registros) },
+  });
+}
+
+/** Todas as propostas; as que leem um servidor ao propor (cópia de registros) são assíncronas. */
+export async function propor(argv: string[], cwd: string = process.cwd(), deps: DepsDePropor = {}): Promise<Proposta> {
+  if (argv[0] === 'form') {
+    if (argv[1] !== 'records' || argv[2] !== 'copy') throw new ErroFluigctl('uso: fluigctl propose form records copy --from <servidor> --from-form <id|nome> --to <destino> --to-form <id|nome> ...', 2);
+    return proporCopiaDeRegistros(argv.slice(3), cwd, deps);
+  }
+  return proporViaArgs(argv, cwd);
+}
+
+export async function comandoPropose(argv: string[], cwd: string = process.cwd(), deps: DepsDePropor = {}): Promise<void> {
   const json = argv.includes('--json');
-  const p = proporViaArgs(argv, cwd);
+  const p = await propor(argv, cwd, deps);
   if (json) { console.log(JSON.stringify(p, null, 2)); return; }
   console.log(`${mostrar(p)}\n\nQuem decide é a pessoa, no diálogo do cliente MCP: chame a ferramenta fluig_approve com o id ${p.id} (ela simula, mostra o resultado e a pessoa aprova ou recusa). Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config).\nO fluig_approve devolve a decisão (aprovada, recusada ou nenhuma); se recusada, pergunte à pessoa no chat o que ajustar antes de propor de novo. Para acompanhar de outro processo: fluigctl proposals wait ${p.id} --timeout 3600; para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
 }

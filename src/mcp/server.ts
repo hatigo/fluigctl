@@ -7,7 +7,7 @@ import { montarContexto } from '../commands/context.js';
 import { lerParametro, lerRestricao, rodarDataset } from '../commands/dataset-run.js';
 import { arquivoDePrazos, lerArquivoDePrazos, prazosDe } from '../commands/prazos.js';
 import { versoesDoProcesso } from '../commands/process-versions.js';
-import { proporViaArgs } from '../commands/propose.js';
+import { propor, type DepsDePropor } from '../commands/propose.js';
 import { diagnosticar } from '../commands/request-diagnose.js';
 import { lerSolicitacao } from '../commands/request.js';
 import { raizDoPacote } from '../commands/skill.js';
@@ -76,6 +76,8 @@ export interface McpDeps {
   /** Envia um pedido ao cliente e espera a resposta (o transporte stdio preenche). */
   pedirAoCliente?: (method: string, params: unknown) => Promise<unknown>;
   aprovacao?: AprovacaoDeps;
+  /** Para testes: como o fluig_propose lê servidores (a cópia de registros lê a origem ao propor). */
+  propor?: DepsDePropor;
 }
 
 function versaoPacote(): string {
@@ -355,17 +357,17 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_propose',
-    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, criar grupo/adicionar membro e liberar versão de processo. É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
+    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, criar grupo/adicionar membro, liberar versão de processo e COPIAR registros de formulário (com as linhas pai-filho) de outro servidor para o servidor da proposta (acao=form_records_copy: origem, formOrigem, formDestino, where, chave; os registros são lidos da origem ao propor e guardados na proposta, e é isso que se cria). É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
     inputSchema: {
       type: 'object',
       required: ['acao', 'servidor'],
       properties: {
         acao: {
           type: 'string',
-          enum: ['push', 'request_move', 'request_cancel', 'group_add', 'group_add_member', 'process_release'],
+          enum: ['push', 'request_move', 'request_cancel', 'group_add', 'group_add_member', 'process_release', 'form_records_copy'],
           description: 'Operação proposta.',
         },
-        servidor: { type: 'string', description: 'Alias do servidor alvo.' },
+        servidor: { type: 'string', description: 'Alias do servidor alvo (na form_records_copy, o destino, onde os registros serão criados).' },
         motivo: { type: 'string', description: 'Explicação curta do porquê da proposta (mostrada no card da UI).' },
         projeto: { type: 'string', description: 'Pasta do projeto (opcional).' },
         tipoArtefato: { type: 'string', enum: ['dataset', 'form', 'process', 'diagram', 'event', 'mechanism', 'widget', 'layout'], description: 'Para acao=push: tipo único (opcional; omita para propor vários tipos juntos).' },
@@ -393,12 +395,17 @@ const TOOLS: ToolDef[] = [
         descricao: { type: 'string', description: 'Para group_add: descrição do grupo. Para push: descrição do dataset ou do mecanismo (--description), ou o nome do formulário no servidor.' },
         login: { type: 'string', description: 'Para group_add_member: login do usuário.' },
         processId: { type: 'string', description: 'Para process_release: id do processo.' },
+        origem: { type: 'string', description: 'Para form_records_copy: alias do servidor de onde os registros são lidos (ex.: o homolog).' },
+        formOrigem: { type: 'string', description: 'Para form_records_copy: documentId (ex.: "999503") ou nome/dataset do formulário na origem.' },
+        formDestino: { type: 'string', description: 'Para form_records_copy: documentId (ex.: "2217848") ou nome/dataset do formulário no destino (servidor).' },
+        where: { type: 'array', items: { type: 'string' }, description: 'Para form_records_copy: filtros campo=valor na origem (juntos com "e"). Sem eles, todos os registros.' },
+        chave: { type: 'string', description: 'Para form_records_copy: campo que identifica o registro (ex.: codigo). Os registros cujo valor já existe no destino são pulados e listados na simulação: propor de novo não duplica.' },
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     efeito: 'leitura',
-    handler: (args, deps) => {
+    handler: async (args, deps) => {
       const acao = str(args['acao'], 'acao');
       const servidor = str(args['servidor'], 'servidor');
       const motivo = optStr(args['motivo'], 'motivo');
@@ -452,11 +459,17 @@ const TOOLS: ToolDef[] = [
       } else if (acao === 'process_release') {
         const processId = str(args['processId'], 'processId');
         argv.push('process', 'release', processId, '--server', servidor);
+      } else if (acao === 'form_records_copy') {
+        const form = (v: unknown, campo: string): string => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? String(v) : str(v, campo));
+        argv.push('form', 'records', 'copy', '--from', str(args['origem'], 'origem'), '--from-form', form(args['formOrigem'], 'formOrigem'), '--to', servidor, '--to-form', form(args['formDestino'], 'formDestino'));
+        for (const w of optStrArray(args['where'], 'where') ?? []) argv.push('--where', w);
+        const chave = optStr(args['chave'], 'chave');
+        if (chave) argv.push('--key', chave);
       } else {
         throw new ErroFluigctl(`acao desconhecida: ${acao}`, 2);
       }
       if (motivo) argv.push('--motivo', motivo);
-      const proposta = proporViaArgs(argv, cwd);
+      const proposta = await propor(argv, cwd, deps.propor);
       return {
         proposta,
         instrucao: `Proposta registrada localmente (nada foi enviado ao servidor). Chame fluig_approve com id "${proposta.id}": a pessoa vê a simulação e decide num diálogo aqui mesmo. É o único jeito de aprovar uma proposta.`,

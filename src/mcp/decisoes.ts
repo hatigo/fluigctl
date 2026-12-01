@@ -1,12 +1,13 @@
 import { resolve } from 'node:path';
 
 import { raizDoRepositorio } from '../commands/changed.js';
+import { descreverPlano, digitalDaCopia, executarCopia, planejarCopia, type OpcoesDe } from '../commands/form-records-copy.js';
 import { adicionarMembro, criarGrupo } from '../commands/group.js';
 import { liberarVersao } from '../commands/process-versions.js';
 import { registrar as registrarNoDiario, type Ator } from '../diario.js';
 import { ErroFluigctl } from '../errors.js';
 import type { PromptSenha } from '../guard.js';
-import { decidirProposta, digitalDoItem, lerProposta, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { decidirProposta, digitalDoItem, lerProposta, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { ProjectError, type openProject } from '../web/project.js';
 import type { serverSettings } from '../web/servers.js';
 
@@ -27,6 +28,8 @@ export interface DecisoesDeps {
   liberarVersao?: typeof liberarVersao;
   /** Quem decide no diário: a pessoa, no diálogo do cliente MCP. */
   ator?: Ator;
+  /** Para testes: como falar com o servidor de destino de uma cópia de registros. */
+  opcoesDeRegistros?: OpcoesDe;
 }
 
 const MAX_MOTIVO = 300;
@@ -89,7 +92,26 @@ export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, 
           const prompt: PromptSenha = async () => acesso.password;
           const o = { server: acesso.server, senha: acesso.password, prompt };
           try {
-            if (p.tipo === 'grupo') {
+            if (p.tipo === 'registros') {
+              const pedido = p.pedido as PedidoDeCopiaDeRegistros;
+              // O instantâneo guardado é o que se escreve: se o arquivo da proposta foi mexido, a digital não bate e nada vai.
+              if (!Array.isArray(pedido.registros) || digitalDaCopia(pedido.registros) !== p.digitais['registros']) {
+                throw new ErroFluigctl('os registros guardados na proposta não batem com a impressão digital de quando foi proposta. Peça uma nova proposta.', 6);
+              }
+              const oDestino = deps.opcoesDeRegistros ? deps.opcoesDeRegistros(acesso.server, acesso.password) : o;
+              const plano = await planejarCopia({ ...oDestino, prompt }, pedido.formDestino, pedido.registros, pedido.chave);
+              const de = `${pedido.origem} (formulário ${pedido.formOrigem}, lido em ${pedido.lidoEm})`;
+              if (simular) {
+                r = { simulado: true, producao: !!acesso.server.prod, acao: 'copiar-registros', criar: plano.criar.length, pular: plano.pular, resumo: plano.criar.length ? descreverPlano(plano, p.servidor, de) : `Nada a criar: os ${plano.pular.length} registro(s) já existem no destino (${pedido.chave}).\n${descreverPlano(plano, p.servidor, de)}` };
+              } else {
+                const res = await executarCopia({ ...oDestino, prompt }, plano);
+                const contagens = res.criados.map((c) => `${c.cardId}${Object.keys(c.linhas).length ? ` (${Object.entries(c.linhas).map(([t, n]) => `${t}: ${n}`).join(', ')})` : ''}`);
+                r = {
+                  simulado: false, producao: !!acesso.server.prod, acao: 'copiar-registros', criados: res.criados, pular: res.pular,
+                  resumo: `${res.criados.length} registro(s) criado(s) no formulário ${pedido.formDestino}, conferidos relendo cada um no fim (linhas por registro): ${contagens.join(', ') || 'nenhum'}${res.pular.length ? `; ${res.pular.length} pulado(s) (${pedido.chave} já existia)` : ''}.`,
+                };
+              }
+            } else if (p.tipo === 'grupo') {
               const pedido = p.pedido as PedidoDeGrupo;
               if (pedido.acao === 'criar') {
                 const res = await (deps.criarGrupo ?? criarGrupo)(o, pedido.grupo, pedido.descricao ?? pedido.grupo, simular);

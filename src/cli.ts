@@ -390,6 +390,24 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
     }
     return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
+  if (comando === 'form records copy') {
+    // As mesmas flags, sem o --dry-run (a proposta já simula no fluig_approve); argv começa em "form".
+    const limpos: string[] = [];
+    const comValor = ['--from', '--from-form', '--to', '--to-form', '--where', '--key'];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === '--dry-run') continue;
+      if (comValor.includes(a)) {
+        if (argv[i + 1] === undefined) return undefined;
+        limpos.push(a, argv[++i]!);
+        continue;
+      }
+      if (comValor.some((f) => a.startsWith(`${f}=`)) || a === '--json') { limpos.push(a); continue; }
+      if (a.startsWith('-')) return undefined;
+      limpos.push(a);
+    }
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
+  }
   if (comando === 'group add' || comando === 'group add-member' || comando === 'process release') {
     const limpos: string[] = [];
     for (let i = 0; i < argv.length; i++) {
@@ -424,6 +442,9 @@ async function comDiario(argv: string[]): Promise<void> {
     const proposta = comandoDeProposta(d.comando, argv);
     const mensagem = d.comando === 'api call'
       ? 'esta chamada escreve em produção e é da pessoa: um agente não a executa (o api call não tem proposta). Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs'
+      : /^form records (create|update|delete)$/.test(d.comando)
+        ? 'esta escrita em registros de formulário de produção é da pessoa: um agente não a executa. Para levar registros a produção, crie-os ou ajuste-os num servidor que não é produção e proponha a cópia: fluigctl propose form records copy --from <servidor de origem> --from-form <id|nome> --to ' +
+          `${d.servidor ?? '<produção>'} --to-form <id|nome> [--key campo]  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Para mudar ou apagar um registro em produção, mostre o plano com --dry-run e entregue o comando exato para ela executar no terminal`
       : proposta
         ? `esta escrita em produção é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config)`
         : 'esta escrita em produção é da pessoa: um agente não a executa (este comando não tem proposta no fluigctl propose). Mostre o plano (use --dry-run quando houver) e entregue o comando exato para ela executar no terminal';
