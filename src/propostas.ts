@@ -15,7 +15,7 @@ import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, pre
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/propostas/<id>.json` (arquivo 0600, pasta 0700). É um trilho para agentes que cooperam, não uma
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
  */
-export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao';
+export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao' | 'registros';
 /**
  * `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. Só versões antigas do
  * diálogo gravavam esse estado (o diálogo de hoje só aprova ou recusa); continua aqui para as propostas antigas guardadas.
@@ -44,7 +44,21 @@ export interface PedidoDePublicacao { itens: string[]; desde?: string; /** Item 
 export interface PedidoDeSolicitacao { acao: 'mover' | 'cancelar'; numero: number; para?: number; de?: number; comentario?: string }
 export interface PedidoDeGrupo { acao: 'criar' | 'adicionar-membro'; grupo: string; descricao?: string; login?: string }
 export interface PedidoDeVersao { acao: 'liberar'; processId: string }
-export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao;
+/**
+ * Copiar registros de formulário para o servidor da proposta. `registros` é o instantâneo lido na origem ao propor (campos sem os de
+ * sistema e as linhas pai-filho por tabela): é isso que se escreve, e a impressão digital dele fica em `digitais.registros`.
+ */
+export interface PedidoDeCopiaDeRegistros {
+  acao: 'copiar';
+  origem: string;
+  formOrigem: number;
+  formDestino: number;
+  where: string[];
+  chave?: string;
+  lidoEm: string;
+  registros: Array<{ origem: number; campos: Record<string, string>; tabelas: Array<{ tableId: string; linhas: Array<Record<string, string>> }> }>;
+}
+export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao | PedidoDeCopiaDeRegistros;
 
 export const MAX_MOTIVO = 500;
 
@@ -84,7 +98,7 @@ function gravar(p: Proposta): void {
   gravarJsonAtomico(caminhoDe(p.id), p, { fsync: true, pastaSegura: 'das propostas' });
 }
 
-const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
+const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao', 'registros'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
 
 export function lerProposta(id: string): Proposta | undefined {
   if (!ID.test(id)) return undefined;
@@ -252,6 +266,13 @@ export function descreverOpcoes(item: string, o: OpcoesDePublicacao | undefined)
 
 /** Uma linha por item com opções, do que está guardado (e é o que o `fluig_approve` executa). */
 export function comoPublicar(p: Proposta): string[] {
+  if (p.tipo === 'registros') {
+    const c = p.pedido as PedidoDeCopiaDeRegistros;
+    const linhas = c.registros.reduce((n, r) => n + r.tabelas.reduce((m, t) => m + t.linhas.length, 0), 0);
+    return [
+      `copiar ${c.registros.length} registro(s) com ${linhas} linha(s) pai-filho do formulário ${c.formOrigem} de ${c.origem} (lidos em ${c.lidoEm}${c.where.length ? `, filtro ${c.where.join(' e ')}` : ''}) para o formulário ${c.formDestino}${c.chave ? `, pulando os de ${c.chave} que já existe no destino` : ''}`,
+    ];
+  }
   if (p.tipo !== 'publicar') return [];
   const pedido = p.pedido as PedidoDePublicacao;
   return pedido.itens.map((item) => descreverOpcoes(item, pedido.opcoes?.[item])).filter((x): x is string => !!x);
