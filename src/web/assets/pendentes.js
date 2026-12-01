@@ -1,7 +1,7 @@
 /**
  * Aba "Pendentes": o que um agente propôs (fluigctl propose) ou perguntou (fluigctl ask) e espera a pessoa. Uma pergunta se responde com um
- * clique numa opção ou com texto, ou se dispensa. Uma proposta só se acompanha aqui (o que muda, lint e diff, o resultado): aprovar, recusar
- * ou pedir ajuste é só no diálogo do cliente MCP, que abre quando o agente chama fluig_approve. Nada desta tela autoriza escrever em
+ * clique numa opção ou com texto, ou se dispensa. Uma proposta só se acompanha aqui (o que muda, lint e diff, o resultado): aprovar ou
+ * recusar é só no diálogo do cliente MCP, que abre quando o agente chama fluig_approve. Nada desta tela autoriza escrever em
  * produção. Texto vai ao DOM por textContent.
  */
 export function initPendentes({ $, api, conexao, projeto }) {
@@ -79,8 +79,8 @@ export function initPendentes({ $, api, conexao, projeto }) {
     li.append(meta);
     if (p.motivo) li.append(el('p', 'pend-motivo', `Motivo: ${p.motivo}`));
     if (p.estado === 'pendente') {
-      li.append(el('p', 'directory-note pend-onde-decide', `Você decide no diálogo do Claude Code, que abre quando o agente chama fluig_approve com o id ${p.id}: lá você aprova, recusa ou pede ajuste. Esta tela só mostra a proposta.`));
-      if (p.desatualizada) li.append(el('p', 'atv-erro pend-aviso', 'Desatualizada: algum arquivo mudou depois que o agente propôs. Aprovar seria recusado; no diálogo, peça ajuste para o agente propor de novo com o que está agora.'));
+      li.append(el('p', 'directory-note pend-onde-decide', `Você decide no diálogo do Claude Code, que abre quando o agente chama fluig_approve com o id ${p.id}: lá você aprova ou recusa (para pedir ajuste, recuse e diga ao agente no chat). Esta tela só mostra a proposta.`));
+      if (p.desatualizada) li.append(el('p', 'atv-erro pend-aviso', 'Desatualizada: algum arquivo mudou depois que o agente propôs. Aprovar seria recusado; recuse e peça ao agente, no chat, para propor de novo com o que está agora.'));
     }
     if (p.tipo === 'publicar' && (p.pedido?.itens || []).length > 1) {
       const d = el('details', 'pend-itens'); d.append(el('summary', '', `Ver os ${p.pedido.itens.length} itens`));

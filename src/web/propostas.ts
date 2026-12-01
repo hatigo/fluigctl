@@ -9,7 +9,7 @@ import { ProjectError, type openProject } from './project.js';
 
 /**
  * As propostas na tela (aba Pendentes), só para acompanhar: a pessoa vê o que o agente propôs e revisa lint e diff. A tela não decide
- * nada: aprovar, recusar ou pedir ajuste é só no diálogo do cliente MCP (`fluig_approve`). Limpar tira da lista as já decididas.
+ * nada: aprovar ou recusar é só no diálogo do cliente MCP (`fluig_approve`). Limpar tira da lista as já decididas.
  */
 type Projeto = ReturnType<typeof openProject>;
 

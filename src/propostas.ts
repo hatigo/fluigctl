@@ -16,7 +16,10 @@ import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, pre
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
  */
 export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao';
-/** `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. */
+/**
+ * `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. Só versões antigas do
+ * diálogo gravavam esse estado (o diálogo de hoje só aprova ou recusa); continua aqui para as propostas antigas guardadas.
+ */
 export type EstadoDaProposta = 'pendente' | 'executada' | 'falhou' | 'recusada' | 'ajuste';
 
 /**

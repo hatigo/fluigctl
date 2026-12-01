@@ -10,7 +10,7 @@ comando e por uma tela local (`fluigctl ui`).
   log do servidor, o SQL somente leitura e as poucas ações que escrevem (mover, repetir etapa, cancelar), sempre simuladas antes.
 - **Trabalhar em par com uma IA:** o mesmo conjunto serve a você e a um agente (Claude Code, CI). O agente usa o terminal e as skills deste
   repositório; você vê, na tela, o que ele faz (aba Atividade), responde às perguntas dele e deixa mensagens para ele. Em produção ele
-  não escreve: propõe, e você aprova, recusa ou pede ajuste num diálogo do próprio Claude Code (`fluig_approve`).
+  não escreve: propõe, e você aprova ou recusa num diálogo do próprio Claude Code (`fluig_approve`).
 
 ## Por que usar
 
@@ -1968,7 +1968,7 @@ o código e a mensagem) e a duração.
 ## Propostas: o agente propõe, você decide no diálogo (`fluigctl propose`, `proposals` e `fluig_approve`)
 
 Ver o que a IA faz não basta quando você quer decidir antes. Em **servidor de produção** um agente **não escreve**: ele deixa uma
-**proposta** e você a aprova, recusa ou devolve com um pedido de ajuste **num diálogo do próprio Claude Code** (`fluig_approve`). Nos outros
+**proposta** e você a aprova ou recusa **num diálogo do próprio Claude Code** (`fluig_approve`). Nos outros
 servidores (hml) ele escreve como sempre. A regra é fixa: não há política para configurar.
 
 ```sh
@@ -1993,9 +1993,11 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
   o caminho logo antes dela) executa na ordem dataset → formulário → diagrama. No MCP (`fluig_propose`): `criar`, `pastaPai`, `nomeDataset`,
   `persistencia`, `semTabela`, `documentId`, `versao` (`manter`/`nova`), `descricao`, `nome` e, com vários alvos, `opcoesPorAlvo`.
 - **Quem decide é você, no diálogo (`fluig_approve`):** com o servidor MCP do fluigctl registrado (`fluigctl mcp config`), o agente chama
-  `fluig_approve` com o id da proposta. O fluigctl simula e abre um diálogo no próprio Claude Code (elicitation) com o título, o servidor, o motivo
-  e o resultado da simulação. Você escolhe **Aprovar e executar agora**, **Recusar** ou **Pedir ajuste ao agente** (com comentário); fechar o
-  diálogo com Esc deixa a proposta pendente; o botão **Decline** do Claude Code recusa. O agente não vê nem responde o diálogo. Em produção, o seu
+  `fluig_approve` com o id da proposta. O fluigctl simula e abre um diálogo no próprio cliente (elicitation) com o título, o servidor, o motivo
+  e o resultado da simulação. É um cartão **Aprovar/Recusar** (Accept/Decline), sem campos: **Aprovar** executa agora (em produção, diz
+  PRODUÇÃO), **Recusar** descarta a proposta e fechar sem escolher (Esc) a deixa pendente. Funciona no terminal do Claude Code e no
+  [T3 Code](https://github.com/pingdotgg/t3code), que recusa sozinho, sem mostrar nada, diálogo com campo obrigatório
+  ([pingdotgg/t3code#35996](https://github.com/pingdotgg/t3code/issues/35996)). O agente não vê nem responde o diálogo. Em produção, o seu
   aprovar no diálogo é a confirmação humana; a senha que vai ao servidor é a do cadastro (variável, arquivo `env` ou comando, como o Keychain).
 - **É o único caminho de aprovação.** A tela (aba Pendentes) só mostra as propostas, com lint e diff, e o resultado depois da decisão; não há
   comando de terminal que aprove, nem senha para digitar. Sem o MCP do fluigctl conectado (ou num cliente MCP sem diálogos), a proposta fica
@@ -2007,10 +2009,9 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
   agentes que **cooperam**, não uma barreira: quem roda como você consegue editá-los. A barreira que não depende de cooperação continua sendo a de
   produção quando **você** roda uma escrita direto no terminal: ela exige a senha digitada num terminal de verdade. Um agente é reconhecido por
   não ter terminal ou por estar no Claude Code (veja o diário). Um `policy.json` antigo, de versões anteriores, é ignorado.
-- **Pedir ajuste:** em vez de recusar, você pode **devolver** a proposta com um comentário ("use `--keep-version`", "não publique o formulário
-  junto"). O `fluig_approve` devolve o comentário ao agente na hora, e ele propõe de novo já ajustado. O pedido também fica na caixa de entrada
-  (`fluigctl inbox`) e quem estiver em `fluigctl proposals wait <id>` recebe o texto; na aba Pendentes o cartão diz se o agente já recebeu e,
-  se não, tem **Copiar para o agente**.
+- **Pedir ajuste:** recuse no diálogo e diga ao agente, no chat, o que mudar ("use `--keep-version`", "não publique o formulário junto").
+  Ao receber `recusada`, o agente pergunta o que ajustar antes de propor de novo. Propostas antigas que ficaram como "Ajuste pedido" (o
+  diálogo anterior tinha essa opção) continuam aparecendo na aba Pendentes.
 - **Lista enxuta:** na aba Pendentes as decididas mostram as 5 mais recentes (as outras ficam atrás de um botão) e **Limpar decididas** tira
   todas da lista (ficam guardadas fora da tela; as pendentes não mexem).
 

@@ -9,9 +9,12 @@ import { decisoesDeProposta, type DecisoesDeps } from './decisoes.js';
 
 /**
  * Aprovar uma proposta sem sair do cliente MCP, e o único jeito de decidir uma: o servidor simula, mostra o resultado num diálogo de
- * elicitation (o Claude Code abre o formulário para a pessoa, o agente não vê nem responde) e só executa se a pessoa escolher aprovar.
- * A execução (`decisoesDeProposta`) confere a impressão digital dos arquivos, a revisão do cadastro, e grava histórico e diário. O clique
- * no diálogo é a confirmação humana; a senha que vai ao servidor é a do cadastro (variável, arquivo ou Keychain).
+ * elicitation (o cliente abre o cartão para a pessoa, o agente não vê nem responde) e só executa se a pessoa aprovar.
+ * O diálogo é um cartão Aprovar/Recusar, sem campos: tudo o que a pessoa precisa está na mensagem. Formulário com campo obrigatório o
+ * T3 Code recusa sozinho, sem mostrar nada (https://github.com/pingdotgg/t3code/issues/35996); o esquema vazio aparece nele e no
+ * terminal do Claude Code. Accept = aprovar e executar; Decline = recusar; Cancel (Esc) = continua pendente. O conteúdo da resposta é
+ * ignorado. A execução (`decisoesDeProposta`) confere a impressão digital dos arquivos, a revisão do cadastro, e grava histórico e
+ * diário. O clique no diálogo é a confirmação humana; a senha que vai ao servidor é a do cadastro (variável, arquivo ou Keychain).
  */
 export interface Elicitacao { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
 export type Elicitar = (params: { message: string; requestedSchema: Record<string, unknown> }) => Promise<Elicitacao>;
@@ -24,24 +27,8 @@ export interface AprovacaoDeps {
   propostas?: DecisoesDeps;
 }
 
-const ESQUEMA = {
-  type: 'object',
-  properties: {
-    decisao: {
-      type: 'string',
-      title: 'Decisão',
-      enum: ['aprovar', 'recusar', 'ajustar'],
-      enumNames: ['Aprovar e executar agora', 'Recusar', 'Pedir ajuste ao agente'],
-    },
-    comentario: {
-      type: 'string',
-      title: 'Comentário',
-      description: 'Motivo da recusa ou o que ajustar. Opcional ao aprovar.',
-      maxLength: 300,
-    },
-  },
-  required: ['decisao'],
-};
+/** Sem campos e sem `required`: o cliente mostra só Aprovar/Recusar (Accept/Decline). */
+export const ESQUEMA_DO_DIALOGO = { type: 'object', properties: {} } as const;
 
 function resumoDaSimulacao(r: Record<string, unknown>): string {
   if (Array.isArray(r['resultados'])) {
@@ -62,6 +49,8 @@ function mensagem(p: Proposta, producao: boolean, simulacao: string): string {
     `Simulação: ${simulacao}`,
     ...(p.motivo ? [`Motivo: ${p.motivo}`] : []),
     `Servidor ${p.servidor} · proposta ${p.id} · por ${p.ator}`,
+    '',
+    `Aprovar = executar agora ${producao ? 'em PRODUÇÃO' : `em ${p.servidor}`}; Recusar = descartar a proposta. Para pedir ajuste, recuse e diga ao agente no chat. Fechar sem escolher deixa a proposta pendente.`,
   ].join('\n');
 }
 
@@ -85,25 +74,18 @@ export function criarAprovacao(deps: AprovacaoDeps = {}) {
     const project = openProject(p.projeto);
     const producao = !!settings.destination(p.servidor, settings.list().revision).server.prod;
     const sim = await decisoes.executar(project, p.id, true);
-    const resposta = await elicitar({ message: mensagem(p, producao, resumoDaSimulacao(sim)), requestedSchema: ESQUEMA });
+    const resposta = await elicitar({ message: mensagem(p, producao, resumoDaSimulacao(sim)), requestedSchema: ESQUEMA_DO_DIALOGO });
 
     if (resposta.action === 'decline') {
-      return { decisao: 'recusada', proposta: decisoes.recusar(p.id, 'Recusada pela pessoa no diálogo do cliente.') };
+      return {
+        decisao: 'recusada',
+        proposta: decisoes.recusar(p.id, 'Recusada pela pessoa no diálogo do cliente.'),
+        instrucao: 'A pessoa recusou; pergunte no chat o que ajustar antes de propor de novo.',
+      };
     }
     if (resposta.action !== 'accept') {
       return { decisao: 'nenhuma', proposta: lerProposta(p.id), instrucao: 'A pessoa fechou o diálogo sem decidir. A proposta continua pendente; não chame fluig_approve de novo sem ela pedir.' };
     }
-    const decisao = resposta.content?.['decisao'];
-    const comentario = typeof resposta.content?.['comentario'] === 'string' ? resposta.content['comentario'].trim() : '';
-
-    if (decisao === 'recusar') {
-      return { decisao: 'recusada', proposta: decisoes.recusar(p.id, comentario || undefined) };
-    }
-    if (decisao === 'ajustar') {
-      if (!comentario) throw new ErroFluigctl('pedir ajuste precisa de um comentário dizendo o que mudar; a proposta continua pendente', 2);
-      return { decisao: 'ajuste', proposta: decisoes.ajustar(p.id, comentario), instrucao: 'A pessoa pediu ajuste: leia o comentário em proposta.resultado, ajuste e proponha de novo.' };
-    }
-    if (decisao !== 'aprovar') throw new ErroFluigctl('decisão inválida no diálogo; a proposta continua pendente', 2);
 
     const feito = await decisoes.executar(project, p.id, false);
     return { decisao: 'aprovada', ...feito };
