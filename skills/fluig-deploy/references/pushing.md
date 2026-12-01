@@ -177,6 +177,54 @@ simulation converts offline: whether the process already exists and whether its
 form is on the server is only checked at execution. Changing a proposed file
 afterwards still makes the approval refuse: propose again.
 
+### Form records to production (copy proposal)
+
+Form records (cards: catalogs, parameter tables) are data, not files, so they do
+not go by `push`. Create or fix them on a non-production server, check them with
+`form records show <form> <cardId> --server <hml> --json`, then copy:
+
+```sh
+# direct, on a non-production target (or by the human in a terminal)
+fluigctl form records copy --from <hml> --from-form 999503 --to <hml2> --to-form 2217848 [--where status=S]... [--key codigo] [--dry-run] [--json]
+# production: the agent proposes, the human approves in fluig_approve
+fluigctl propose form records copy --from <hml> --from-form 999503 --to <prod> --to-form 2217848 --key codigo --motivo "..."
+```
+
+- What is copied: every parent field and every parent-child row, **without the
+  system fields** (`companyid`, `masterid`, `documentid`, `cardid`, `version`,
+  `tableid`, `rowId`, `anonymization_*`, `metadata#*`). The target form must have
+  every field name (checked before writing; the same form, same version).
+- `--where campo=valor` filters the source (repeat for "and"). `--key campo`
+  skips, and lists, the records whose value of that field already exists on the
+  target, so running or proposing again does not duplicate. Every source record
+  needs a value there, and it must be unique in the source.
+- `--dry-run` lists what would be created: each record (key, name-like fields)
+  and its row count per table, plus the skipped keys. Nothing is sent.
+- The proposal reads the source **when proposing** and stores the records (and a
+  sha256 fingerprint of them) in the proposal file: the human approves exactly
+  that, even if the source changes later; a tampered proposal file is refused.
+  `fluig_approve` simulates on the target (field names, skipped keys) and shows N
+  records with their row counts in the dialog; on Approve it creates them one by
+  one, each read back (fields and rows), and reads all of them again at the end
+  (row count per record and table). MCP `fluig_propose`: `acao:
+  "form_records_copy"`, `servidor` (target), `origem`, `formOrigem`,
+  `formDestino`, `where` (array), `chave`.
+- A direct `form records copy` (or `create`/`update`/`delete`) by an agent
+  against production exits 5; for the copy the error prints the exact propose
+  command. Form events (displayFields, validateForm) do not run on this path.
+- How the rows are written: in the same REST v2 `POST
+  /ecm-forms/api/v2/cardindex/<form>/cards` body as the parent, as
+  `tableid___N` + `campo___N` (N numbered across the whole record). If the server
+  creates the card without them, they go in a `PUT` right after (the same body
+  format that keeps rows on update), and the record only counts as created when
+  `/childrens` reads back the rows as sent. A copy that stops halfway says which
+  cards were already created; with `--key`, running it again skips them.
+
+`form records create`/`update` also write rows, from `--fields-file`: `{"campo":
+"v", "tabela": [{"campoDaLinha": "v"}, ...]}` (a list is a table) or the output
+of `form records show --json` as is. On `update`, a table given replaces that
+table's rows; other tables are kept.
+
 A process push publishes only the scripts in `workflow/scripts/` into a process
 that already exists on the server. Like Studio, the script prefix is the name of
 the `.process` file whose id is the given process id (they differ when a process

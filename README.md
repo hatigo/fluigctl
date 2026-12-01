@@ -105,7 +105,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `process versions` / `release` (versões do processo e liberar a em edição) | pronto |
 | `process states` / `withdraw` / `delete-version` / `convert-requests` / `error-log` / `deadline` (quem recebe cada etapa, retirar e apagar versão, converter solicitações abertas de versão, log de erro do motor e prazo em horário útil) | pronto; leitura conferida no homolog do Sebrae AM (`states`, `deadline` e o plano do `convert-requests`); as escritas só contra o Fluig de mentira |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
-| `form fields` e `form records ls` / `show` / `create` / `update` / `delete` (registros de formulário sem BPM; `request show --form` mostra as tabelas pai-filho) | pronto; leitura conferida no homolog do Sebrae AM (formulário 118989, tabela `dadosrateio`); as escritas só contra o Fluig de mentira dos testes |
+| `form fields` e `form records ls` / `show` / `create` / `update` / `delete` / `copy` (registros de formulário sem BPM, com linhas pai-filho; `request show --form` mostra as tabelas pai-filho; `propose form records copy` leva a produção) | pronto; leitura conferida no homolog do Sebrae AM (formulário 118989, tabela `dadosrateio`) e no da Doisa (999503, tabela `opcoes`); as escritas só contra o Fluig de mentira dos testes |
 | `dataset ls` / `structure` / `info` / `history` / `draft-check` / `restore` / `enable` / `disable` / `delete` e `job ls` / `run` / `add` / `delete` (a tela Datasets e o Agendador de Tarefas pelo terminal) | pronto; as leituras conferidas no homolog do Sebrae AM, as escritas só contra o Fluig de mentira dos testes |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
 | `request start --to/--assignee/--no-send`, `move --assignee` e `request clone` (cópia de uma solicitação, com as linhas pai-filho, na etapa e com o responsável que se quer) | pronto; o clone conferido no homolog do Sebrae AM (37320 → 37356 na etapa 22 com `Pool:Group:UCOF`, depois cancelada). O `--no-send` (SOAP `startProcess` com `completeTask=false`) só nos testes |
@@ -480,6 +480,8 @@ fluigctl form records create 118989 --server hml --field tpSol=emissaoNF --dry-r
 fluigctl form records update 118989 119099 --server hml --field txt_descricao_NF="novo" --dry-run
 fluigctl form records delete 118989 119099 --server hml --dry-run
 fluigctl request show 37350 --server hml --form                # as tabelas do formulário da solicitação, agrupadas
+fluigctl form records copy --from hml --from-form 999503 --to hml2 --to-form 2217848 --key codigo --dry-run
+fluigctl propose form records copy --from hml --from-form 999503 --to prod --to-form 2217848 --key codigo   # em produção
 ```
 
 - **O formulário** é o documentId, a pasta local (resolvida como no `push form`) ou a descrição/dataset no servidor.
@@ -502,8 +504,22 @@ fluigctl request show 37350 --server hml --form                # as tabelas do f
     dizendo onde está a cópia.
   - `delete` relê cada card debaixo do formulário antes: o DELETE da API apaga pelo id sem conferir o formulário (a fluigcli
     viu apagar documento do GED). Um par que não bate cancela o lote inteiro.
-  - Linhas pai-filho não se escrevem por aqui (a API pede uma chamada por linha); para testar processo com tabela, use
-    `request start/move` com `campo___N`.
+  - **Linhas pai-filho** vão no `--fields-file`: `{"campo":"v","tabela":[{"campoDaLinha":"v"}]}` (lista = linhas da tabela)
+    ou a própria saída do `show --json`; campos de sistema (`companyid`, `cardid`, `version`, `tableid`, `anonymization_*`,
+    `metadata#*`...) são descartados. No `create` elas entram no mesmo `POST` do pai, como `tableid___N` + `campo___N`
+    (o N numera o registro todo); se o servidor criar o registro sem elas, vão num `PUT` logo depois (o formato que preserva
+    as linhas no update), e o registro só conta como criado quando o `/childrens` as devolve como enviadas. No `update`, a
+    tabela dada substitui as linhas dela; as outras vão de volta como estavam.
+- **`copy`:** copia os registros de um formulário para outro (de homolog para produção), com as linhas e sem os campos de
+  sistema; os nomes de campo são conferidos no destino. `--where` filtra a origem; `--key campo` pula (e lista) o que já
+  existe no destino com o mesmo valor, então repetir não duplica; `--dry-run` lista cada registro com as linhas por tabela.
+  Cada registro criado é relido (campos e linhas) e, no fim, todos são relidos de novo (linhas por registro). Uma cópia que
+  para no meio diz quais já foram criados.
+- **Em produção um agente não escreve registros:** `form records copy|create|update|delete` sai com 5. A cópia tem proposta:
+  `fluigctl propose form records copy ...` (as mesmas flags; `--server` vale como `--to`) lê a origem na hora e guarda os
+  registros na proposta com uma impressão digital (sha256): a pessoa aprova no `fluig_approve` exatamente o que vai ser
+  criado, mesmo que a origem mude depois. A simulação mostra os registros, as linhas e as chaves puladas. No MCP:
+  `fluig_propose` com `acao: "form_records_copy"`, `origem`, `formOrigem`, `formDestino`, `where`, `chave`.
 
 ## Instalação
 
@@ -1976,11 +1992,13 @@ fluigctl propose push dataset datasets/dsFoo.js --server cetenco-prod
 fluigctl propose push form forms/formNovo --server cetenco-prod --create --parent-id 1297906   # criar em produção também é proposta
 fluigctl propose request move 14693 --to 143 --server cetenco-prod --comment "refaturar"
 fluigctl propose request cancel 14693 --comment "duplicada" --server cetenco-prod
+fluigctl propose form records copy --from cetenco-hml --from-form 999503 --to cetenco-prod --to-form 2217848 --key codigo
 fluigctl proposals                     # pendentes primeiro; show <id> detalha; wait <id> espera sua decisão
 ```
 
 - **O que se propõe:** publicar (dataset, form, process, diagram, event, mechanism, widget, layout; só o que mudou no git), mover ou cancelar
-  uma solicitação, criar grupo ou pôr alguém nele e liberar a versão de um processo. Nada vai ao servidor ao propor. Um agente que tenta `push`,
+  uma solicitação, criar grupo ou pôr alguém nele, liberar a versão de um processo e copiar registros de formulário (com as linhas
+  pai-filho) de outro servidor. Nada vai ao servidor ao propor (a cópia só lê a origem, e guarda o que leu na proposta). Um agente que tenta `push`,
   `request move` e afins em produção recebe o exit 5 com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres, em
   produção também.
 - **Criar em produção também é proposta:** o `propose push` aceita as mesmas flags de criação e versão do `push` direto e as guarda na
