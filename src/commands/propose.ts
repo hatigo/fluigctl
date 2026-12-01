@@ -25,12 +25,13 @@ export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagr
   fluigctl propose group add-member <grupo> <login> --server <nome> [--motivo "por quê"]
   fluigctl propose process release <processId> --server <nome> [--motivo "por quê"]
       em vez de escrever, deixa uma PROPOSTA para a pessoa decidir. Quem leva a proposta até ela é a ferramenta fluig_approve do MCP do
-      fluigctl: simula, mostra o resultado num diálogo do cliente (Claude Code) e só executa se a pessoa aprovar; ela também pode recusar
-      ou pedir ajuste. É o caminho de um agente em produção (nos outros servidores ele escreve normalmente). Guarda uma impressão
+      fluigctl: simula, mostra o resultado num diálogo do cliente (Claude Code, T3 Code) e só executa se a pessoa aprovar (um cartão
+      Aprovar/Recusar; para pedir ajuste, ela recusa e fala com o agente no chat). É o caminho de um agente em produção (nos outros
+      servidores ele escreve normalmente). Guarda uma impressão
       digital dos arquivos: se eles mudarem depois de propor, a aprovação é recusada e é preciso propor de novo. Sem o <tipo> no push, aceita vários
       caminhos de tipos diferentes na mesma proposta (executados na ordem de dependência) e também arquivos já commitados. Nada é enviado ao servidor
   fluigctl proposals [--todas] [--json] | show <id> | wait <id> [--timeout 600]
-      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada, falhou ou pediu ajuste; o texto do ajuste sai na tela). Rode o wait em segundo plano logo depois de propor: é assim que um pedido de ajuste da pessoa chega até você`;
+      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada ou falhou; o motivo sai na tela). Use o wait para acompanhar a decisão de outro processo`;
 
 const TIPOS = ['dataset', 'form', 'process', 'diagram', 'event', 'mechanism', 'widget', 'layout'] as const;
 type TipoPushProposta = (typeof TIPOS)[number];
@@ -245,7 +246,7 @@ export function comandoPropose(argv: string[], cwd: string = process.cwd()): voi
   const json = argv.includes('--json');
   const p = proporViaArgs(argv, cwd);
   if (json) { console.log(JSON.stringify(p, null, 2)); return; }
-  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa, no diálogo do cliente MCP: chame a ferramenta fluig_approve com o id ${p.id} (ela simula, mostra o resultado e a pessoa aprova, recusa ou pede ajuste). Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config).\nO fluig_approve devolve a decisão (aprovada, recusada ou ajuste, com o comentário). Para acompanhar de outro processo: fluigctl proposals wait ${p.id} --timeout 3600; para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
+  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa, no diálogo do cliente MCP: chame a ferramenta fluig_approve com o id ${p.id} (ela simula, mostra o resultado e a pessoa aprova ou recusa). Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config).\nO fluig_approve devolve a decisão (aprovada, recusada ou nenhuma); se recusada, pergunte à pessoa no chat o que ajustar antes de propor de novo. Para acompanhar de outro processo: fluigctl proposals wait ${p.id} --timeout 3600; para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
 }
 
 export async function comandoProposals(argv: string[], deps: { esperar?: (ms: number) => Promise<void> } = {}): Promise<void> {

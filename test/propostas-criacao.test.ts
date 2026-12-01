@@ -77,7 +77,7 @@ function ambiente(t: test.TestContext, opcoes: { formSemTabela?: boolean; formEx
   const pedidos: string[] = [];
   const lidar = criarManipuladorMcp({
     ...deps,
-    pedirAoCliente: async (_method, params) => { pedidos.push((params as { message: string }).message); return { action: 'accept', content: { decisao: 'aprovar' } }; },
+    pedirAoCliente: async (_method, params) => { pedidos.push((params as { message: string }).message); return { action: 'accept', content: {} }; },
   });
   const pronto = lidar({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: { elicitation: {} } } });
   let n = 10;

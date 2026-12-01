@@ -10,7 +10,6 @@ import { lerDiario } from '../src/diario.js';
 import { ErroFluigctl } from '../src/errors.js';
 import { criarManipuladorMcp, iniciarServidorMcp, type McpDeps } from '../src/mcp/server.js';
 import { criarProposta, digitalDoItem, lerProposta } from '../src/propostas.js';
-import { listarTarefas } from '../src/tarefas.js';
 
 function ambiente(t: test.TestContext, opcoes: { falhaNoDataset?: boolean } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'mcp-aprovar-')));
@@ -72,12 +71,12 @@ function ambiente(t: test.TestContext, opcoes: { falhaNoDataset?: boolean } = {}
 }
 
 function cliente(deps: McpDeps, responder: (params: { message: string; requestedSchema: { properties: Record<string, unknown> } }) => unknown, capacidades: Record<string, unknown> = { elicitation: {} }) {
-  const pedidos: Array<{ method: string; message: string }> = [];
+  const pedidos: Array<{ method: string; message: string; requestedSchema: Record<string, unknown> }> = [];
   const lidar = criarManipuladorMcp({
     ...deps,
     pedirAoCliente: async (method, params) => {
       const p = params as { message: string; requestedSchema: { properties: Record<string, unknown> } };
-      pedidos.push({ method, message: p.message });
+      pedidos.push({ method, message: p.message, requestedSchema: p.requestedSchema });
       return responder(p);
     },
   });
@@ -94,7 +93,7 @@ function cliente(deps: McpDeps, responder: (params: { message: string; requested
 test('fluig_approve: em produção simula, mostra o diálogo e só executa quando a pessoa aprova', async (t) => {
   const h = ambiente(t);
   const p = h.proporMover();
-  const c = cliente(h.deps, () => ({ action: 'accept', content: { decisao: 'aprovar' } }));
+  const c = cliente(h.deps, () => ({ action: 'accept', content: {} }));
   const r = await c.aprovar(p.id);
   assert.equal(r.isError, false, JSON.stringify(r.dados));
   assert.equal(r.dados['decisao'], 'aprovada');
@@ -105,11 +104,37 @@ test('fluig_approve: em produção simula, mostra o diálogo e só executa quand
   assert.match(c.pedidos[0]!.message, /^\[PRODUÇÃO\] Mover a solicitação 744341/);
   assert.match(c.pedidos[0]!.message, /Motivo: 481 falhou/);
   assert.match(c.pedidos[0]!.message, /^Simulação: está na 478 "Tratar erro", iria para a 481/m);
+  assert.match(c.pedidos[0]!.message, /^Aprovar = executar agora em PRODUÇÃO; Recusar = descartar a proposta\. Para pedir ajuste, recuse e diga ao agente no chat\./m);
   assert.equal(lerProposta(p.id)!.estado, 'executada');
   assert.ok(lerDiario({ limite: 20 }).entradas.some((e) => e.comando === 'Proposta · aprovar' && e.ator === 'humano'));
 });
 
-test('fluig_approve: fechar o diálogo, recusar e pedir ajuste não executam nada', async (t) => {
+test('fluig_approve: o diálogo é um cartão Aprovar/Recusar, sem campos (o T3 Code recusa sozinho formulário com campo obrigatório)', async (t) => {
+  const h = ambiente(t);
+  const c = cliente(h.deps, () => ({ action: 'cancel' }));
+  await c.aprovar(h.proporMover('hml').id);
+  const esquema = c.pedidos[0]!.requestedSchema;
+  assert.deepEqual(esquema, { type: 'object', properties: {} });
+  assert.equal('required' in esquema, false, 'nenhum campo obrigatório');
+  assert.match(c.pedidos[0]!.message, /^Aprovar = executar agora em hml; Recusar = descartar a proposta\./m);
+});
+
+test('fluig_approve: Accept aprova e executa, ignorando o que vier em content', async (t) => {
+  const h = ambiente(t);
+  const p = h.proporMover();
+  const r = await cliente(h.deps, () => ({ action: 'accept', content: { decisao: 'recusar', comentario: 'qualquer coisa', outro: 1 } })).aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.equal(r.dados['decisao'], 'aprovada');
+  assert.equal(lerProposta(p.id)!.estado, 'executada');
+  assert.deepEqual(h.chamadas, ['mover 744341→481 dry', 'mover 744341→481 real']);
+
+  const semContent = h.proporMover();
+  const r2 = await cliente(h.deps, () => ({ action: 'accept' })).aprovar(semContent.id);
+  assert.equal(r2.dados['decisao'], 'aprovada');
+  assert.equal(lerProposta(semContent.id)!.estado, 'executada');
+});
+
+test('fluig_approve: Decline recusa e Cancel deixa pendente, sem executar nada', async (t) => {
   const h = ambiente(t);
 
   const fechada = h.proporMover();
@@ -118,28 +143,14 @@ test('fluig_approve: fechar o diálogo, recusar e pedir ajuste não executam nad
   assert.equal(lerProposta(fechada.id)!.estado, 'pendente');
 
   const declinada = h.proporMover();
-  const r0 = await cliente(h.deps, () => ({ action: 'decline' })).aprovar(declinada.id);
+  const r0 = await cliente(h.deps, () => ({ action: 'decline', content: { comentario: 'ignorado' } })).aprovar(declinada.id);
   assert.equal(r0.dados['decisao'], 'recusada');
+  assert.match(String(r0.dados['instrucao']), /A pessoa recusou; pergunte no chat o que ajustar antes de propor de novo/);
   assert.equal(lerProposta(declinada.id)!.estado, 'recusada');
+  assert.equal(lerProposta(declinada.id)!.resultado, 'Recusada pela pessoa no diálogo do cliente.');
 
-  const recusada = h.proporMover();
-  const r2 = await cliente(h.deps, () => ({ action: 'accept', content: { decisao: 'recusar', comentario: 'ainda não' } })).aprovar(recusada.id);
-  assert.equal(r2.dados['decisao'], 'recusada');
-  assert.equal(lerProposta(recusada.id)!.estado, 'recusada');
-  assert.equal(lerProposta(recusada.id)!.resultado, 'ainda não');
-
-  const semComentario = h.proporMover();
-  const r3 = await cliente(h.deps, () => ({ action: 'accept', content: { decisao: 'ajustar' } })).aprovar(semComentario.id);
-  assert.equal(r3.isError, true);
-  assert.equal(lerProposta(semComentario.id)!.estado, 'pendente');
-
-  const ajuste = h.proporMover();
-  const r4 = await cliente(h.deps, () => ({ action: 'accept', content: { decisao: 'ajustar', comentario: 'mova para a 476' } })).aprovar(ajuste.id);
-  assert.equal(r4.dados['decisao'], 'ajuste');
-  assert.equal(lerProposta(ajuste.id)!.estado, 'ajuste');
-  assert.ok(listarTarefas().some((x) => x.texto.includes('mova para a 476')));
-
-  assert.ok(h.chamadas.every((c) => c.endsWith('dry')), `só simulações: ${h.chamadas.join(', ')}`);
+  assert.deepEqual(h.chamadas, ['mover 744341→481 dry', 'mover 744341→481 dry'], 'só simulações');
+  assert.ok(lerDiario({ limite: 20 }).entradas.some((e) => e.comando === 'Proposta · recusar' && e.args === declinada.id));
 });
 
 test('fluig_approve: cliente sem elicitation recebe erro e a proposta continua pendente', async (t) => {
@@ -181,7 +192,7 @@ test('mcp stdio: a ferramenta espera a resposta do diálogo sem travar a leitura
   const pedido = await chegou((m) => m['method'] === 'elicitation/create');
   enviar({ jsonrpc: '2.0', id: 3, method: 'ping' });
   await chegou((m) => m['id'] === 3);
-  enviar({ jsonrpc: '2.0', id: pedido['id'], result: { action: 'accept', content: { decisao: 'aprovar' } } });
+  enviar({ jsonrpc: '2.0', id: pedido['id'], result: { action: 'accept', content: {} } });
   const resposta = await chegou((m) => m['id'] === 2);
   const dados = JSON.parse((resposta['result'] as { content: Array<{ text: string }> }).content[0]!.text) as { decisao: string };
   assert.equal(dados.decisao, 'aprovada');
@@ -191,7 +202,7 @@ test('mcp stdio: a ferramenta espera a resposta do diálogo sem travar a leitura
   await servidor;
 });
 
-const aprovar = () => ({ action: 'accept', content: { decisao: 'aprovar' } });
+const aprovar = () => ({ action: 'accept', content: {} });
 
 test('fluig_approve: publicar simula, executa pelo caminho de sempre, fecha a proposta e não executa de novo', async (t) => {
   const h = ambiente(t);

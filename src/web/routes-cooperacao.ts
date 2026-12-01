@@ -87,7 +87,7 @@ export async function rotasCooperacao(
     if (!requirePost(req, res, url, token, origin)) return true;
     const contextHeader = req.headers['x-fluigctl-context'];
     const corpo = () => jsonBody(req, 16 * 1024);
-    // Decidir uma proposta não é da tela: só o diálogo do fluig_approve aprova, recusa ou pede ajuste.
+    // Decidir uma proposta não é da tela: só o diálogo do fluig_approve aprova ou recusa.
     if (url.pathname === '/api/propostas/listar') { const b = await corpo(); reply(res, 200, await context.run(contextHeader, async ({ project }) => propostasWeb.listar(b, project))); return true; }
     if (url.pathname === '/api/propostas/revisao') { const b = await corpo(); reply(res, 200, await context.run(contextHeader, ({ project }) => propostasWeb.revisao(project, b))); return true; }
     if (url.pathname === '/api/propostas/limpar') { const r = propostasWeb.limpar(await corpo()); eventosWeb.notificar('pendentes'); reply(res, 200, r); return true; }

@@ -6,13 +6,12 @@ import { liberarVersao } from '../commands/process-versions.js';
 import { registrar as registrarNoDiario, type Ator } from '../diario.js';
 import { ErroFluigctl } from '../errors.js';
 import type { PromptSenha } from '../guard.js';
-import { criarTarefa } from '../tarefas.js';
-import { decidirProposta, digitalDoItem, lerProposta, vincularTarefaDoAjuste, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { decidirProposta, digitalDoItem, lerProposta, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { ProjectError, type openProject } from '../web/project.js';
 import type { serverSettings } from '../web/servers.js';
 
 /**
- * O que a pessoa decide sobre uma proposta, no diálogo do `fluig_approve`: recusar, pedir ajuste ou executar (simulando antes). É o único
+ * O que a pessoa decide sobre uma proposta, no diálogo do `fluig_approve`: recusar ou executar (simulando antes). É o único
  * caminho que decide uma proposta. Executar usa os mesmos caminhos de Publicar mudanças, das ações do suporte, de grupos e de versões
  * (impressão digital dos arquivos, revisão do cadastro, histórico, diário); o que vale é o que está guardado na proposta. O clique em
  * aprovar no diálogo é a confirmação humana: em produção, a senha que vai ao porteiro e ao servidor é a do cadastro.
@@ -30,7 +29,7 @@ export interface DecisoesDeps {
   ator?: Ator;
 }
 
-const MAX_MOTIVO = 300, MAX_COMENTARIO = 500;
+const MAX_MOTIVO = 300;
 
 export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, mudancas: Executor, acoes: Acoes, deps: DecisoesDeps = {}) {
   let ocupada = false;
@@ -48,22 +47,6 @@ export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, 
       const texto = motivo?.trim() ? motivo.trim().slice(0, MAX_MOTIVO) : 'Recusada pela pessoa.';
       const nova = decidirProposta(p.id, 'recusada', texto);
       diario(p, 'recusar', 'ok', `${p.titulo}: ${texto}`);
-      return nova;
-    },
-
-    /** A pessoa não recusa: pede uma mudança. O texto vai para quem propôs (`proposals wait` e a caixa de entrada), que propõe de novo já ajustado. */
-    ajustar(id: string, comentario: string): Proposta {
-      const p = pendente(id);
-      const texto = comentario.trim();
-      if (!texto || texto.length > MAX_COMENTARIO) throw new ErroFluigctl(`diga o que ajustar (1 a ${MAX_COMENTARIO} caracteres); a proposta continua pendente`, 2);
-      const nova = decidirProposta(p.id, 'ajuste', texto);
-      diario(p, 'pedir ajuste', 'ok', `${p.titulo}: ${texto}`);
-      // Só mudar o estado da proposta não chega ao agente que não está em `proposals wait`: o pedido também vai para a caixa de entrada
-      // (fluigctl inbox, o hook e o contexto), com o número da proposta, para ele propor de novo já ajustado.
-      try {
-        const t = criarTarefa({ tipo: 'nota', texto: `Ajuste pedido na proposta ${p.id} (${p.titulo.slice(0, 150)}): ${texto} — leia fluigctl proposals show ${p.id}, ajuste e proponha de novo.`, contexto: { projeto: p.projeto, servidor: p.servidor } });
-        vincularTarefaDoAjuste(p.id, t.id);
-      } catch { /* a caixa de entrada é um reforço: o pedido já está na proposta */ }
       return nova;
     },
 

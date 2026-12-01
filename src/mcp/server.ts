@@ -465,7 +465,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_approve',
-    description: 'Leva uma proposta pendente à pessoa para decisão, sem sair do cliente (é o único caminho de aprovação): simula (nada é enviado), abre um diálogo de elicitation com o resultado e só executa se a PESSOA escolher aprovar. Você não decide nem responde o diálogo. Em produção, o aprovar do diálogo vale como a confirmação humana; a senha vem do cadastro (variável, arquivo ou Keychain). Retorna a decisão: aprovada (com o resultado da execução), recusada (também pelo botão Decline), ajuste (com o comentário) ou nenhuma (diálogo fechado com Esc; a proposta segue pendente).',
+    description: 'Leva uma proposta pendente à pessoa para decisão, sem sair do cliente (é o único caminho de aprovação): simula (nada é enviado), abre um diálogo de elicitation com o resultado (um cartão Aprovar/Recusar, sem campos, que aparece no Claude Code e no T3 Code) e só executa se a PESSOA aprovar. Você não decide nem responde o diálogo. Em produção, o aprovar do diálogo vale como a confirmação humana; a senha vem do cadastro (variável, arquivo ou Keychain). Retorna a decisão: aprovada (Accept; com o resultado da execução), recusada (Decline; pergunte no chat o que ajustar antes de propor de novo) ou nenhuma (diálogo fechado sem escolher; a proposta segue pendente).',
     inputSchema: {
       type: 'object',
       required: ['id'],
@@ -486,7 +486,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_proposals',
-    description: 'Lista propostas (pendentes primeiro) ou consulta uma proposta específica pelo id para ver se a pessoa aprovou, recusou ou pediu ajuste.',
+    description: 'Lista propostas (pendentes primeiro) ou consulta uma proposta específica pelo id para ver se a pessoa aprovou ou recusou.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -634,7 +634,7 @@ export function criarManipuladorMcp(deps: McpDeps) {
         protocolVersion,
         capabilities: { tools: {}, resources: {} },
         serverInfo: { name: 'fluigctl', version: versao },
-        instructions: 'Servidor MCP do fluigctl. Ferramentas de leitura são diretas; toda alteração em servidor Fluig passa por fluig_propose e depois fluig_approve, que mostra a simulação à pessoa num diálogo do cliente para ela aprovar, recusar ou pedir ajuste.',
+        instructions: 'Servidor MCP do fluigctl. Ferramentas de leitura são diretas; toda alteração em servidor Fluig passa por fluig_propose e depois fluig_approve, que mostra a simulação à pessoa num diálogo do cliente para ela aprovar ou recusar.',
       });
     }
 
