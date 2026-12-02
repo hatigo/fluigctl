@@ -293,6 +293,8 @@ export async function abrirSolicitacao(
 export interface ResultadoMove {
   de: Movimento;
   assumida: boolean;
+  /** Saiu de uma service task (System:Auto) como gestor: o script dela não rodou. */
+  pulouServiceTask?: boolean;
 }
 
 export async function moverSolicitacao(
@@ -304,6 +306,7 @@ export async function moverSolicitacao(
   dryRun: boolean,
   deEstado?: number,
   responsavelDestino?: string,
+  gestor = false,
 ): Promise<ResultadoMove> {
   const s = await lerSolicitacao(o, id);
   if (s.status !== 0) throw new ErroFluigctl(`a solicitação ${id} não está aberta (${s.status === 1 ? 'cancelada' : 'finalizada'})`, 6);
@@ -320,12 +323,18 @@ export async function moverSolicitacao(
   }
   const de = ativos[0]!;
   const responsavel = tarefaAberta(de)!.responsavel;
-  if (responsavel === 'System:Auto') {
-    throw new ErroFluigctl(`a solicitação ${id} está na service task ${de.estado} "${de.nomeEstado}", que o job do servidor ainda vai rodar: use request show --wait`, 6);
+  const automatica = responsavel === 'System:Auto';
+  if (automatica && !gestor) {
+    throw new ErroFluigctl(
+      `a solicitação ${id} está na service task ${de.estado} "${de.nomeEstado}", que o job do servidor ainda vai rodar: use request show --wait.\n` +
+        `Se o job travou, --as-manager move como gestor (o mesmo da tela Movimentação de solicitações); o script da service task não roda.`,
+      6,
+    );
   }
   const pool = responsavel.startsWith('Pool:');
-  if (dryRun) return { de, assumida: pool };
-  await confirmProduction(o.server, o.senha, `movimentar a solicitação ${id} de ${de.estado} para ${para}`, o.prompt);
+  const pulou = automatica ? { pulouServiceTask: true } : {};
+  if (dryRun) return { de, assumida: pool, ...pulou };
+  await confirmProduction(o.server, o.senha, `movimentar a solicitação ${id} de ${de.estado} para ${para}${automatica ? ', como gestor, pulando a service task' : ''}`, o.prompt);
   const p = porta(o);
   if (pool) await p.assumir(id, de.thread);
   await comDica(o, s.processId, s.versao, para, () =>
@@ -335,9 +344,11 @@ export async function moverSolicitacao(
       ...(responsavelDestino ? { targetAssignee: responsavelDestino } : {}),
       formFields: campos,
       ...(comentario ? { comment: comentario } : {}),
+      // Como o dsMovimentarSolicitacoes: a v2 só tira a tarefa de System:Auto em modo gestor, dizendo quem a tem hoje.
+      ...(gestor ? { asManager: true, ...(automatica ? { assignee: 'System:Auto' } : {}) } : {}),
     }),
   );
-  return { de, assumida: pool };
+  return { de, assumida: pool, ...pulou };
 }
 
 export async function cancelarSolicitacao(o: OpcoesSolicitacao, id: number, motivo: string, dryRun: boolean): Promise<Solicitacao> {

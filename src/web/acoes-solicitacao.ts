@@ -85,7 +85,7 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
 
     /** Simula ou executa uma ação. A execução em produção exige `senha`; errar 5 vezes trava por 1 minuto. */
     async acao(body: unknown) {
-      const b = so(body, ['server', 'revision', 'numero', 'acao', 'para', 'de', 'comentario', 'simular', 'senha']);
+      const b = so(body, ['server', 'revision', 'numero', 'acao', 'para', 'de', 'comentario', 'simular', 'senha', 'gestor']);
       const numero = inteiro(b['numero']);
       if (numero === undefined) return fail(400, 'Informe o número da solicitação.');
       if (b['acao'] !== 'mover' && b['acao'] !== 'cancelar') return fail(400, 'Ação inválida.');
@@ -95,6 +95,8 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
       const para = b['para'] === undefined ? undefined : inteiro(b['para']);
       const de = b['de'] === undefined ? undefined : inteiro(b['de']);
       if (b['acao'] === 'mover' && para === undefined) return fail(400, 'Escolha a etapa de destino.');
+      if (b['gestor'] !== undefined && (typeof b['gestor'] !== 'boolean' || b['acao'] !== 'mover')) return fail(400, 'Mover como gestor é verdadeiro ou falso, e só vale para mover.');
+      const gestor = b['gestor'] === true;
       if (b['acao'] === 'cancelar' && !comentario) return fail(400, 'Informe o motivo do cancelamento: ele fica no histórico.');
       if (b['senha'] !== undefined && (typeof b['senha'] !== 'string' || b['senha'].length > 4096)) return fail(400, 'Senha inválida.');
       const senha = typeof b['senha'] === 'string' ? b['senha'] : '';
@@ -111,8 +113,8 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
         const o: OpcoesSolicitacao = { server: acesso.server, senha: acesso.password, prompt: async () => senha, ...(options.porta ? { porta: options.porta } : {}) };
         let resposta: Record<string, unknown>;
         if (b['acao'] === 'mover') {
-          const r: ResultadoMove = await (options.mover ?? moverSolicitacao)(o, numero, para!, {}, comentario || undefined, simular, de);
-          resposta = { acao: 'mover', de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: r.de.tarefas.find((t) => t.status === 0)?.responsavel ?? '' }, para, assumida: r.assumida };
+          const r: ResultadoMove = await (options.mover ?? moverSolicitacao)(o, numero, para!, {}, comentario || undefined, simular, de, undefined, gestor);
+          resposta = { acao: 'mover', de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: r.de.tarefas.find((t) => t.status === 0)?.responsavel ?? '' }, para, assumida: r.assumida, ...(r.pulouServiceTask ? { pulouServiceTask: true } : {}) };
         } else {
           const s: Solicitacao = await (options.cancelar ?? cancelarSolicitacao)(o, numero, comentario!, simular);
           resposta = { acao: 'cancelar', processId: s.processId, versao: s.versao };

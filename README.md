@@ -376,7 +376,16 @@ fluigctl request move 14 --to 3 --server dev --wait          # e espera o job ro
 fluigctl request show 14 --server dev --form                  # histórico, quem tem a tarefa, formulário
 fluigctl request move 14 --to 6 --server dev --field decisaoAprovacao=aprovado --wait
 fluigctl request cancel 11 --server dev --comment "teste encerrado"
+fluigctl request move 747668 --to 341 --server dev --as-manager --dry-run   # tira de uma service task que o job não rodou
 ```
+
+**Service task parada.** Uma solicitação em `System:Auto` está esperando o job do servidor, e o `request move` recusa mexer nela
+(`request show --wait` espera o job). Quando o job travou, `--as-manager` move como gestor, o mesmo da tela *Movimentação de
+solicitações* e do dataset `dsMovimentarSolicitacoes`: o `/requests/{id}/move` vai com `asManager: true` e `assignee: System:Auto`.
+**O script da service task não roda**: o fluxo pula para o `--to`, então escolha um destino que não dependa do que ela faria (por
+exemplo o Join do gateway paralelo, quando o outro ramo já terminou). Em produção vale o mesmo caminho das outras escritas:
+`fluigctl propose request move <n> --to <estado> --as-manager` (ou `gestor: true` no `fluig_propose`), e o diálogo de aprovação avisa
+que a service task é pulada.
 
 - **`show`:** cada movimento com o estado, quem tinha a tarefa e a observação.
   É na observação que o Fluig grava a mensagem de falha da service task, então

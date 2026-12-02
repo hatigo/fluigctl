@@ -122,6 +122,24 @@ test('move: dry-run não escreve; service task rodando e solicitação fechada s
   await assert.rejects(moverSolicitacao(opcoes({ ...noTratamento(), status: 2 }), 11, 3, {}, undefined, false), /não está aberta \(finalizada\)/);
 });
 
+test('move: --as-manager tira de uma service task parada, como o dsMovimentarSolicitacoes (asManager, assignee System:Auto)', async () => {
+  const parada = (): Estado => ({ ...noTratamento(), historico: [mov(3, 3, true)], tarefas: [tarefa(3, 'System:Auto', 0)] });
+  await assert.rejects(moverSolicitacao(opcoes(parada()), 11, 4, {}, undefined, false), /--as-manager move como gestor/);
+  const simulada = parada();
+  const sim = await moverSolicitacao(opcoes(simulada), 11, 4, {}, undefined, true, undefined, undefined, true);
+  assert.deepEqual([sim.de.estado, sim.assumida, sim.pulouServiceTask], [3, false, true]);
+  assert.deepEqual(simulada.chamadas, [], 'dry-run não escreve');
+  const e = parada();
+  const r = await moverSolicitacao(opcoes(e), 11, 4, {}, 'job travado', false, undefined, undefined, true);
+  assert.equal(r.pulouServiceTask, true);
+  assert.deepEqual(e.chamadas, [`mover 11 ${JSON.stringify({ movementSequence: 3, targetState: 4, formFields: {}, comment: 'job travado', asManager: true, assignee: 'System:Auto' })}`]);
+  // Em tarefa humana o --as-manager só põe o asManager; o pool continua sendo assumido antes.
+  const humana = noTratamento();
+  const h = await moverSolicitacao(opcoes(humana), 11, 3, {}, undefined, false, undefined, undefined, true);
+  assert.equal(h.pulouServiceTask, undefined);
+  assert.deepEqual(humana.chamadas, ['assumir 11 0', `mover 11 ${JSON.stringify({ movementSequence: 4, targetState: 3, formFields: {}, asManager: true })}`]);
+});
+
 test('move: com duas tarefas abertas (paralelo), pede --from', async () => {
   const e: Estado = { ...noTratamento(), historico: [mov(5, 3, true), mov(6, 13, true)], tarefas: [tarefa(5, 'admin', 0), tarefa(6, 'admin', 0)] };
   await assert.rejects(moverSolicitacao(opcoes(e), 11, 4, {}, undefined, false), /2 tarefas abertas.*--from/);

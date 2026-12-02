@@ -94,6 +94,10 @@ test('mover: simular não escreve; executar em hml escreve (assumindo a tarefa d
   const rodando = await h.post('/api/diag/acao', { ...base, numero: 88, simular: false }, ctx);
   assert.equal(rodando.status, 409);
   assert.match((await rodando.json()).error, /service task 7 "Envia ao RM", que o job do servidor ainda vai rodar/);
+  const comoGestor = await (await h.post('/api/diag/acao', { ...base, numero: 88, simular: true, gestor: true }, ctx)).json();
+  assert.deepEqual([comoGestor.de.estado, comoGestor.de.responsavel, comoGestor.pulouServiceTask], [7, 'System:Auto', true]);
+  assert.equal((await h.post('/api/diag/acao', { ...base, numero: 88, simular: true, gestor: 'sim' }, ctx)).status, 400);
+  assert.equal((await h.post('/api/diag/acao', { ...base, acao: 'cancelar', simular: true, gestor: true }, ctx)).status, 400);
   const naoExiste = await h.post('/api/diag/acao', { ...base, numero: 5, simular: true }, ctx);
   assert.equal(naoExiste.status, 404);
   assert.deepEqual(h.chamadas, [], 'nada foi escrito nos casos recusados');

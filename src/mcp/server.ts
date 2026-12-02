@@ -390,6 +390,7 @@ const TOOLS: ToolDef[] = [
         numero: { type: 'integer', description: 'Para request_move/request_cancel: número da solicitação.' },
         para: { type: 'integer', description: 'Para request_move: número da etapa de destino.' },
         de: { type: 'integer', description: 'Para request_move: etapa de origem esperada (opcional).' },
+        gestor: { type: 'boolean', description: 'Para request_move: move como gestor, para tirar a solicitação de uma service task (System:Auto) que o job não rodou; o script dela não roda (opcional).' },
         comentario: { type: 'string', description: 'Para request_move/request_cancel: comentário (obrigatório em cancel).' },
         grupo: { type: 'string', description: 'Para group_add/group_add_member: id do grupo.' },
         descricao: { type: 'string', description: 'Para group_add: descrição do grupo. Para push: descrição do dataset ou do mecanismo (--description), ou o nome do formulário no servidor.' },
@@ -440,6 +441,7 @@ const TOOLS: ToolDef[] = [
         argv.push('request', 'move', String(numero), '--to', String(para), '--server', servidor);
         const de = optInt(args['de'], 'de', 1);
         if (de !== undefined) argv.push('--from', String(de));
+        if (optBool(args['gestor'], 'gestor')) argv.push('--as-manager');
         const comentario = optStr(args['comentario'], 'comentario');
         if (comentario) argv.push('--comment', comentario);
       } else if (acao === 'request_cancel') {

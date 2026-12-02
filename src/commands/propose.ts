@@ -22,7 +22,7 @@ export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagr
         diagram:         [--create]   (processo novo; o formulário é procurado pelo nome no servidor)
       com vários caminhos, cada opção vale para o caminho que vem antes dela: propose push datasets/dsX.js --create --description X
       forms/formX --create --parent-id 1297906 workflow/diagrams/P.process --create --server prod (executa na ordem dataset, form, diagram)
-  fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--comment C] [--motivo "por quê"]
+  fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--as-manager] [--comment C] [--motivo "por quê"]
   fluigctl propose request cancel <número> --comment <motivo> --server <nome> [--motivo "por quê"]
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
   fluigctl propose group add-member <grupo> <login> --server <nome> [--motivo "por quê"]
@@ -188,7 +188,7 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
 function proporSolicitacao(argv: string[], cwd: string): Proposta {
   const acao = argv[0];
   if (acao !== 'move' && acao !== 'cancel') throw new ErroFluigctl('uso: fluigctl propose request move|cancel <número> ...', 2);
-  const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, comment: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, 'as-manager': { type: 'boolean', default: false }, comment: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
   const numero = inteiro(positionals[0], 'o número da solicitação');
   if (numero === undefined || positionals.length > 1 || !values.server) throw new ErroFluigctl(`uso: fluigctl propose request ${acao} <número> --server <nome> ...`, 2);
   resolveServer(loadConfig(), values.server);
@@ -198,11 +198,13 @@ function proporSolicitacao(argv: string[], cwd: string): Proposta {
   const para = inteiro(values.to, '--to');
   if (acao === 'move' && para === undefined) throw new ErroFluigctl('mover exige --to <estado>', 2);
   const de = inteiro(values.from, '--from');
+  const gestor = values['as-manager'];
+  if (gestor && acao !== 'move') throw new ErroFluigctl('--as-manager é só para mover', 2);
   const motivo = validarMotivo(values.motivo);
   let projeto = cwd;
   try { projeto = raizDoRepositorio(cwd); } catch { /* fora de git: fica cwd */ }
-  const pedido: PedidoDeSolicitacao = { acao: acao === 'move' ? 'mover' : 'cancelar', numero, ...(para === undefined ? {} : { para }), ...(de === undefined ? {} : { de }), ...(comentario ? { comentario } : {}) };
-  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'solicitacao', titulo: acao === 'move' ? `Mover a solicitação ${numero} para a etapa ${para} em ${values.server}` : `Cancelar a solicitação ${numero} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
+  const pedido: PedidoDeSolicitacao = { acao: acao === 'move' ? 'mover' : 'cancelar', numero, ...(para === undefined ? {} : { para }), ...(de === undefined ? {} : { de }), ...(comentario ? { comentario } : {}), ...(gestor ? { gestor } : {}) };
+  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'solicitacao', titulo: acao === 'move' ? `Mover${gestor ? ' como gestor' : ''} a solicitação ${numero} para a etapa ${para} em ${values.server}` : `Cancelar a solicitação ${numero} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
 }
 
 function proporGrupo(argv: string[], cwd: string): Proposta {

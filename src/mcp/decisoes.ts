@@ -85,7 +85,7 @@ export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, 
           if (!simular && !falhou) r = { ...r, resumo: res.resultados.map((x) => `${x.rotulo}: ${x.resumo}`).join(' | ') };
         } else if (p.tipo === 'solicitacao') {
           const pedido = p.pedido as PedidoDeSolicitacao;
-          r = await acoes.acao({ ...base, numero: pedido.numero, acao: pedido.acao === 'mover' ? 'mover' : 'cancelar', ...(pedido.para === undefined ? {} : { para: pedido.para }), ...(pedido.de === undefined ? {} : { de: pedido.de }), ...(pedido.comentario ? { comentario: pedido.comentario } : {}) });
+          r = await acoes.acao({ ...base, numero: pedido.numero, acao: pedido.acao === 'mover' ? 'mover' : 'cancelar', ...(pedido.para === undefined ? {} : { para: pedido.para }), ...(pedido.de === undefined ? {} : { de: pedido.de }), ...(pedido.comentario ? { comentario: pedido.comentario } : {}), ...(pedido.gestor ? { gestor: true } : {}) });
           const c = r['conferencia'] as { texto?: string } | undefined;
           if (!simular) r = { ...r, resumo: `${pedido.acao === 'mover' ? 'Movida' : 'Cancelada'}${c?.texto ? `. ${c.texto}` : ''}` };
         } else {

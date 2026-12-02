@@ -379,6 +379,7 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
       if (a === '--wait') continue;
+      if (a === '--as-manager' && comando === 'request move') { limpos.push(a); continue; }
       if (a === '--server' || a === '-s' || a === '--to' || a === '--from' || a === '--comment') {
         if (argv[i + 1] === undefined) return undefined;
         limpos.push(a, argv[++i]!);
