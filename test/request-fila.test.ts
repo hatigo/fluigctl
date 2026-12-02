@@ -154,6 +154,50 @@ test('comando: texto, --json, --process, --parada-ha e as recusas', async () => 
   }
 });
 
+test('fila: --atividade fica só com as abertas paradas naquele estado e o resumo conta quantas estão lá', async () => {
+  const d = dados({
+    abertas: [aberta(1, 'p', 9), aberta(2, 'p', 9), aberta(3, 'p', 9), aberta(4, 'p', 9)],
+    // 4 está em dois ramos paralelos: um na 12 e outro na 10.
+    movimentosAtivos: [mov(1, 4, 12, 5 * D), mov(2, 4, 12, 1 * H), mov(3, 4, 10, 30 * MIN), mov(4, 4, 12, 4 * D), mov(4, 5, 10, 30 * MIN)],
+    tarefasAbertas: [tarefa(1, 4, 'Pool:Group:suporte', 5 * D), tarefa(2, 4, 'ana', H), tarefa(3, 4, 'System:Auto', 30 * MIN), tarefa(4, 4, 'bia', 4 * D), tarefa(4, 5, 'System:Auto', 30 * MIN)],
+  });
+  const f = await montarFila(d, AGORA, { ...OPC, processId: 'p', atividade: 12 });
+  assert.equal(f.abertas, 3, '1, 2 e 4 estão na 12; a 3 não');
+  assert.equal(f.atividade, 12);
+  assert.deepEqual(f.itens.map((i) => [i.id, i.marcas, i.estados]), [[1, ['SEM-DONO'], ['Aprovar']], [4, ['COM-PESSOA'], ['Aprovar']]], 'o ramo da 4 na service task (10) não entra');
+  assert.deepEqual(f.porMarca, { PARADA: 0, FALHOU: 0, 'SEM-DONO': 1, 'COM-PESSOA': 1 });
+  const todas = await montarFila(d, AGORA, { ...OPC, processId: 'p', atividade: 12, todas: true });
+  assert.deepEqual(todas.itens.map((i) => i.id).sort(), [1, 2, 4]);
+  assert.match(formatarFila(todas, { limite: 30, todas: true, servidor: 'hml' }), /^3 solicitação\(ões\) aberta\(s\) na atividade 12: 1 SEM-DONO · 1 COM-PESSOA/);
+});
+
+test('comando: --atividade vai ao carregador, exige --process e é um número', async () => {
+  const casa = mkdtempSync(join(tmpdir(), 'fila-a-'));
+  const antes = { xdg: process.env['XDG_CONFIG_HOME'], pw: process.env['FL_PW'] };
+  const log = console.log;
+  const saidas: string[] = [];
+  try {
+    mkdirSync(join(casa, 'fluigctl'), { recursive: true });
+    writeFileSync(join(casa, 'fluigctl', 'servers.json'), JSON.stringify({ version: 1, servers: { hml: { host: 'x.invalid', port: 8080, ssl: false, username: 'u', companyId: 1, userCode: 'u', passwordEnv: 'FL_PW' } } }));
+    process.env['XDG_CONFIG_HOME'] = casa; process.env['FL_PW'] = 'x';
+    console.log = (...p: unknown[]) => { saidas.push(p.join(' ')); };
+    const pedidos: Array<[string | undefined, number | undefined]> = [];
+    const d = dados({ abertas: [aberta(1, 'p', 9), aberta(2, 'p', 9)], movimentosAtivos: [mov(1, 1, 12, 5 * D), mov(2, 1, 10, 5 * D)], tarefasAbertas: [tarefa(1, 1, 'ana', 5 * D), tarefa(2, 1, 'System:Auto', 5 * D)] });
+    const deps = { dados: async (_s: unknown, _p: string, processo?: string, atividade?: number) => { pedidos.push([processo, atividade]); return d; }, agora: () => AGORA };
+    await comandoFila(['--server', 'hml', '--process', 'p', '--atividade', '12', '--json'], deps);
+    assert.deepEqual(pedidos, [['p', 12]]);
+    const json = JSON.parse(saidas.join('\n')) as { abertas: number; atividade: number; itens: Array<{ id: number }> };
+    assert.deepEqual([json.abertas, json.atividade, json.itens.map((i) => i.id)], [1, 12, [1]]);
+    for (const [args, padrao] of [[['--server', 'hml', '--atividade', '12'], /--atividade exige --process/], [['--server', 'hml', '--process', 'p', '--atividade', 'Aprovar'], /--atividade é o número/], [['--server', 'hml', '--process', 'p', '--atividade', '0'], /--atividade é o número/]] as const) {
+      await assert.rejects(comandoFila([...args], deps), padrao);
+    }
+  } finally {
+    console.log = log;
+    for (const [k, v] of [['XDG_CONFIG_HOME', antes.xdg], ['FL_PW', antes.pw]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    rmSync(casa, { recursive: true, force: true });
+  }
+});
+
 test('comando: --xlsx grava todas as linhas da fila (sem o corte do limite) e não se mistura com --json', async () => {
   const casa = mkdtempSync(join(tmpdir(), 'fila-x-'));
   const antes = { xdg: process.env['XDG_CONFIG_HOME'], pw: process.env['FL_PW'] };

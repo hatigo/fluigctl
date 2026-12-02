@@ -554,7 +554,8 @@ para a mais nova, com o número para levar ao `request diagnose`. As marcas: **P
 10 min), **FALHOU** (já está na tarefa de tratamento depois de uma falha de service task, com a tentativa), **SEM-DONO** (tarefa de
 pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PESSOA** (tarefa com uma pessoa há mais que isso). O
 resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
-todas as abertas, `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
+todas as abertas, `--atividade <n>` (com `--process`) fica só com as abertas paradas naquela atividade, o número do estado no diagrama:
+o resumo diz quantas estão lá e, com `--todas`, lista todas (o servidor filtra os movimentos pelo estado, então é mais rápido), `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
 da Cetenco, 208 abertas em cerca de 4 s).
 **Painel de saúde.** `fluigctl request health --server <nome>` resume a fila **por processo**: quantas solicitações estão abertas,
 quantas pedem o suporte (e por qual marca), a mais antiga parada e o **passivo de versão**, isto é, quantas abertas estão em versão
