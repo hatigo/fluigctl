@@ -640,18 +640,20 @@ fluigctl server test cetenco-hml
 ```
 
 Confira a marca de produção que o import listar (`fluigctl server set-prod <nome>`
-corrige). Sem a extensão, cadastre à mão e ponha a senha no arquivo próprio:
+corrige). Sem a extensão, cadastre à mão; a senha é pedida ali mesmo:
 
 ```sh
 fluigctl server add cetenco-hml --host homolog.cetenco.com.br --port 8021 --user integracao.fluig
-echo "export FLUIG_CETENCO_HML_PASSWORD='...'" >> ~/.config/fluigctl/env && chmod 600 ~/.config/fluigctl/env
+# Senha de integracao.fluig@homolog.cetenco.com.br: (digitada sem eco)
+fluigctl server password cetenco-hml        # trocar a senha depois
 ```
 
-`server add` descobre `companyId` e `userCode` sozinho, consultando o servidor.
+`server add` descobre `companyId` e `userCode` sozinho, consultando o servidor. Sem senha guardada, ele pergunta no terminal,
+faz login e só então grava a senha no arquivo de senhas do fluigctl (`~/.config/fluigctl/env`, 0600). Senha errada não é gravada.
 
 Num agente com a skill `fluig-deploy`, peça ("cadastra o doisa-prod") e ele faz
-o mesmo: pede a senha num campo secreto, guarda no Keychain como `fluig-<nome>`
-e cadastra com `--password-cmd`. Servidor de produção sai com `--prod`.
+o mesmo: pede a senha num campo secreto e passa o arquivo com `--password-file`, sem você rodar nada.
+Servidor de produção sai com `--prod`. Keychain e 1Password continuam valendo via `--password-cmd`, mas não são obrigatórios.
 
 #### Pela tela do terminal
 

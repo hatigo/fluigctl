@@ -58,7 +58,10 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
       Edição local de código; produção fica no terminal. Ctrl+C encerra a sessão
 
   fluigctl server ls [--json]
-  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod] [--password-cmd "cmd"]
+  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod] [--password-file <arquivo> | --password-cmd "cmd"]
+      sem senha guardada, pergunta no terminal (sem eco); --password-file lê de um arquivo (o campo secreto de um agente).
+      A senha só é gravada depois do login, no arquivo de senhas do fluigctl (0600)
+  fluigctl server password <nome> [--password-file <arquivo>]   troca a senha (confere com login antes de gravar)
   fluigctl server password-cmd <nome> "cmd" | --clear   (senha vinda de um cofre: Keychain, 1Password, pass)
   fluigctl server rm <nome>
   fluigctl server import <dir> [--write] [--with-passwords]
