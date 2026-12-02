@@ -34,18 +34,22 @@ with the credential and only writes the config when the login works.
 
 1. Get the host, port, user and whether it is production from the human or
    from the project (URLs in the code, an existing entry for the same host).
-   Ask for the password through the client's secret prompt (in Claude Code,
-   `request_secret` with `delivery: "file"`), never in chat and never in a file
-   you create.
-2. Store it in the macOS Keychain under `fluig-<nome>` and point the server at
-   it, so the config holds a command and never the value:
+   Ask for the password through the client's secret prompt (in Claude Code or
+   T3 Code, `request_secret` with `delivery: "file"`), never in chat and never in
+   a file you create. Do not ask the human to run Keychain commands.
+2. Hand that file to `server add`. It logs in first and only then stores the
+   password in fluigctl's own password file (0600); you never see the value:
 
 ```sh
-security add-generic-password -U -s fluig-<nome> -a <usuario> -w "$(cat "$arquivo")"
-fluigctl server add <nome> --host <host> [--port P] --ssl --user <usuario> [--prod] \
-  --password-cmd "security find-generic-password -s fluig-<nome> -w"
+fluigctl server add <nome> --host <host> [--port P] --ssl --user <usuario> [--prod] --password-file "$arquivo"
 fluigctl server test <nome>
+fluigctl server password <nome> --password-file "$arquivo"   # wrong or changed password on an existing server
 ```
+
+   With no secret prompt in the client, tell the human to run the same
+   `server add` (without `--password-file`) in their own terminal: it asks for
+   the password there, without echo. `--password-cmd` (Keychain, 1Password)
+   stays available when the human wants a vault.
 
 3. Pass `--prod` when the human says it is production, or when the name or
    host does not say hml, dev or test. If unsure, ask. Never register a

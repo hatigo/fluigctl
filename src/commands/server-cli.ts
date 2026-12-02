@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 import {
@@ -15,15 +16,43 @@ import { ErroFluigctl } from '../errors.js';
 import { findUserByLogin, login } from '../fluig/session.js';
 import { avisoGit, garantirIgnorado } from '../gitignore.js';
 import { importCandidates, scanServersJson } from '../import.js';
+import { promptPassword } from '../prompt.js';
 import { emitirJson, saidaJson } from '../saida-json.js';
 import { machineIds, senhaNosArquivos } from '../vscode-credentials.js';
 import { addServer, listServers, removeServer, setProd } from './server.js';
 import { testServer } from './server-test.js';
 import { serverUi } from './server-ui.js';
 
-export async function comandoServer(argv: string[], usoGeral: string): Promise<void> {
+/** O que toca a rede e o terminal no `server add` e no `server password`; os testes trocam. */
+export interface DepsDoServer {
+  login?: typeof login;
+  findUserByLogin?: typeof findUserByLogin;
+  perguntarSenha?: (mensagem: string) => Promise<string>;
+}
+
+/**
+ * A senha nova de um cadastro: de um arquivo (o `request_secret` com entrega em arquivo, num agente) ou digitada no terminal, sem eco.
+ * Vai para o arquivo de senhas do fluigctl (0600), sem passar por Keychain nem por variável de ambiente.
+ */
+async function senhaNova(arquivo: string | undefined, rotulo: string, perguntar: (m: string) => Promise<string>): Promise<string> {
+  let senha: string;
+  if (arquivo !== undefined) {
+    try { senha = readFileSync(arquivo, 'utf8').replace(/\r?\n$/, ''); }
+    catch (e) { throw new ErroFluigctl(`não consegui ler o arquivo de senha ${arquivo}: ${(e as NodeJS.ErrnoException).code ?? 'erro'}`, 2); }
+  } else {
+    try { senha = await perguntar(`Senha de ${rotulo}: `); }
+    catch { throw new ErroFluigctl(`falta a senha de ${rotulo}: rode num terminal (ela é pedida sem eco) ou passe --password-file <arquivo>`, 4); }
+  }
+  if (!senha) throw new ErroFluigctl(`a senha de ${rotulo} veio vazia; nada foi gravado`, 4);
+  return senha;
+}
+
+export async function comandoServer(argv: string[], usoGeral: string, deps: DepsDoServer = {}): Promise<void> {
   const sub = argv[0];
   const resto = argv.slice(1);
+  const entrar = deps.login ?? login;
+  const acharUsuario = deps.findUserByLogin ?? findUserByLogin;
+  const perguntar = deps.perguntarSenha ?? promptPassword;
 
   if (sub === 'ls') {
     // Uma opção que o ls não conhece (um --jsno de digitação) não pode passar em silêncio: quem lê a saída por programa receberia texto.
@@ -48,13 +77,15 @@ export async function comandoServer(argv: string[], usoGeral: string): Promise<v
         user: { type: 'string' },
         prod: { type: 'boolean', default: false },
         'password-cmd': { type: 'string' },
+        'password-file': { type: 'string' },
       },
     });
 
     const nome = positionals[0];
     if (!nome || !values.host || !values.user) {
-      throw new ErroFluigctl('uso: fluigctl server add <nome> --host H --user U [--ssl] [--port P] [--prod] [--password-cmd "cmd"]', 2);
+      throw new ErroFluigctl('uso: fluigctl server add <nome> --host H --user U [--ssl] [--port P] [--prod] [--password-file <arquivo> | --password-cmd "cmd"]', 2);
     }
+    if (values['password-file'] !== undefined && values['password-cmd']) throw new ErroFluigctl('use só um entre --password-file e --password-cmd', 2);
 
     const porta = values.port ? Number(values.port) : values.ssl ? 443 : 80;
     if (!Number.isInteger(porta) || porta <= 0) {
@@ -73,19 +104,36 @@ export async function comandoServer(argv: string[], usoGeral: string): Promise<v
     });
 
     const servidor = provisorio.servers[nome]!;
-    const senha = resolvePassword(servidor);
     const url = serverUrl(servidor);
+    const rotulo = `${servidor.username}@${servidor.host}`;
+    // --password-file, ou a senha que já existe (variável, arquivo de senhas, comando, Fluiggers); sem nenhuma, pergunta no terminal.
+    let senha: string;
+    let guardar = false;
+    if (values['password-file'] !== undefined) {
+      senha = await senhaNova(values['password-file'], rotulo, perguntar);
+      guardar = true;
+    } else {
+      try {
+        senha = resolvePassword(servidor);
+      } catch (e) {
+        if (!(e instanceof ErroFluigctl && e.codigo === 4) || servidor.passwordCmd) throw e;
+        senha = await senhaNova(undefined, rotulo, perguntar);
+        guardar = true;
+      }
+    }
 
-    const cookie = await login(url, servidor.username, senha);
-    const usuario = await findUserByLogin(url, cookie, servidor.username);
+    const cookie = await entrar(url, servidor.username, senha);
+    const usuario = await acharUsuario(url, cookie, servidor.username);
 
     servidor.companyId = usuario.companyId;
     servidor.userCode = usuario.userCode;
 
+    // Só depois do login: senha errada não fica gravada.
     saveConfig(provisorio);
+    if (guardar) gravarNoEnv(envFilePath(), servidor.passwordEnv, senha);
     console.log(
       `${nome} cadastrado: ${url} · companyId=${usuario.companyId} · ` +
-        `userCode=${usuario.userCode} · senha em ${servidor.passwordCmd ? 'comando de senha' : servidor.passwordEnv}` +
+        `userCode=${usuario.userCode} · senha em ${servidor.passwordCmd ? 'comando de senha' : guardar ? `${envFilePath()} (${servidor.passwordEnv})` : servidor.passwordEnv}` +
         (servidor.prod ? ' · PRODUÇÃO' : ''),
     );
     return;
@@ -196,6 +244,25 @@ export async function comandoServer(argv: string[], usoGeral: string): Promise<v
     if (!nome) throw new ErroFluigctl('uso: fluigctl server rm <nome>', 2);
     saveConfig(removeServer(loadConfig(), nome));
     console.log(`${nome} removido de ${configPath()}`);
+    return;
+  }
+
+  if (sub === 'password') {
+    const { values, positionals } = parseArgs({ args: resto, allowPositionals: true, options: { 'password-file': { type: 'string' } } });
+    const nome = positionals[0];
+    if (!nome || positionals.length > 1) throw new ErroFluigctl('uso: fluigctl server password <nome> [--password-file <arquivo>]   (sem o arquivo, pergunta no terminal)', 2);
+    const config = loadConfig();
+    const servidor = config.servers[nome];
+    if (!servidor) throw new ErroFluigctl(`o servidor "${nome}" não está cadastrado.`, 3);
+    const senha = await senhaNova(values['password-file'], `${servidor.username}@${servidor.host}`, perguntar);
+    // Prova antes de gravar, como o password-cmd: senha errada não substitui a que funciona.
+    await entrar(serverUrl(servidor), servidor.username, senha);
+    gravarNoEnv(envFilePath(), servidor.passwordEnv, senha);
+    // O comando de senha vem antes do arquivo: se ficasse, a senha nova seria ignorada.
+    const tinhaComando = !!servidor.passwordCmd;
+    if (tinhaComando) { delete servidor.passwordCmd; saveConfig(config); }
+    console.log(`${nome}: senha conferida com login em ${serverUrl(servidor)} e gravada em ${envFilePath()} (${servidor.passwordEnv})${tinhaComando ? '; o comando de senha foi removido' : ''}.`);
+    if (process.env[servidor.passwordEnv]) console.error(`aviso: a variável ${servidor.passwordEnv} está definida nesta sessão e continua valendo antes do arquivo.`);
     return;
   }
 
