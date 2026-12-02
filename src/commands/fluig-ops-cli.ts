@@ -330,7 +330,7 @@ export async function comandoRequest(argv: string[]): Promise<void> {
     '     fluigctl request clone|attachments|observations|observe <número> ... (veja fluigctl help)\n' +
     '     fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run] [--json]\n' +
     '     fluigctl request diagnose <número> --server <nome> [--log] [--json]\n' +
-    '     fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json]';
+    '     fluigctl request stuck --server <nome> [--process <id> [--atividade <n>]] [--parada-ha 3d] [--todas] [--limite 30] [--json]';
   const { values, positionals } = parseArgs({
     args: argv.slice(1),
     allowPositionals: true,

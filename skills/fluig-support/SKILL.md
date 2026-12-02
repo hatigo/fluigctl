@@ -36,7 +36,8 @@ Registering servers and passwords is the human's job. Never read, print or ask f
 1. **What needs help** (read-only):
 
    ```sh
-   fluigctl request stuck  --server <servidor> [--process <id>] [--parada-ha 3d] [--todas] [--xlsx fila.xlsx]
+   fluigctl request stuck  --server <servidor> [--process <id> [--atividade <n>]] [--parada-ha 3d] [--todas] [--xlsx fila.xlsx]
+   # how many open requests sit in one activity, and which: --process <id> --atividade <n> --todas
    fluigctl request health --server <servidor>        # per process: open, asking for support, oldest, old versions
    fluigctl request find   --server <servidor> --process <id> [--status aberta|cancelada|finalizada|todas] \
        [--solicitante <login>] [--desde 7d] [--campo idmov=17910 | --campo 'obra~Torre']
