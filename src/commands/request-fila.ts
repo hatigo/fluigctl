@@ -11,12 +11,13 @@ import { carregarTodasAsVersoes, versoesDoProcesso } from './process-versions.js
 import { duracao, limparMensagem } from './request-diagnose.js';
 import { arquivoDePrazos, lerArquivoDePrazos, PRAZOS_PADRAO, prazosDe, type Prazos } from './prazos.js';
 
-export const USO_FILA = `  fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]
+export const USO_FILA = `  fluigctl request stuck --server <nome> [--process <id> [--atividade <n>]] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]
       a fila do suporte: as solicitações abertas com problema, da mais antiga para a mais nova, em poucas consultas em lote.
       Problema é: service task esperando o job há mais de 10 min (PARADA), falha de service task com a solicitação já na tarefa de
       tratamento (FALHOU), tarefa de pool que ninguém assumiu há mais que --parada-ha (SEM-DONO), ou tarefa com uma pessoa há mais que
       isso (COM-PESSOA). --todas lista todas as abertas. Cada linha leva o número para o request diagnose. --xlsx grava TODAS as linhas
-      da fila numa planilha (sem o corte do --limite), com a causa do erro. Só lê`;
+      da fila numa planilha (sem o corte do --limite), com a causa do erro. --atividade (exige --process) fica só com as abertas
+      paradas naquela atividade (o número do estado no diagrama) e o resumo conta quantas estão lá; com --todas lista todas elas. Só lê`;
 
 export interface DadosDaFila {
   abertas: Array<Record<string, unknown>>;
@@ -34,7 +35,7 @@ export interface ItemDaFila {
   /** O erro da última falha da service task, sem a moldura do Fluig (só nas marcadas FALHOU), e a mesma coisa sem números, para agrupar. */
   causa?: string; causaChave?: string;
 }
-export interface Fila { abertas: number; itens: ItemDaFila[]; porMarca: Record<Marca, number>; desatualizadas: number }
+export interface Fila { abertas: number; itens: ItemDaFila[]; porMarca: Record<Marca, number>; desatualizadas: number; atividade?: number }
 
 const num = (v: unknown): number => Number(v);
 const MARCAS: Marca[] = ['PARADA', 'FALHOU', 'SEM-DONO', 'COM-PESSOA'];
@@ -57,7 +58,7 @@ export function paraMs(texto: string): number {
 }
 
 /** `nomesAte`: quantos itens (os primeiros, já ordenados) ganham o nome do estado; é uma consulta por processo e versão, então só se paga pelo que vai ser mostrado. */
-export async function montarFila(dados: DadosDaFila, agora: number, opc: { paradaHumanaMs?: number; prazos?: (processId: string) => Prazos; todas?: boolean; processId?: string; nomesAte?: number }): Promise<Fila> {
+export async function montarFila(dados: DadosDaFila, agora: number, opc: { paradaHumanaMs?: number; prazos?: (processId: string) => Prazos; todas?: boolean; processId?: string; atividade?: number; nomesAte?: number }): Promise<Fila> {
   const abertas = new Map<number, { processId: string; versao: number }>();
   for (const l of dados.abertas) {
     const id = num(l['workflowProcessPK.processInstanceId']);
@@ -67,9 +68,11 @@ export async function montarFila(dados: DadosDaFila, agora: number, opc: { parad
   const movAtivos = new Map<number, Array<{ seq: number; estado: number; quando: number }>>();
   for (const l of dados.movimentosAtivos) {
     const id = num(l['processHistoryPK.processInstanceId']);
-    if (!abertas.has(id)) continue;
+    if (!abertas.has(id) || (opc.atividade !== undefined && num(l['stateSequence']) !== opc.atividade)) continue;
     movAtivos.set(id, [...(movAtivos.get(id) ?? []), { seq: num(l['processHistoryPK.movementSequence']), estado: num(l['stateSequence']), quando: num(l['movementDatetime']) }]);
   }
+  // Com --atividade, só contam as abertas que têm um movimento ativo nela (uma solicitação com ramos paralelos pode estar em mais de uma).
+  if (opc.atividade !== undefined) for (const id of [...abertas.keys()]) if (!movAtivos.has(id)) abertas.delete(id);
   const tarefas = new Map<string, Array<{ quem: string; desde: number }>>();
   for (const l of dados.tarefasAbertas) {
     const id = num(l['processTaskPK.processInstanceId']);
@@ -141,13 +144,13 @@ export async function montarFila(dados: DadosDaFila, agora: number, opc: { parad
     }
   }));
   for (const i of mostrados) i.estados = await Promise.all((estadosNum.get(i.id) ?? []).map((e) => nomeDe(i.processId, i.versao, e)));
-  return { abertas: abertas.size, itens, porMarca, desatualizadas };
+  return { abertas: abertas.size, itens, porMarca, desatualizadas, ...(opc.atividade === undefined ? {} : { atividade: opc.atividade }) };
 }
 
 const igual = (campo: string, valor: string): Restricao => ({ campo, inicial: valor, final: valor, tipo: 1 });
 
 /** Lê do servidor, em quatro consultas em lote (não uma por solicitação), o que a fila precisa. */
-export async function carregarDados(server: Server, senha: string, processId?: string): Promise<DadosDaFila> {
+export async function carregarDados(server: Server, senha: string, processId?: string, atividade?: number): Promise<DadosDaFila> {
   const url = serverUrl(server);
   const cookie = await login(url, server.username, senha);
   let versoes: Record<string, unknown>[] | undefined;
@@ -156,7 +159,8 @@ export async function carregarDados(server: Server, senha: string, processId?: s
   // As quatro leituras não dependem uma da outra: juntas levam o tempo da mais lenta, não a soma.
   const [abertas, movimentosAtivos, tarefasAbertas, falhas] = await Promise.all([
     consulta('workflowProcess', [igual('status', '0'), ...(processId ? [igual('processId', processId)] : [])]),
-    consulta('processHistory', [igual('active', 'true')]),
+    // Com --atividade, o servidor devolve só os movimentos ativos naquele estado, em vez dos de todas as abertas do servidor.
+    consulta('processHistory', [igual('active', 'true'), ...(atividade === undefined ? [] : [igual('stateSequence', String(atividade))])]),
     consulta('processTask', [igual('status', '0')]),
     consulta('processTask', [{ campo: 'taskObservation', inicial: 'Atividade de serviço executada com falha%', final: 'Atividade de serviço executada com falha%', tipo: 1, like: true }]),
   ]);
@@ -171,7 +175,7 @@ export async function carregarDados(server: Server, senha: string, processId?: s
 export function formatarFila(f: Fila, opc: { limite: number; todas: boolean; servidor: string }): string {
   const l: string[] = [];
   const resumo = MARCAS.filter((m) => f.porMarca[m]).map((m) => `${f.porMarca[m]} ${m}`);
-  l.push(`${f.abertas} solicitação(ões) aberta(s): ${resumo.length ? resumo.join(' · ') : 'nenhuma com problema'}${f.desatualizadas ? ` · ${f.desatualizadas} em versão anterior` : ''}`);
+  l.push(`${f.abertas} solicitação(ões) aberta(s)${f.atividade === undefined ? '' : ` na atividade ${f.atividade}`}: ${resumo.length ? resumo.join(' · ') : 'nenhuma com problema'}${f.desatualizadas ? ` · ${f.desatualizadas} em versão anterior` : ''}`);
   if (f.itens.length === 0) { l.push(opc.todas ? '(nenhuma aberta)' : 'Nada na fila do suporte.'); return l.join('\n'); }
   l.push('');
   for (const i of f.itens.slice(0, opc.limite)) {
@@ -183,17 +187,20 @@ export function formatarFila(f: Fila, opc: { limite: number; todas: boolean; ser
   return l.join('\n');
 }
 
-export async function comandoFila(argv: string[], deps: { dados?: (server: Server, senha: string, processId?: string) => Promise<DadosDaFila>; agora?: () => number; prazos?: string } = {}): Promise<void> {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, process: { type: 'string' }, 'parada-ha': { type: 'string' }, todas: { type: 'boolean', default: false }, limite: { type: 'string' }, json: { type: 'boolean', default: false }, xlsx: { type: 'string' } } });
-  if (!values.server || positionals.length > 0) throw new ErroFluigctl(`uso: fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]\n\n${USO_FILA}`, 2);
+export async function comandoFila(argv: string[], deps: { dados?: (server: Server, senha: string, processId?: string, atividade?: number) => Promise<DadosDaFila>; agora?: () => number; prazos?: string } = {}): Promise<void> {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, process: { type: 'string' }, atividade: { type: 'string' }, 'parada-ha': { type: 'string' }, todas: { type: 'boolean', default: false }, limite: { type: 'string' }, json: { type: 'boolean', default: false }, xlsx: { type: 'string' } } });
+  if (!values.server || positionals.length > 0) throw new ErroFluigctl(`uso: fluigctl request stuck --server <nome> [--process <id> [--atividade <n>]] [--parada-ha 3d] [--todas] [--limite 30] [--json | --xlsx arquivo.xlsx]\n\n${USO_FILA}`, 2);
   if (values.json && values.xlsx !== undefined) throw new ErroFluigctl('use só um entre --json e --xlsx', 2);
   const limite = values.limite === undefined ? 30 : Number(values.limite);
   if (!Number.isInteger(limite) || limite < 1 || limite > 5000) throw new ErroFluigctl('--limite vai de 1 a 5000', 2);
   const paradaHumanaMs = values['parada-ha'] === undefined ? undefined : paraMs(values['parada-ha']);
+  const atividade = values.atividade === undefined ? undefined : Number(values.atividade);
+  if (atividade !== undefined && (!/^\d+$/.test(values.atividade!.trim()) || atividade < 1)) throw new ErroFluigctl('--atividade é o número do estado no diagrama (veja fluigctl process states)', 2);
+  if (atividade !== undefined && !values.process) throw new ErroFluigctl('--atividade exige --process: o número do estado é de cada processo', 2);
   const arquivoPrazos = lerArquivoDePrazos(deps.prazos ?? arquivoDePrazos());
   const server = resolveServer(loadConfig(), values.server);
-  const dados = await (deps.dados ?? carregarDados)(server, resolvePassword(server), values.process);
-  const fila = await montarFila(dados, (deps.agora ?? Date.now)(), { ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), prazos: (p: string) => prazosDe(arquivoPrazos, values.server!, p), todas: values.todas, ...(values.json || values.xlsx !== undefined ? {} : { nomesAte: limite }), ...(values.process ? { processId: values.process } : {}) });
+  const dados = await (deps.dados ?? carregarDados)(server, resolvePassword(server), values.process, atividade);
+  const fila = await montarFila(dados, (deps.agora ?? Date.now)(), { ...(paradaHumanaMs === undefined ? {} : { paradaHumanaMs }), prazos: (p: string) => prazosDe(arquivoPrazos, values.server!, p), todas: values.todas, ...(values.json || values.xlsx !== undefined ? {} : { nomesAte: limite }), ...(values.process ? { processId: values.process } : {}), ...(atividade === undefined ? {} : { atividade }) });
   if (values.json) { console.log(JSON.stringify({ servidor: values.server, ...fila }, null, 2)); return; }
   if (values.xlsx !== undefined) { gravarXlsx(values.xlsx, tabelaDaFila(fila.itens)); return; }
   console.log(formatarFila(fila, { limite, todas: values.todas, servidor: values.server }));

@@ -108,13 +108,23 @@ test('fluigctl propose request: mover e cancelar com as mesmas regras da tela', 
   const mover = rodar(['propose', 'request', 'move', '77', '--to', '7', '--from', '8', '--comment', 'refaturar', '--server', 'hml', '--json']);
   assert.equal(mover.status, 0, mover.stderr);
   assert.deepEqual((JSON.parse(mover.stdout) as { pedido: unknown }).pedido, { acao: 'mover', numero: 77, para: 7, de: 8, comentario: 'refaturar' });
+  const gestor = rodar(['propose', 'request', 'move', '77', '--to', '7', '--as-manager', '--server', 'hml', '--json']);
+  assert.equal(gestor.status, 0, gestor.stderr);
+  const pg = JSON.parse(gestor.stdout) as { pedido: unknown; titulo: string };
+  assert.deepEqual([pg.pedido, pg.titulo], [{ acao: 'mover', numero: 77, para: 7, gestor: true }, 'Mover como gestor a solicitação 77 para a etapa 7 em hml']);
+  assert.equal(rodar(['propose', 'request', 'cancel', '77', '--comment', 'x', '--as-manager', '--server', 'hml']).status, 2, '--as-manager é só para mover');
+  const job = rodar(['propose', 'request', 'fire-job', '77', '--from', '349', '--server', 'hml', '--json']);
+  assert.equal(job.status, 0, job.stderr);
+  const pj = JSON.parse(job.stdout) as { pedido: unknown; titulo: string };
+  assert.deepEqual([pj.pedido, pj.titulo], [{ acao: 'disparar', numero: 77, de: 349 }, 'Redisparar o job da service task 349 da solicitação 77 em hml']);
+  assert.equal(rodar(['propose', 'request', 'fire-job', '77', '--to', '3', '--server', 'hml']).status, 2, 'fire-job não leva --to');
   const cancelar = rodar(['propose', 'request', 'cancel', '77', '--comment', 'duplicada', '--server', 'hml', '--json']);
   assert.deepEqual((JSON.parse(cancelar.stdout) as { pedido: unknown }).pedido, { acao: 'cancelar', numero: 77, comentario: 'duplicada' });
   assert.equal(rodar(['propose', 'request', 'cancel', '77', '--server', 'hml']).status, 2, 'cancelar exige o motivo');
   assert.equal(rodar(['propose', 'request', 'move', '77', '--server', 'hml']).status, 2, 'mover exige o destino');
   for (const ruim of ['0', 'x', '1.5']) assert.equal(rodar(['propose', 'request', 'move', ruim, '--to', '7', '--server', 'hml']).status, 2, ruim);
   assert.notEqual(rodar(['propose', 'request', 'move', '-3', '--to', '7', '--server', 'hml']).status, 0, 'número negativo'); // vira opção desconhecida
-  assert.equal(lerPropostasDoDisco().length, 2);
+  assert.equal(lerPropostasDoDisco().length, 4);
 });
 
 test('regra fixa: o agente propõe em produção e escreve normalmente nos outros; humano, simulação e leitura seguem livres', (t) => {
@@ -131,6 +141,12 @@ test('regra fixa: o agente propõe em produção e escreve normalmente nos outro
   const erro = JSON.parse(json.stderr) as { codigo: number; proposta: string; producao: boolean };
   assert.deepEqual([erro.codigo, erro.proposta, erro.producao], [5, 'fluigctl propose push dataset datasets/dsA.js --server producao', true]);
   assert.equal(rodar(['request', 'move', '5', '--to', '7', '--server', 'producao']).status, 5);
+  const gestor = rodar(['request', 'move', '5', '--to', '7', '--as-manager', '--server', 'producao']);
+  assert.equal(gestor.status, 5);
+  assert.match(gestor.stderr, /fluigctl propose request move 5 --to 7 --as-manager --server producao/, 'o --as-manager vai para a proposta');
+  const job = rodar(['request', 'fire-job', '5', '--from', '349', '--server', 'producao']);
+  assert.equal(job.status, 5);
+  assert.match(job.stderr, /fluigctl propose request fire-job 5 --from 349 --server producao/);
   // Em hml ele escreve como sempre (aqui o push falha por não haver senha cadastrada, não pela regra).
   const hml = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
   assert.doesNotMatch(hml.stderr, /é da pessoa/);
@@ -151,7 +167,7 @@ test('regra fixa: o agente propõe em produção e escreve normalmente nos outro
   // As recusas ficam no diário, visíveis na aba Atividade.
   const linhas = readFileSync(join(estado, 'fluigctl', 'atividade', 'diario.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { comando: string; codigo?: number; mensagem?: string; servidor?: string });
   const recusas = linhas.filter((l) => l.codigo === 5 && /exige aprovação da pessoa/.test(l.mensagem ?? ''));
-  assert.deepEqual(recusas.map((l) => [l.comando, l.servidor, l.mensagem]), [['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)']]);
+  assert.deepEqual(recusas.map((l) => [l.comando, l.servidor, l.mensagem]), [['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)'], ['request fire-job', 'producao', 'exige aprovação da pessoa (produção)']]);
 });
 
 test('policy.json antigo é ignorado: "nenhuma" não libera produção, "todas" não barra hml, e arquivo estragado não quebra nada', (t) => {

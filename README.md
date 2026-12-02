@@ -376,7 +376,23 @@ fluigctl request move 14 --to 3 --server dev --wait          # e espera o job ro
 fluigctl request show 14 --server dev --form                  # histórico, quem tem a tarefa, formulário
 fluigctl request move 14 --to 6 --server dev --field decisaoAprovacao=aprovado --wait
 fluigctl request cancel 11 --server dev --comment "teste encerrado"
+fluigctl request fire-job 747668 --server dev --dry-run                       # redispara o job da service task parada
+fluigctl request move 747668 --to 341 --server dev --as-manager --dry-run   # ou pula a service task, como gestor
 ```
+
+**Service task parada.** Uma solicitação em `System:Auto` está esperando o job do servidor, e o `request move` recusa mexer nela
+(`request show --wait` espera o job). Quando o job travou há dois caminhos, nesta ordem:
+
+- **`request fire-job`** redispara o job (`POST /ecm/api/rest/ecm/workflowView/fireJob`, o mesmo do `dsMovimentarSolicitacoes`):
+  **o script da service task roda de novo** e o gateway é reavaliado. É o caminho quando a tarefa travou ou o gateway exclusivo não
+  resolveu as condições. Com duas service tasks paradas (gateway paralelo), `--from <estado>` diz qual. `--wait` espera o job.
+- **`request move --as-manager`**, quando o script não deve ou não consegue rodar: move como gestor, o mesmo da tela *Movimentação de
+solicitações* e do dataset `dsMovimentarSolicitacoes`: o `/requests/{id}/move` vai com `asManager: true` e `assignee: System:Auto`.
+**O script da service task não roda**: o fluxo pula para o `--to`, então escolha um destino que não dependa do que ela faria (por
+exemplo o Join do gateway paralelo, quando o outro ramo já terminou). Em produção vale o mesmo caminho das outras escritas:
+`fluigctl propose request fire-job <n> [--from <estado>]` (ou `request_fire_job` no `fluig_propose`) e
+`fluigctl propose request move <n> --to <estado> --as-manager` (ou `gestor: true`); o diálogo de aprovação diz se o script roda de novo
+ou é pulado.
 
 - **`show`:** cada movimento com o estado, quem tinha a tarefa e a observação.
   É na observação que o Fluig grava a mensagem de falha da service task, então
@@ -554,7 +570,8 @@ para a mais nova, com o número para levar ao `request diagnose`. As marcas: **P
 10 min), **FALHOU** (já está na tarefa de tratamento depois de uma falha de service task, com a tentativa), **SEM-DONO** (tarefa de
 pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PESSOA** (tarefa com uma pessoa há mais que isso). O
 resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
-todas as abertas, `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
+todas as abertas, `--atividade <n>` (com `--process`) fica só com as abertas paradas naquela atividade, o número do estado no diagrama:
+o resumo diz quantas estão lá e, com `--todas`, lista todas (o servidor filtra os movimentos pelo estado, então é mais rápido), `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
 da Cetenco, 208 abertas em cerca de 4 s).
 **Painel de saúde.** `fluigctl request health --server <nome>` resume a fila **por processo**: quantas solicitações estão abertas,
 quantas pedem o suporte (e por qual marca), a mais antiga parada e o **passivo de versão**, isto é, quantas abertas estão em versão
