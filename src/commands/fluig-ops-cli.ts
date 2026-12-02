@@ -30,6 +30,7 @@ import {
   lerCampo,
   lerSolicitacao,
   moverSolicitacao,
+  dispararJob,
   resolverResponsavel,
 } from './request.js';
 import { estado as estadoDaSkill, instalarSkill, origensDasSkills, removerSkill } from './skill.js';
@@ -326,9 +327,12 @@ export async function comandoRequest(argv: string[]): Promise<void> {
   const uso =
     'uso: fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run] [--json]\n' +
     '     fluigctl request show <número> --server <nome> [--form] [--wait] [--json]\n' +
-    '     fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C] [--assignee X] [--from <estado>] [--wait] [--dry-run] [--json]\n' +
+    '     fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C] [--assignee X] [--from <estado>] [--as-manager] [--wait] [--dry-run] [--json]\n' +
+    '         --as-manager move como gestor; tira a solicitação de uma service task que o job não rodou (o script dela não roda)\n' +
     '     fluigctl request clone|attachments|observations|observe <número> ... (veja fluigctl help)\n' +
     '     fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run] [--json]\n' +
+    '     fluigctl request fire-job <número> --server <nome> [--from <estado>] [--wait] [--dry-run] [--json]\n' +
+    '         redispara o job da service task parada (System:Auto): o script roda de novo e o gateway é reavaliado\n' +
     '     fluigctl request diagnose <número> --server <nome> [--log] [--json]\n' +
     '     fluigctl request stuck --server <nome> [--process <id> [--atividade <n>]] [--parada-ha 3d] [--todas] [--limite 30] [--json]';
   const { values, positionals } = parseArgs({
@@ -342,6 +346,7 @@ export async function comandoRequest(argv: string[]): Promise<void> {
       from: { type: 'string' },
       assignee: { type: 'string' },
       'no-send': { type: 'boolean', default: false },
+      'as-manager': { type: 'boolean', default: false },
       form: { type: 'boolean', default: false },
       wait: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -349,7 +354,7 @@ export async function comandoRequest(argv: string[]): Promise<void> {
     },
   });
   const alvo = positionals[0];
-  if (!values.server || !alvo || positionals.length !== 1 || !['start', 'show', 'move', 'cancel'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
+  if (!values.server || !alvo || positionals.length !== 1 || !['start', 'show', 'move', 'cancel', 'fire-job'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
   const inteiro = (v: string | undefined, nome: string) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n <= 0) throw new ErroFluigctl(`${nome} "${v ?? ''}": use um número inteiro positivo`, 2);
@@ -403,21 +408,39 @@ export async function comandoRequest(argv: string[]): Promise<void> {
     console.log(dry ? `[dry-run] a solicitação ${id} (${s.processId} v${s.versao}) seria cancelada. Nada foi enviado.` : `solicitação ${id} cancelada (conferido no servidor)`);
     return;
   }
+  if (sub === 'fire-job') {
+    const id = inteiro(alvo, 'número');
+    const r = await dispararJob(o, id, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'));
+    if (values.json) {
+      if (dry) { emitirJson({ ok: true, acao: 'fire-job', id, de: r.de, servidor: values.server, dryRun: true }); return; }
+      const s = values.wait ? await aguardar(o, id) : await lerSolicitacao(o, id);
+      emitirJson({ ok: true, acao: 'fire-job', id, de: r.de, servidor: values.server, solicitacao: s });
+      return;
+    }
+    const de = `${r.de.estado} "${r.de.nomeEstado}"`;
+    if (dry) {
+      console.log(`[dry-run] redispararia o job da service task ${de} da solicitação ${id} (thread ${r.de.thread}); o script roda de novo. Nada foi enviado.`);
+      return;
+    }
+    console.log(`job da service task ${de} da solicitação ${id} redisparado${values.wait ? '' : '; use --wait ou request show para ver se andou'}\n`);
+    return mostrar(id);
+  }
   if (!values.to) throw new ErroFluigctl(uso, 2);
   const id = inteiro(alvo, 'número');
   const para = inteiro(values.to, '--to');
-  const r = await moverSolicitacao(o, id, para, campos, values.comment, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'), responsavel);
+  const r = await moverSolicitacao(o, id, para, campos, values.comment, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'), responsavel, values['as-manager']);
   if (values.json) {
-    if (dry) { emitirJson({ ok: true, acao: 'move', id, de: r.de, para, assumida: r.assumida, servidor: values.server, dryRun: true }); return; }
+    const pulou = r.pulouServiceTask ? { pulouServiceTask: true } : {};
+    if (dry) { emitirJson({ ok: true, acao: 'move', id, de: r.de, para, assumida: r.assumida, ...pulou, servidor: values.server, dryRun: true }); return; }
     const s = values.wait ? await aguardar(o, id) : await lerSolicitacao(o, id);
-    emitirJson({ ok: true, acao: 'move', id, de: r.de, para, assumida: r.assumida, servidor: values.server, solicitacao: s });
+    emitirJson({ ok: true, acao: 'move', id, de: r.de, para, assumida: r.assumida, ...pulou, servidor: values.server, solicitacao: s });
     return;
   }
   const de = `${r.de.estado} "${r.de.nomeEstado}"`;
   if (dry) {
-    console.log(`[dry-run] a solicitação ${id} iria de ${de} para ${values.to}${r.assumida ? ', assumindo a tarefa do pool antes' : ''}. Nada foi enviado.`);
+    console.log(`[dry-run] a solicitação ${id} iria de ${de} para ${values.to}${r.assumida ? ', assumindo a tarefa do pool antes' : ''}${r.pulouServiceTask ? ', como gestor, pulando a service task (o script dela não roda)' : ''}. Nada foi enviado.`);
     return;
   }
-  console.log(`solicitação ${id} movimentada de ${de} para ${values.to}${r.assumida ? ' (tarefa do pool assumida antes)' : ''}\n`);
+  console.log(`solicitação ${id} movimentada de ${de} para ${values.to}${r.assumida ? ' (tarefa do pool assumida antes)' : ''}${r.pulouServiceTask ? ' (como gestor, sem rodar a service task)' : ''}\n`);
   return mostrar(id);
 }

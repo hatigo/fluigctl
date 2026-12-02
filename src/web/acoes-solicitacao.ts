@@ -1,5 +1,5 @@
 import type { OperationHistoryEntry } from './operation-history.js';
-import { cancelarSolicitacao, lerSolicitacao, moverSolicitacao, type OpcoesSolicitacao, type PortaSolicitacao, type ResultadoMove, type Solicitacao } from '../commands/request.js';
+import { cancelarSolicitacao, dispararJob, lerSolicitacao, moverSolicitacao, type OpcoesSolicitacao, type PortaSolicitacao, type ResultadoMove, type Solicitacao } from '../commands/request.js';
 import type { Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { consultarDataset } from '../fluig/dataset-rest.js';
@@ -18,6 +18,7 @@ export interface Etapa { estado: number; nome: string }
 export interface AcoesOptions {
   /** Só para testes. */
   mover?: typeof moverSolicitacao;
+  disparar?: typeof dispararJob;
   cancelar?: typeof cancelarSolicitacao;
   ler?: typeof lerSolicitacao;
   etapas?: (server: Server, senha: string, processId: string, versao: number) => Promise<Etapa[]>;
@@ -85,16 +86,18 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
 
     /** Simula ou executa uma ação. A execução em produção exige `senha`; errar 5 vezes trava por 1 minuto. */
     async acao(body: unknown) {
-      const b = so(body, ['server', 'revision', 'numero', 'acao', 'para', 'de', 'comentario', 'simular', 'senha']);
+      const b = so(body, ['server', 'revision', 'numero', 'acao', 'para', 'de', 'comentario', 'simular', 'senha', 'gestor']);
       const numero = inteiro(b['numero']);
       if (numero === undefined) return fail(400, 'Informe o número da solicitação.');
-      if (b['acao'] !== 'mover' && b['acao'] !== 'cancelar') return fail(400, 'Ação inválida.');
+      if (b['acao'] !== 'mover' && b['acao'] !== 'cancelar' && b['acao'] !== 'disparar') return fail(400, 'Ação inválida.');
       if (typeof b['simular'] !== 'boolean') return fail(400, 'Diga se é só simulação.');
       const simular = b['simular'];
       const comentario = b['comentario'] === undefined ? undefined : typeof b['comentario'] === 'string' && b['comentario'].length <= 500 ? b['comentario'].trim() : fail(400, 'O comentário tem até 500 caracteres.');
       const para = b['para'] === undefined ? undefined : inteiro(b['para']);
       const de = b['de'] === undefined ? undefined : inteiro(b['de']);
       if (b['acao'] === 'mover' && para === undefined) return fail(400, 'Escolha a etapa de destino.');
+      if (b['gestor'] !== undefined && (typeof b['gestor'] !== 'boolean' || b['acao'] !== 'mover')) return fail(400, 'Mover como gestor é verdadeiro ou falso, e só vale para mover.');
+      const gestor = b['gestor'] === true;
       if (b['acao'] === 'cancelar' && !comentario) return fail(400, 'Informe o motivo do cancelamento: ele fica no histórico.');
       if (b['senha'] !== undefined && (typeof b['senha'] !== 'string' || b['senha'].length > 4096)) return fail(400, 'Senha inválida.');
       const senha = typeof b['senha'] === 'string' ? b['senha'] : '';
@@ -111,8 +114,11 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
         const o: OpcoesSolicitacao = { server: acesso.server, senha: acesso.password, prompt: async () => senha, ...(options.porta ? { porta: options.porta } : {}) };
         let resposta: Record<string, unknown>;
         if (b['acao'] === 'mover') {
-          const r: ResultadoMove = await (options.mover ?? moverSolicitacao)(o, numero, para!, {}, comentario || undefined, simular, de);
-          resposta = { acao: 'mover', de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: r.de.tarefas.find((t) => t.status === 0)?.responsavel ?? '' }, para, assumida: r.assumida };
+          const r: ResultadoMove = await (options.mover ?? moverSolicitacao)(o, numero, para!, {}, comentario || undefined, simular, de, undefined, gestor);
+          resposta = { acao: 'mover', de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: r.de.tarefas.find((t) => t.status === 0)?.responsavel ?? '' }, para, assumida: r.assumida, ...(r.pulouServiceTask ? { pulouServiceTask: true } : {}) };
+        } else if (b['acao'] === 'disparar') {
+          const r = await (options.disparar ?? dispararJob)(o, numero, simular, de);
+          resposta = { acao: 'disparar', de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: 'System:Auto' } };
         } else {
           const s: Solicitacao = await (options.cancelar ?? cancelarSolicitacao)(o, numero, comentario!, simular);
           resposta = { acao: 'cancelar', processId: s.processId, versao: s.versao };
@@ -128,9 +134,10 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
             // Reler depois de mover: a tarefa de origem tem de ter saído de cena. Se a leitura falhar, fica "aceito", sem afirmar o efeito.
             const conferencia = await conferirMovimento(o, numero, de.sequencia, options.ler ?? lerSolicitacao);
             resposta['conferencia'] = conferencia;
-            const quem = `${repetiu ? 'Etapa repetida' : 'Movida'}: de ${de.estado}${de.nome ? ` "${de.nome}"` : ''} para ${para}.`;
+            const disparou = resposta['acao'] === 'disparar';
+            const quem = disparou ? `Job redisparado na service task ${de.estado}${de.nome ? ` "${de.nome}"` : ''}.` : `${repetiu ? 'Etapa repetida' : 'Movida'}: de ${de.estado}${de.nome ? ` "${de.nome}"` : ''} para ${para}.`;
             const estadoDoHistorico = conferencia.estado === 'conferida' ? 'verified' : conferencia.estado === 'ainda-aberta' ? 'uncertain' : 'accepted';
-            options.registrar?.({ domain: 'Suporte · solicitação', action: repetiu ? 'repetir' : 'mover', state: estadoDoHistorico, id: String(numero), target: alvo, message: `${quem} ${conferencia.texto}${motivo}` });
+            options.registrar?.({ domain: 'Suporte · solicitação', action: disparou ? 'fire-job' : repetiu ? 'repetir' : 'mover', state: estadoDoHistorico, id: String(numero), target: alvo, message: `${quem} ${conferencia.texto}${motivo}` });
           }
         }
         acesso.validate();
@@ -141,7 +148,7 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
         // o resto (rede, resposta estranha) pode ter alterado a solicitação = incerto.
         if (!simular && !(erro instanceof ErroFluigctl && erro.codigo === 5)) {
           const antes = erro instanceof ErroFluigctl && [2, 3, 6].includes(erro.codigo);
-          options.registrar?.({ domain: 'Suporte · solicitação', action: b['acao'] === 'cancelar' ? 'cancelar' : 'mover', state: antes ? 'failed' : 'uncertain', id: String(numero), target: `${String(b['server'])}${acesso.server.prod ? ' (produção)' : ''}`, message: antes ? `Não enviada: ${(erro as ErroFluigctl).message}` : 'Falha ao falar com o Fluig: a solicitação pode ter sido alterada. Confira antes de tentar de novo.' });
+          options.registrar?.({ domain: 'Suporte · solicitação', action: b['acao'] === 'cancelar' ? 'cancelar' : b['acao'] === 'disparar' ? 'fire-job' : 'mover', state: antes ? 'failed' : 'uncertain', id: String(numero), target: `${String(b['server'])}${acesso.server.prod ? ' (produção)' : ''}`, message: antes ? `Não enviada: ${(erro as ErroFluigctl).message}` : 'Falha ao falar com o Fluig: a solicitação pode ter sido alterada. Confira antes de tentar de novo.' });
         }
         if (erro instanceof ErroFluigctl) {
           if (erro.codigo === 5) {

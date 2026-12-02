@@ -357,14 +357,14 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_propose',
-    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, criar grupo/adicionar membro, liberar versão de processo e COPIAR registros de formulário (com as linhas pai-filho) de outro servidor para o servidor da proposta (acao=form_records_copy: origem, formOrigem, formDestino, where, chave; os registros são lidos da origem ao propor e guardados na proposta, e é isso que se cria). É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
+    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, redisparar o job de uma service task parada (request_fire_job), criar grupo/adicionar membro, liberar versão de processo e COPIAR registros de formulário (com as linhas pai-filho) de outro servidor para o servidor da proposta (acao=form_records_copy: origem, formOrigem, formDestino, where, chave; os registros são lidos da origem ao propor e guardados na proposta, e é isso que se cria). É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
     inputSchema: {
       type: 'object',
       required: ['acao', 'servidor'],
       properties: {
         acao: {
           type: 'string',
-          enum: ['push', 'request_move', 'request_cancel', 'group_add', 'group_add_member', 'process_release', 'form_records_copy'],
+          enum: ['push', 'request_move', 'request_cancel', 'request_fire_job', 'group_add', 'group_add_member', 'process_release', 'form_records_copy'],
           description: 'Operação proposta.',
         },
         servidor: { type: 'string', description: 'Alias do servidor alvo (na form_records_copy, o destino, onde os registros serão criados).' },
@@ -387,9 +387,10 @@ const TOOLS: ToolDef[] = [
           description: 'Para acao=push com vários alvos: as opções acima (criar, pastaPai, nomeDataset, persistencia, semTabela, documentId, versao, descricao, nome) por alvo, com a chave igual ao caminho em "alvos". Ex.: {"forms/formX": {"criar": true, "pastaPai": 1297906}, "workflow/diagrams/P.process": {"criar": true}}. Com um alvo só, use os campos de cima.',
           additionalProperties: { type: 'object' },
         },
-        numero: { type: 'integer', description: 'Para request_move/request_cancel: número da solicitação.' },
+        numero: { type: 'integer', description: 'Para request_move/request_cancel/request_fire_job: número da solicitação.' },
         para: { type: 'integer', description: 'Para request_move: número da etapa de destino.' },
-        de: { type: 'integer', description: 'Para request_move: etapa de origem esperada (opcional).' },
+        de: { type: 'integer', description: 'Para request_move: etapa de origem esperada; para request_fire_job: qual service task redisparar, quando há mais de uma (opcional).' },
+        gestor: { type: 'boolean', description: 'Para request_move: move como gestor, para tirar a solicitação de uma service task (System:Auto) que o job não rodou; o script dela não roda (opcional).' },
         comentario: { type: 'string', description: 'Para request_move/request_cancel: comentário (obrigatório em cancel).' },
         grupo: { type: 'string', description: 'Para group_add/group_add_member: id do grupo.' },
         descricao: { type: 'string', description: 'Para group_add: descrição do grupo. Para push: descrição do dataset ou do mecanismo (--description), ou o nome do formulário no servidor.' },
@@ -440,8 +441,15 @@ const TOOLS: ToolDef[] = [
         argv.push('request', 'move', String(numero), '--to', String(para), '--server', servidor);
         const de = optInt(args['de'], 'de', 1);
         if (de !== undefined) argv.push('--from', String(de));
+        if (optBool(args['gestor'], 'gestor')) argv.push('--as-manager');
         const comentario = optStr(args['comentario'], 'comentario');
         if (comentario) argv.push('--comment', comentario);
+      } else if (acao === 'request_fire_job') {
+        const numero = optInt(args['numero'], 'numero', 1);
+        if (numero === undefined) throw new ErroFluigctl('request_fire_job exige "numero"', 2);
+        argv.push('request', 'fire-job', String(numero), '--server', servidor);
+        const de = optInt(args['de'], 'de', 1);
+        if (de !== undefined) argv.push('--from', String(de));
       } else if (acao === 'request_cancel') {
         const numero = optInt(args['numero'], 'numero', 1);
         const comentario = str(args['comentario'], 'comentario');

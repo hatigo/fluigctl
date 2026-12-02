@@ -163,11 +163,14 @@ ${USO_JOB}
                               [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run] [--json]
   fluigctl request show <número> --server <nome> [--form] [--wait] [--json]
   fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C]
-                              [--assignee X] [--from <estado>] [--wait] [--dry-run] [--json]
+                              [--assignee X] [--from <estado>] [--as-manager] [--wait] [--dry-run] [--json]
   fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run] [--json]
+  fluigctl request fire-job <número> --server <nome> [--from <estado>] [--wait] [--dry-run] [--json]
       abre, mostra, movimenta e cancela solicitações sem a tela do Fluig. O show traz o histórico
       com a mensagem de falha das service tasks; tarefa de pool é assumida antes do move;
       --wait espera o job do servidor rodar as service tasks com execução posterior.
+      Service task parada (System:Auto): fire-job redispara o job (o script roda de novo e o gateway é
+      reavaliado); move --as-manager pula a service task como gestor (o script NÃO roda).
       --to no start escolhe a etapa de destino; --assignee escolhe o responsável dela (login, código,
       Pool:Group:<grupo> ou Pool:Role:<papel>); --no-send cria e deixa na atividade inicial.
       "Usuário destino não foi informado!" e "Papel selecionado não encontrado" saem com o mecanismo
@@ -374,11 +377,12 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
     }
     return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
-  if (comando === 'request move' || comando === 'request cancel') {
+  if (comando === 'request move' || comando === 'request cancel' || comando === 'request fire-job') {
     const limpos: string[] = [];
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
       if (a === '--wait') continue;
+      if (a === '--as-manager' && comando === 'request move') { limpos.push(a); continue; }
       if (a === '--server' || a === '-s' || a === '--to' || a === '--from' || a === '--comment') {
         if (argv[i + 1] === undefined) return undefined;
         limpos.push(a, argv[++i]!);
