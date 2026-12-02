@@ -376,16 +376,23 @@ fluigctl request move 14 --to 3 --server dev --wait          # e espera o job ro
 fluigctl request show 14 --server dev --form                  # histórico, quem tem a tarefa, formulário
 fluigctl request move 14 --to 6 --server dev --field decisaoAprovacao=aprovado --wait
 fluigctl request cancel 11 --server dev --comment "teste encerrado"
-fluigctl request move 747668 --to 341 --server dev --as-manager --dry-run   # tira de uma service task que o job não rodou
+fluigctl request fire-job 747668 --server dev --dry-run                       # redispara o job da service task parada
+fluigctl request move 747668 --to 341 --server dev --as-manager --dry-run   # ou pula a service task, como gestor
 ```
 
 **Service task parada.** Uma solicitação em `System:Auto` está esperando o job do servidor, e o `request move` recusa mexer nela
-(`request show --wait` espera o job). Quando o job travou, `--as-manager` move como gestor, o mesmo da tela *Movimentação de
+(`request show --wait` espera o job). Quando o job travou há dois caminhos, nesta ordem:
+
+- **`request fire-job`** redispara o job (`POST /ecm/api/rest/ecm/workflowView/fireJob`, o mesmo do `dsMovimentarSolicitacoes`):
+  **o script da service task roda de novo** e o gateway é reavaliado. É o caminho quando a tarefa travou ou o gateway exclusivo não
+  resolveu as condições. Com duas service tasks paradas (gateway paralelo), `--from <estado>` diz qual. `--wait` espera o job.
+- **`request move --as-manager`**, quando o script não deve ou não consegue rodar: move como gestor, o mesmo da tela *Movimentação de
 solicitações* e do dataset `dsMovimentarSolicitacoes`: o `/requests/{id}/move` vai com `asManager: true` e `assignee: System:Auto`.
 **O script da service task não roda**: o fluxo pula para o `--to`, então escolha um destino que não dependa do que ela faria (por
 exemplo o Join do gateway paralelo, quando o outro ramo já terminou). Em produção vale o mesmo caminho das outras escritas:
-`fluigctl propose request move <n> --to <estado> --as-manager` (ou `gestor: true` no `fluig_propose`), e o diálogo de aprovação avisa
-que a service task é pulada.
+`fluigctl propose request fire-job <n> [--from <estado>]` (ou `request_fire_job` no `fluig_propose`) e
+`fluigctl propose request move <n> --to <estado> --as-manager` (ou `gestor: true`); o diálogo de aprovação diz se o script roda de novo
+ou é pulado.
 
 - **`show`:** cada movimento com o estado, quem tinha a tarefa e a observação.
   É na observação que o Fluig grava a mensagem de falha da service task, então

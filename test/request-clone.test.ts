@@ -92,6 +92,9 @@ function falso(e: Estado): PortaSolicitacao {
     async cancelar(id) {
       e.chamadas.push(`cancelar ${id}`);
     },
+    async dispararJob(corpo) {
+      e.chamadas.push(`fireJob ${JSON.stringify(corpo)}`);
+    },
     async campos() {
       return { ...CAMPOS };
     },

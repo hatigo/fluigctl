@@ -39,6 +39,10 @@ function resumoDaSimulacao(r: Record<string, unknown>): string {
     return `está na ${de.estado}${de.nome ? ` "${de.nome}"` : ''}, iria para a ${String(r['para'])}${de.responsavel ? ` (hoje com ${de.responsavel})` : ''}` +
       (r['pulouServiceTask'] ? '. Move como gestor e pula a service task: o script dela não roda' : '');
   }
+  if (r['acao'] === 'disparar') {
+    const de = r['de'] as { estado: number; nome: string };
+    return `está na service task ${de.estado}${de.nome ? ` "${de.nome}"` : ''} (System:Auto); o job seria redisparado e o script dela roda de novo`;
+  }
   if (r['acao'] === 'cancelar') return `A solicitação ${String(r['numero'])} (processo ${String(r['processId'])}, versão ${String(r['versao'])}) seria cancelada.`;
   return typeof r['resumo'] === 'string' ? r['resumo'] : 'Simulação concluída sem detalhes.';
 }

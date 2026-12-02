@@ -61,6 +61,11 @@ function ambiente(t: test.TestContext, opcoes: { falhaNoDataset?: boolean } = {}
           if (gestor) return { de: { sequencia: 2, estado: 349, nomeEstado: 'Consulta Certidões', ativo: true, thread: 0, quando: '', tarefas: [{ responsavel: 'System:Auto', status: 0, observacao: '' }] }, assumida: false, pulouServiceTask: true };
           return { de: { sequencia: 2, estado: 478, nomeEstado: 'Tratar erro', ativo: true, thread: 0, quando: '', tarefas: [{ responsavel: 'Pool:Group:suporte', status: 0, observacao: '' }] }, assumida: true };
         }) as never,
+        disparar: (async (o: { prompt: () => Promise<string> }, numero: number, simular: boolean, de?: number) => {
+          chamadas.push(`fireJob ${numero}@${String(de)} ${simular ? 'dry' : 'real'}`);
+          if (!simular) senhasDoPorteiro.push(await o.prompt());
+          return { de: { sequencia: 7, estado: 349, nomeEstado: 'Consulta Certidões', ativo: true, thread: 1, quando: '', tarefas: [{ responsavel: 'System:Auto', status: 0, observacao: '' }] } };
+        }) as never,
         cancelar: (async (_o: unknown, numero: number, _motivo: string, simular: boolean) => { chamadas.push(`cancelar ${numero} ${simular ? 'dry' : 'real'}`); return { id: numero, processId: 'p', versao: 5, status: 1, movimentos: [], campos: {} }; }) as never,
         ler: (async () => ({ id: 744341, processId: 'p', versao: 5, status: 0, campos: {}, movimentos: [{ sequencia: 2, estado: 478, nomeEstado: 'Tratar erro', ativo: false, thread: 0, quando: '', tarefas: [] }, { sequencia: 3, estado: 481, nomeEstado: 'Gerar', ativo: true, thread: 0, quando: '', tarefas: [] }] })) as never,
       },
@@ -118,6 +123,18 @@ test('fluig_approve: mover como gestor chega ao executor e o diálogo avisa que 
   assert.equal(r.isError, false, JSON.stringify(r.dados));
   assert.deepEqual(h.chamadas, ['mover 747668→341 dry gestor', 'mover 747668→341 real gestor']);
   assert.match(c.pedidos[0]!.message, /^Simulação: está na 349 "Consulta Certidões", iria para a 341 \(hoje com System:Auto\)\. Move como gestor e pula a service task: o script dela não roda/m);
+});
+
+test('fluig_approve: fire-job simula, avisa que o script roda de novo e redispara quando a pessoa aprova', async (t) => {
+  const h = ambiente(t);
+  const p = criarProposta({ ator: 'agente', projeto: h.proj, servidor: 'prod', tipo: 'solicitacao', titulo: 'Redisparar o job da service task 349 da solicitação 747668 em prod', pedido: { acao: 'disparar', numero: 747668, de: 349 }, digitais: {} });
+  const c = cliente(h.deps, () => ({ action: 'accept', content: {} }));
+  const r = await c.aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.deepEqual(h.chamadas, ['fireJob 747668@349 dry', 'fireJob 747668@349 real']);
+  assert.deepEqual(h.senhasDoPorteiro, ['senha-do-cadastro']);
+  assert.match(c.pedidos[0]!.message, /^Simulação: está na service task 349 "Consulta Certidões" \(System:Auto\); o job seria redisparado e o script dela roda de novo/m);
+  assert.equal(lerProposta(p.id)!.estado, 'executada');
 });
 
 test('fluig_approve: o diálogo é um cartão Aprovar/Recusar, sem campos (o T3 Code recusa sozinho formulário com campo obrigatório)', async (t) => {

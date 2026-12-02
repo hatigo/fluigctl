@@ -64,8 +64,12 @@ export interface PortaSolicitacao {
   mover(id: number, corpo: Record<string, unknown>): Promise<void>;
   assumir(id: number, thread: number): Promise<void>;
   cancelar(id: number, motivo: string): Promise<void>;
+  /** Redispara o job de uma service task (`/ecm/api/rest/ecm/workflowView/fireJob`): o motor roda o script e reavalia o gateway de novo. */
+  dispararJob(corpo: CorpoDoFireJob): Promise<void>;
   campos(id: number): Promise<Record<string, string>>;
 }
+
+export interface CorpoDoFireJob { processInstanceId: number; stateSequenceId: number; processId: string; processVersion: number; threadSequence: number; userId: string }
 
 export interface OpcoesSolicitacao {
   server: Server;
@@ -172,6 +176,20 @@ export function portaReal(server: Server, senha: string): PortaSolicitacao {
         cancelText: motivo,
       });
       if (r?.result !== 'OK') throw new ErroFluigctl(`o servidor não cancelou a solicitação ${id}: ${String(r?.result ?? 'sem resposta')}`, 7);
+    },
+    async dispararJob(corpo) {
+      const r = await fetch(`${url}/ecm/api/rest/ecm/workflowView/fireJob`, {
+        method: 'POST',
+        headers: { cookie: await sessao(), accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify(corpo),
+      });
+      const texto = await r.text();
+      const contexto = `redisparar o job da solicitação ${corpo.processInstanceId}`;
+      if (!r.ok) throw erroDoRest(texto, r.status, contexto);
+      // Como no dsMovimentarSolicitacoes: a recusa pode vir com HTTP 200 e {message|code|detailedMessage} no corpo.
+      let json: unknown;
+      try { json = texto.trim() ? JSON.parse(texto) : undefined; } catch { json = undefined; }
+      if (json && typeof json === 'object' && ['message', 'code', 'detailedMessage'].some((k) => (json as Record<string, unknown>)[k] != null)) throw erroDoRest(texto, r.status, contexto);
     },
     async campos(id) {
       const r = await fetch(`${url}/process-management/api/v2/requests?processInstanceId=${id}&expand=formFields`, {
@@ -349,6 +367,30 @@ export async function moverSolicitacao(
     }),
   );
   return { de, assumida: pool, ...pulou };
+}
+
+/**
+ * Redispara o job da service task em que a solicitação está (o `fireJob` do dsMovimentarSolicitacoes). Diferente do move como gestor,
+ * o script da service task RODA de novo e o gateway é reavaliado: é o caminho quando a tarefa travou em System:Auto ou o gateway
+ * exclusivo não resolveu as condições.
+ */
+export async function dispararJob(o: OpcoesSolicitacao, id: number, dryRun: boolean, deEstado?: number): Promise<{ de: Movimento }> {
+  const s = await lerSolicitacao(o, id);
+  if (s.status !== 0) throw new ErroFluigctl(`a solicitação ${id} não está aberta (${s.status === 1 ? 'cancelada' : 'finalizada'})`, 6);
+  let automaticas = s.movimentos.filter((m) => m.ativo && tarefaAberta(m)?.responsavel === 'System:Auto');
+  if (deEstado !== undefined) automaticas = automaticas.filter((m) => m.estado === deEstado);
+  if (automaticas.length === 0) {
+    const onde = s.movimentos.filter((m) => m.ativo).map((m) => `${m.estado} "${m.nomeEstado}"`).join(', ') || 'sem etapa ativa';
+    throw new ErroFluigctl(`a solicitação ${id} não está numa service task (System:Auto)${deEstado !== undefined ? ` no estado ${deEstado}` : ''}: está em ${onde}. O fire-job só redispara o job de uma service task`, 6);
+  }
+  if (automaticas.length > 1) {
+    throw new ErroFluigctl(`a solicitação ${id} está em ${automaticas.length} service tasks (${automaticas.map((m) => `${m.estado} "${m.nomeEstado}"`).join(', ')}): diga qual com --from <estado>`, 6);
+  }
+  const de = automaticas[0]!;
+  if (dryRun) return { de };
+  await confirmProduction(o.server, o.senha, `redisparar o job da service task ${de.estado} da solicitação ${id}`, o.prompt);
+  await porta(o).dispararJob({ processInstanceId: id, stateSequenceId: de.estado, processId: s.processId, processVersion: s.versao, threadSequence: de.thread, userId: o.server.userCode ?? o.server.username });
+  return { de };
 }
 
 export async function cancelarSolicitacao(o: OpcoesSolicitacao, id: number, motivo: string, dryRun: boolean): Promise<Solicitacao> {

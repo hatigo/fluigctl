@@ -41,7 +41,7 @@ export interface OpcoesDePublicacao {
   nome?: string;
 }
 export interface PedidoDePublicacao { itens: string[]; desde?: string; /** Item -> opções; sem entrada, o item segue o padrão. */ opcoes?: Record<string, OpcoesDePublicacao> }
-export interface PedidoDeSolicitacao { acao: 'mover' | 'cancelar'; numero: number; para?: number; de?: number; comentario?: string; /** Move como gestor (`--as-manager`): tira de uma service task parada. */ gestor?: boolean }
+export interface PedidoDeSolicitacao { /** `disparar` é o fire-job: redispara o job da service task em `de` (ou na única em que a solicitação está). */ acao: 'mover' | 'cancelar' | 'disparar'; numero: number; para?: number; de?: number; comentario?: string; /** Move como gestor (`--as-manager`): tira de uma service task parada. */ gestor?: boolean }
 export interface PedidoDeGrupo { acao: 'criar' | 'adicionar-membro'; grupo: string; descricao?: string; login?: string }
 export interface PedidoDeVersao { acao: 'liberar'; processId: string }
 /**

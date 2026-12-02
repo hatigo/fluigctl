@@ -24,6 +24,7 @@ export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagr
       forms/formX --create --parent-id 1297906 workflow/diagrams/P.process --create --server prod (executa na ordem dataset, form, diagram)
   fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--as-manager] [--comment C] [--motivo "por quê"]
   fluigctl propose request cancel <número> --comment <motivo> --server <nome> [--motivo "por quê"]
+  fluigctl propose request fire-job <número> --server <nome> [--from <estado>] [--motivo "por quê"]
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
   fluigctl propose group add-member <grupo> <login> --server <nome> [--motivo "por quê"]
   fluigctl propose process release <processId> --server <nome> [--motivo "por quê"]
@@ -187,7 +188,7 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
 
 function proporSolicitacao(argv: string[], cwd: string): Proposta {
   const acao = argv[0];
-  if (acao !== 'move' && acao !== 'cancel') throw new ErroFluigctl('uso: fluigctl propose request move|cancel <número> ...', 2);
+  if (acao !== 'move' && acao !== 'cancel' && acao !== 'fire-job') throw new ErroFluigctl('uso: fluigctl propose request move|cancel|fire-job <número> ...', 2);
   const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, 'as-manager': { type: 'boolean', default: false }, comment: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
   const numero = inteiro(positionals[0], 'o número da solicitação');
   if (numero === undefined || positionals.length > 1 || !values.server) throw new ErroFluigctl(`uso: fluigctl propose request ${acao} <número> --server <nome> ...`, 2);
@@ -196,6 +197,7 @@ function proporSolicitacao(argv: string[], cwd: string): Proposta {
   if (comentario && comentario.length > 500) throw new ErroFluigctl('--comment tem até 500 caracteres', 2);
   if (acao === 'cancel' && !comentario) throw new ErroFluigctl('cancelar exige --comment <motivo>: ele fica no histórico', 2);
   const para = inteiro(values.to, '--to');
+  if (acao === 'fire-job' && (para !== undefined || comentario)) throw new ErroFluigctl('fire-job não leva --to nem --comment: redispara a service task onde a solicitação está', 2);
   if (acao === 'move' && para === undefined) throw new ErroFluigctl('mover exige --to <estado>', 2);
   const de = inteiro(values.from, '--from');
   const gestor = values['as-manager'];
@@ -203,8 +205,8 @@ function proporSolicitacao(argv: string[], cwd: string): Proposta {
   const motivo = validarMotivo(values.motivo);
   let projeto = cwd;
   try { projeto = raizDoRepositorio(cwd); } catch { /* fora de git: fica cwd */ }
-  const pedido: PedidoDeSolicitacao = { acao: acao === 'move' ? 'mover' : 'cancelar', numero, ...(para === undefined ? {} : { para }), ...(de === undefined ? {} : { de }), ...(comentario ? { comentario } : {}), ...(gestor ? { gestor } : {}) };
-  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'solicitacao', titulo: acao === 'move' ? `Mover${gestor ? ' como gestor' : ''} a solicitação ${numero} para a etapa ${para} em ${values.server}` : `Cancelar a solicitação ${numero} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
+  const pedido: PedidoDeSolicitacao = { acao: acao === 'move' ? 'mover' : acao === 'fire-job' ? 'disparar' : 'cancelar', numero, ...(para === undefined ? {} : { para }), ...(de === undefined ? {} : { de }), ...(comentario ? { comentario } : {}), ...(gestor ? { gestor } : {}) };
+  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'solicitacao', titulo: acao === 'move' ? `Mover${gestor ? ' como gestor' : ''} a solicitação ${numero} para a etapa ${para} em ${values.server}` : acao === 'fire-job' ? `Redisparar o job da service task${de === undefined ? '' : ` ${de}`} da solicitação ${numero} em ${values.server}` : `Cancelar a solicitação ${numero} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
 }
 
 function proporGrupo(argv: string[], cwd: string): Proposta {

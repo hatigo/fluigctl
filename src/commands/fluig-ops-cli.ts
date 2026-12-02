@@ -30,6 +30,7 @@ import {
   lerCampo,
   lerSolicitacao,
   moverSolicitacao,
+  dispararJob,
   resolverResponsavel,
 } from './request.js';
 import { estado as estadoDaSkill, instalarSkill, origensDasSkills, removerSkill } from './skill.js';
@@ -330,6 +331,8 @@ export async function comandoRequest(argv: string[]): Promise<void> {
     '         --as-manager move como gestor; tira a solicitação de uma service task que o job não rodou (o script dela não roda)\n' +
     '     fluigctl request clone|attachments|observations|observe <número> ... (veja fluigctl help)\n' +
     '     fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run] [--json]\n' +
+    '     fluigctl request fire-job <número> --server <nome> [--from <estado>] [--wait] [--dry-run] [--json]\n' +
+    '         redispara o job da service task parada (System:Auto): o script roda de novo e o gateway é reavaliado\n' +
     '     fluigctl request diagnose <número> --server <nome> [--log] [--json]\n' +
     '     fluigctl request stuck --server <nome> [--process <id>] [--parada-ha 3d] [--todas] [--limite 30] [--json]';
   const { values, positionals } = parseArgs({
@@ -351,7 +354,7 @@ export async function comandoRequest(argv: string[]): Promise<void> {
     },
   });
   const alvo = positionals[0];
-  if (!values.server || !alvo || positionals.length !== 1 || !['start', 'show', 'move', 'cancel'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
+  if (!values.server || !alvo || positionals.length !== 1 || !['start', 'show', 'move', 'cancel', 'fire-job'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
   const inteiro = (v: string | undefined, nome: string) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n <= 0) throw new ErroFluigctl(`${nome} "${v ?? ''}": use um número inteiro positivo`, 2);
@@ -404,6 +407,23 @@ export async function comandoRequest(argv: string[]): Promise<void> {
     }
     console.log(dry ? `[dry-run] a solicitação ${id} (${s.processId} v${s.versao}) seria cancelada. Nada foi enviado.` : `solicitação ${id} cancelada (conferido no servidor)`);
     return;
+  }
+  if (sub === 'fire-job') {
+    const id = inteiro(alvo, 'número');
+    const r = await dispararJob(o, id, dry, values.from === undefined ? undefined : inteiro(values.from, '--from'));
+    if (values.json) {
+      if (dry) { emitirJson({ ok: true, acao: 'fire-job', id, de: r.de, servidor: values.server, dryRun: true }); return; }
+      const s = values.wait ? await aguardar(o, id) : await lerSolicitacao(o, id);
+      emitirJson({ ok: true, acao: 'fire-job', id, de: r.de, servidor: values.server, solicitacao: s });
+      return;
+    }
+    const de = `${r.de.estado} "${r.de.nomeEstado}"`;
+    if (dry) {
+      console.log(`[dry-run] redispararia o job da service task ${de} da solicitação ${id} (thread ${r.de.thread}); o script roda de novo. Nada foi enviado.`);
+      return;
+    }
+    console.log(`job da service task ${de} da solicitação ${id} redisparado${values.wait ? '' : '; use --wait ou request show para ver se andou'}\n`);
+    return mostrar(id);
   }
   if (!values.to) throw new ErroFluigctl(uso, 2);
   const id = inteiro(alvo, 'número');
