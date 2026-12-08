@@ -75,7 +75,7 @@ export async function lerArtefatos(server: Server, senha: string, tipos: readonl
     if (opcoes.soListar) for (const id of ids) lado.set(id, undefined);
     else {
       let feitos = 0;
-      // Um por vez: duas exportações ao mesmo tempo falham ou se misturam (medido no homolog da Cetenco: 10 de 16 processos
+      // Um por vez: duas exportações ao mesmo tempo falham ou se misturam (medido no homolog da Exemplo: 10 de 16 processos
       // ilegíveis e um diferente do próprio servidor, contra 16 de 16 estáveis em fila).
       await emLotes(ids, 1, async (id) => {
         try { lado.set(id, eventosDoProcesso((await motor.exportProcess(id)).toString('latin1'))); } catch (erro) { lado.set(id, undefined); falha(`processo ${id}`, erro); }

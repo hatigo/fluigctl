@@ -67,10 +67,10 @@ test('o padrão de recuperação: a falha, a tarefa de tratamento e o comando pa
     mov(2, 143, 'Anexar documentos no RM', false, 4 * D, [tarefa('System:Auto', 2, FALHA3)]),
     mov(3, 150, 'Erro ao anexar documentos', true, 4 * D, [tarefa('Pool:Group:suporte_processos', 0, '', AGORA - 4 * D)]),
   ], 5);
-  const d = diagnosticar(s, AGORA, { servidor: 'cetenco-hml', versaoEmUso: 9 });
+  const d = diagnosticar(s, AGORA, { servidor: 'exemplo-hml', versaoEmUso: 9 });
   assert.equal(d.resumo, 'aberta, na tarefa de tratamento "Erro ao anexar documentos" há 4 d 0 h, depois da falha da service task "Anexar documentos no RM" (tentativa 3): Coligada "9" não existe no RM');
   assert.deepEqual(d.falhas.map((f) => [f.nomeEstado, f.tentativa, f.mensagem]), [['Anexar documentos no RM', 3, 'Coligada "9" não existe no RM']]);
-  assert.ok(d.sugestoes.includes('fluigctl request move 77 --to 143 --server cetenco-hml --dry-run   # volta à service task "Anexar documentos no RM" para retentar; só depois de corrigir a causa acima'));
+  assert.ok(d.sugestoes.includes('fluigctl request move 77 --to 143 --server exemplo-hml --dry-run   # volta à service task "Anexar documentos no RM" para retentar; só depois de corrigir a causa acima'));
   assert.ok(d.sugestoes.filter((x) => x.startsWith('fluigctl request move')).every((x) => /--dry-run/.test(x)), 'todo comando request move sugerido leva --dry-run');
   assert.ok(d.sugestoes.every((x) => !/--wait|request cancel/.test(x)), 'o diagnóstico nunca sugere cancelar nem esperar');
   assert.match(d.alertas[0]!, /versão v5 .* a que roda hoje é a v9/);

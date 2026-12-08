@@ -416,7 +416,7 @@ const porNome = <T extends { nome: string }>(a: T, b: T): number => a.nome.local
  * parâmetros e campos e espaços no fim das linhas.
  *
  * Arquivo sem nenhum `-- campo:` deixa os campos seguirem o SELECT: o XML não
- * leva campos e o RM os deduz, na criação e no update (medido no rm-cetenco-hml,
+ * leva campos e o RM os deduz, na criação e no update (medido no rm-exemplo-hml,
  * inclusive tirando e pondo coluna). Então eles não contam como diferença.
  */
 export function diferencas(a: Sentenca, b: Sentenca): string[] {

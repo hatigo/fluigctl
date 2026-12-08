@@ -39,7 +39,7 @@ Nenhuma regressão: a mudança nos gabaritos vem do corpus, não do código.
 - "Mesma versão" (links a mais no ecm30): 14 pares, 12 batem inteiros.
 
 **Corpus.** Na medição anterior eram 72 gabaritos e 68 batendo. A diferença é um
-único par: `fluigCetencoMinutas/validacao_minutas`. No alinhamento de branches
+único par: `fluigExemploMinutas/validacao_minutas`. No alinhamento de branches
 (item de segurança, abaixo) o worktree avançou dois commits que já estavam no
 remoto; neles o `.process` foi para a versão 3 e o `.ecm30.xml` só para a 2. O par
 deixou de ser "gabarito" (versões iguais) e virou "antigo". O código não mudou
@@ -53,7 +53,7 @@ banco de dados, `BpmnGroup`, gateway 121, tarefa de e-mail (`messageData`),
 `scriptFileName` de outro processo, `appsConfiguration` na tarefa 81, atribuição
 por Usuário ou "Associado" em caminho de gateway, `expression` no fluxo,
 `activeProcess`, propriedades estendidas no gateway, o fluxo sem origem das 5
-cópias do `cotacao` da Cetenco e 2 arquivos que não são XML válido (um deles
+cópias do `cotacao` da Exemplo e 2 arquivos que não são XML válido (um deles
 com marcador de conflito do git).
 
 ### Imagem gerada contra o Studio
@@ -65,7 +65,7 @@ com marcador de conflito do git).
 
 ### Servidor e CLI
 
-- `fluigctl server test cetenco-hml`: login ok, ping ok, Integracao.Fluig,
+- `fluigctl server test exemplo-hml`: login ok, ping ok, Integracao.Fluig,
   companyId 1.
 - `fluigctl push diagram` do processo de teste em `--dry-run`: converte, 1 script,
   imagem gerada. O XML é idêntico ao publicado na versão 18.
@@ -115,7 +115,7 @@ sentidos e o serviço rodou duas vezes, até finalizar.
 README, `docs/plano-push-diagrama.md` (cortes 8 a 14, imagem, processo de teste)
 e a skill `fluig-deploy` (no ATLAS, sem commit).
 
-### Segurança (repositório da Cetenco, local)
+### Segurança (repositório da Exemplo, local)
 
 Nenhum branch local alcança mais `.vscode/servers.json` no histórico. Dois
 branches com trabalho fora do remoto foram recriados sobre o histórico
@@ -166,7 +166,7 @@ documentId 1192 inexistente.
 - **Um movimento do teste da v18** (Conferência com `aprovado = sim`) não pegou
   na primeira vez, num script com vários passos seguidos, e funcionou ao repetir
   sozinho. O motivo não foi capturado.
-- **Pendências suas no repositório da Cetenco:** a regra do `servers.json` no
+- **Pendências suas no repositório da Exemplo:** a regra do `servers.json` no
   `.gitignore` falta em `validacao-minutas`, `solicitacao-compras` e
   `medicao-contratos`; há 10 stashes, 2 apontando para o histórico antigo; e vale
   trocar as senhas dos servidores que estavam no `servers.json`.

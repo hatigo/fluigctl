@@ -51,7 +51,7 @@ export async function login(
  *
  * O endpoint responde 200 mesmo sem sessão válida, devolvendo a tela de login,
  * então a checagem é do corpo e nunca do status. O formato do corpo varia: o
- * Fluig 1.8 do CETENCO devolve `{"response":"pong"}`, e há servidores que
+ * Fluig 1.8 do EXEMPLO devolve `{"response":"pong"}`, e há servidores que
  * devolvem só o texto `pong`. Os dois valem.
  */
 export async function ping(baseUrl: string, cookie: string, signal?: AbortSignal): Promise<boolean> {

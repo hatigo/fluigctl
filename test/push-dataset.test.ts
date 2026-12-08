@@ -176,7 +176,7 @@ test('push dataset recusa arquivo cujo dataset não existe no servidor', async (
 });
 
 test('update sem --description preserva a descrição que está no servidor', async () => {
-  // Medido no homolog da CETENCO: mandar a descrição errada a sobrescreve.
+  // Medido no homolog da EXEMPLO: mandar a descrição errada a sobrescreve.
   // Sem isso, todo push apagaria a descrição do dataset do cliente.
   const a = await ambiente();
 

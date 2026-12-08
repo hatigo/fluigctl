@@ -66,7 +66,7 @@ test('readForm aceita html com nome diferente da pasta', async () => {
 
 test('readForm envia os assets de subpasta só pelo nome, como a extensão', async () => {
   // O servidor recusa fileName com "/" ("O sistema não pode encontrar o
-  // caminho especificado", medido no homolog da CETENCO). A extensão Fluiggers
+  // caminho especificado", medido no homolog da EXEMPLO). A extensão Fluiggers
   // manda o nome do arquivo, e o formulário publicado acha o asset assim.
   const form = await readForm(pasta('formEditalFiart'));
 

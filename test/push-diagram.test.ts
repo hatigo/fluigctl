@@ -1234,7 +1234,7 @@ test('segurança de anexos fora da forma vista nos .process é recusada com cód
 
 /*
  * O teste_fluigctl com um subprocesso (100) para teste_fluigctl_sub, publicado
- * como versão 7 no HML da Cetenco (03/10/2026). O subprocesso não traz
+ * como versão 7 no HML da Exemplo (03/10/2026). O subprocesso não traz
  * transferAttachments, sendToNextTaskInSubProcess nem cancelSubProcess: o
  * Studio só grava esses booleanos quando são true. Na solicitação 680 a filha
  * (681) nasceu parada no início — sendToNextTaskInSubProcess false — e, ao

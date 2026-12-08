@@ -82,7 +82,7 @@ is one the human calls out explicitly for a specific task.
 
 ### Layout recipe
 
-`validacao_minutas` (Cetenco, approved 2026-10-06) is the reference. It has 5
+`validacao_minutas` (Exemplo, approved 2026-10-06) is the reference. It has 5
 lanes, 9 service tasks and flows across lanes. Positions are absolute. Lanes are
 relative to the pool.
 
@@ -490,7 +490,7 @@ parametros.put("CONTENT", corpoHtml);
 parametros.put("subject", assunto);
 var destinatarios = new java.util.ArrayList();
 destinatarios.add(email);
-notifier.notify("integracao.fluig", "template_cetenco_2026", parametros, destinatarios, "text/html");
+notifier.notify("integracao.fluig", "template_exemplo_2026", parametros, destinatarios, "text/html");
 ```
 
 - **The service task only says which message to send.** It passes `documentid`,

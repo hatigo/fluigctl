@@ -386,7 +386,7 @@ prazo do processo.
 **Estado (03/10/2026, oitavo corte).** Entram `controlsAttachmentsSecurity`,
 `notifyManagerComplements` e `processAttachmentSecurity` do processo. Nenhum
 par os tem; a regra veio do `BPMN2ECM30ExportMarshaller` decompilado
-(fluig-agentic-development) e foi conferida no HML da Cetenco — é o primeiro
+(fluig-agentic-development) e foi conferida no HML da Exemplo — é o primeiro
 corte aprendido pelo servidor e não por par.
 
 - O filho 5, "sempre vazio", é o `ProcessAttachmentSecurity`. Cada
@@ -598,15 +598,15 @@ nenhum dos 7 `.process` que os usam tem par.
   documento, como enviados.
 - Andamento: solicitação 2 percorreu 10 → 24 → 7 → 19 → 10 → 24 → 7 → 19 → 5,
   finalizada; ali a tarefa de serviço roda em segundo plano (~3 s), não no
-  movimento como no HML da Cetenco. Mover a Conferência para o banco de dados
+  movimento como no HML da Exemplo. Mover a Conferência para o banco de dados
   (41) é recusado com `BPMProcessStateNotFoundException` e a solicitação fica
   intacta: o link existe na definição, mas não é caminho.
 
 **Processo real no Fluig local (03/10/2026).** Primeiro processo de cliente
-publicado só pelo fluigctl: `validacao_minutas` da Cetenco (45 estados — 16
+publicado só pelo fluigctl: `validacao_minutas` da Exemplo (45 estados — 16
 tarefas de usuário, 9 de serviço com erro anexado, 6 gateways —, 47 links, 30
 bendpoints, 10 scripts), num `fluig-localdev` vazio. Sem mecanismo de atribuição
-nas tarefas; os outros processos da Cetenco dependem do mecanismo customizado
+nas tarefas; os outros processos da Exemplo dependem do mecanismo customizado
 `MEC_STG_ALCADAS`, que o fluigctl não publica.
 
 - Formulário `formValidacaoMinutas` criado com `push form --create` (documentId
@@ -726,7 +726,7 @@ anexos por campo do formulário; corrigido o fim terminal (68).
   instrução e a quantidade como enviadas. Solicitação 8 (`aprovado` = 0) passou
   sem anexo até o fim com erro; solicitação 9 (`aprovado` = 1) foi barrada com
   `BPMAttachmentRulesException` e a mensagem da regra — confirma que a regra vale
-  (no HML da Cetenco o bloqueio tinha vindo com erro genérico).
+  (no HML da Exemplo o bloqueio tinha vindo com erro genérico).
 - 464/475 `.process` convertem sem recusa (eram 462); gabaritos seguem 67/71.
 
 **Estado (05/10/2026, 22º corte).** Tarefa de script (87) com `scriptFileName`:
@@ -791,7 +791,7 @@ Primeiro no homolog, com um processo descartável. O gate de produção não mud
 **Aceite:** com um processo descartável publicado a partir só do `.process`, o
 import responde sucesso, a liberação volta com `ok=true`, e uma solicitação no
 homolog abre, passa por um gateway e finaliza. Comparar o export com o XML
-enviado não vale logo depois do import: no HML da Cetenco o export devolveu a
+enviado não vale logo depois do import: no HML da Exemplo o export devolveu a
 versão nova com os eventos antigos (ver o comentário no fim de
 `src/commands/push-process.ts`).
 
@@ -803,7 +803,7 @@ existente: `createVersion` → `importProcess` (overWrite) → `releaseProcess`.
 Processo novo: `importProcess` com `newProcess` → `releaseProcess`, como o
 fluig-cd — o item 5 das Decisões foi revisto a pedido, atrás de `--create`.
 
-Aceite, no HML da Cetenco, com o processo descartável `teste_fluigctl` (adaptado
+Aceite, no HML da Exemplo, com o processo descartável `teste_fluigctl` (adaptado
 de um diagrama do corpus: início → tarefa de usuário → gateway exclusivo com
 expressões → fim, sem formulário, categoria Backoffice):
 
@@ -883,6 +883,6 @@ aqui: o clone esparso da StrategiConsultoria saiu da máquina, e o que sobrou é
 que os workspaces têm hoje. O placar que o README passa a citar é o remedido:
 
 - `~/fluig/workspaces`, 05/10/2026, 7 workspaces: **95 de 95 `.process`**
-  convertem sem recusa (cetenco 18, bsm 48, doisa 22, tempvidroporto 5) — a
+  convertem sem recusa (exemplo 18, bsm 48, doisa 22, tempvidroporto 5) — a
   varredura mudou de tamanho entre as sessões conforme o checkout de cada
   repositório, então o número vale para este estado, com a data.

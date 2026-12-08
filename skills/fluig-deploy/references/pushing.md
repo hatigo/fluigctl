@@ -35,7 +35,7 @@ it; `--new-version` prints the new fields.
 The target form is resolved by `--document-id`, then the folder's numeric
 prefix, then the Fluig Studio `.metadata` in the folder (the documentId of each
 past export, checked against the server), then the folder name. The folder name
-lies — `forms/formReembolso` is document 902 on the Cetenco HML, and the form
+lies — `forms/formReembolso` is document 902 on the Exemplo HML, and the form
 named `formReembolso` (676) is a different one. Read every `aviso:` line of the
 dry-run, and if the target is not the form the process uses, stop and pass
 `--document-id`.

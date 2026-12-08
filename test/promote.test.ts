@@ -39,8 +39,8 @@ test('datasets: cria o que falta, atualiza o que difere, ignora o igual (fim de 
 test('o aviso mais importante: o arquivo local difere do que está na origem, então promoveria outra coisa que não o testado', () => {
   const origem: Lido = { datasets: new Map([['dsX', { codigo: 'versao_testada();' }]]) };
   const destino: Lido = { datasets: new Map([['dsX', { codigo: 'versao_antiga();' }]]) };
-  const p = planejar(origem, destino, ['datasets'], indice({ datasets: [['dsX', ['datasets/dsX.js']]] }), lerDe({ 'datasets/dsX.js': 'versao_do_repositorio();' }), PARA, 'cetenco-hml');
-  assert.deepEqual(p.itens[0]!.avisos, ['o arquivo local difere do que está em cetenco-hml: você estaria promovendo outra coisa que não o que foi testado']);
+  const p = planejar(origem, destino, ['datasets'], indice({ datasets: [['dsX', ['datasets/dsX.js']]] }), lerDe({ 'datasets/dsX.js': 'versao_do_repositorio();' }), PARA, 'exemplo-hml');
+  assert.deepEqual(p.itens[0]!.avisos, ['o arquivo local difere do que está em exemplo-hml: você estaria promovendo outra coisa que não o que foi testado']);
 });
 
 test('sem arquivo local, ambíguo e ilegível ficam fora dos comandos, com a dica de como resolver', () => {

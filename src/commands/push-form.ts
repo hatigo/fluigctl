@@ -22,10 +22,10 @@ import { camposDoHtml } from './changed.js';
  * com dataset e validateForm funcionando — mas SEM tabela no banco (COD_LISTA 0,
  * nenhuma ML001xxx). Sem tabela o dataset do formulário não expõe documentid,
  * tableid e id, e consulta por documentid/tablename é ignorada e devolve as linhas
- * de todas as solicitações (incidente de produção na Cetenco, 2026-11). Por isso o
+ * de todas as solicitações (incidente de produção na Exemplo, 2026-11). Por isso o
  * padrão é `list` (com tabela) e `form` só passa com --sem-tabela. Escolher errado
  * não é corrigível por update — `persistenceType` não existe na operação de
- * atualização. O `list` foi medido uma vez no homolog da Cetenco (metaListId 86 no
+ * atualização. O `list` foi medido uma vez no homolog da Exemplo (metaListId 86 no
  * README), mas o fluigctl só o dá como certo por criação conferida: depois de criar,
  * `conferirTabela` lê o metaListId do documento novo e falha se vier 0.
  */
@@ -47,7 +47,7 @@ export interface OpcoesPushForm {
   /**
    * Descrição (nome) do formulário no servidor. Num update, sem ela vale a que o
    * servidor já tem — mandar o nome da pasta renomeava o formulário (o 902 do HML
-   * da Cetenco virou "formReembolso"). Na criação, sem ela vale o nome da pasta.
+   * da Exemplo virou "formReembolso"). Na criação, sem ela vale o nome da pasta.
    */
   description?: string;
   principal?: string;

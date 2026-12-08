@@ -8,8 +8,8 @@ function fixture(nome: string): string {
   return readFileSync(new URL(`./fixtures/vscode/${nome}.json`, import.meta.url), 'utf8');
 }
 
-const cetenco = {
-  path: '/ws/cetenco/fluigCetencoSC/.vscode/servers.json',
+const exemplo = {
+  path: '/ws/exemplo/fluigExemploSC/.vscode/servers.json',
   conteudo: fixture('completo'),
 };
 const outro = {
@@ -18,15 +18,15 @@ const outro = {
 };
 
 test('slugServidor tira acento, espaço e caixa', () => {
-  assert.equal(slugServidor('CETENCO HML'), 'cetenco-hml');
+  assert.equal(slugServidor('EXEMPLO HML'), 'exemplo-hml');
   assert.equal(slugServidor('Produção'), 'producao');
   assert.equal(slugServidor('Homologação 2'), 'homologacao-2');
 });
 
 test('importCandidates lê host, porta, ssl, usuário e identidade', () => {
-  const r = importCandidates([cetenco]);
+  const r = importCandidates([exemplo]);
 
-  const hml = r.candidatos.find((c) => c.nome === 'cetenco-hml')!;
+  const hml = r.candidatos.find((c) => c.nome === 'exemplo-hml')!;
   assert.equal(hml.servidor.host, 'homolog.exemplo.com.br');
   assert.equal(hml.servidor.port, 8021);
   assert.equal(hml.servidor.ssl, false);
@@ -36,7 +36,7 @@ test('importCandidates lê host, porta, ssl, usuário e identidade', () => {
 });
 
 test('importCandidates NUNCA traz a senha, nem cifrada', () => {
-  const r = importCandidates([cetenco, outro]);
+  const r = importCandidates([exemplo, outro]);
 
   const serializado = JSON.stringify(r);
   // `passwordEnv` contém a substring "password" de propósito — o que não pode
@@ -49,19 +49,19 @@ test('importCandidates NUNCA traz a senha, nem cifrada', () => {
 });
 
 test('importCandidates deriva a variável de ambiente de cada servidor', () => {
-  const r = importCandidates([cetenco]);
+  const r = importCandidates([exemplo]);
 
   assert.equal(
-    r.candidatos.find((c) => c.nome === 'cetenco-hml')!.servidor.passwordEnv,
-    'FLUIG_CETENCO_HML_PASSWORD',
+    r.candidatos.find((c) => c.nome === 'exemplo-hml')!.servidor.passwordEnv,
+    'FLUIG_EXEMPLO_HML_PASSWORD',
   );
 });
 
 test('importCandidates marca como produção quem tem nome de produção', () => {
-  const r = importCandidates([cetenco]);
+  const r = importCandidates([exemplo]);
 
   assert.equal(r.candidatos.find((c) => c.nome === 'producao')!.servidor.prod, true);
-  assert.equal(r.candidatos.find((c) => c.nome === 'cetenco-hml')!.servidor.prod, undefined);
+  assert.equal(r.candidatos.find((c) => c.nome === 'exemplo-hml')!.servidor.prod, undefined);
 });
 
 test('importCandidates ignora arquivo sem nenhuma configuração', () => {
@@ -75,18 +75,18 @@ test('importCandidates ignora arquivo sem nenhuma configuração', () => {
 });
 
 test('importCandidates qualifica pelo workspace quando dois nomes colidem', () => {
-  const r = importCandidates([cetenco, outro]);
+  const r = importCandidates([exemplo, outro]);
 
   const nomes = r.candidatos.map((c) => c.nome).sort();
-  assert.ok(nomes.includes('fluigcetencosc-producao'), `nomes: ${nomes.join(', ')}`);
+  assert.ok(nomes.includes('fluigexemplosc-producao'), `nomes: ${nomes.join(', ')}`);
   assert.ok(nomes.includes('fluigdoisa-producao'), `nomes: ${nomes.join(', ')}`);
   assert.equal(nomes.includes('producao'), false);
 });
 
 test('importCandidates não qualifica quem não colide', () => {
-  const r = importCandidates([cetenco, outro]);
+  const r = importCandidates([exemplo, outro]);
 
-  assert.ok(r.candidatos.some((c) => c.nome === 'cetenco-hml'));
+  assert.ok(r.candidatos.some((c) => c.nome === 'exemplo-hml'));
 });
 
 test('importCandidates separa quem veio sem companyId ou userCode', () => {
@@ -99,15 +99,15 @@ test('importCandidates separa quem veio sem companyId ou userCode', () => {
 });
 
 test('importCandidates registra de onde cada servidor veio', () => {
-  const r = importCandidates([cetenco]);
+  const r = importCandidates([exemplo]);
 
-  assert.equal(r.candidatos[0]!.origem, '/ws/cetenco/fluigCetencoSC/.vscode/servers.json');
+  assert.equal(r.candidatos[0]!.origem, '/ws/exemplo/fluigExemploSC/.vscode/servers.json');
 });
 
 test('importCandidates ignora arquivo corrompido sem derrubar os outros', () => {
   const r = importCandidates([
     { path: '/ws/ruim/.vscode/servers.json', conteudo: '{ quebrado' },
-    cetenco,
+    exemplo,
   ]);
 
   assert.equal(r.candidatos.length, 2);
@@ -156,17 +156,17 @@ function entrada(nome: string, host: string, username = 'integracao.fluig') {
 }
 
 test('o mesmo servidor referenciado por vários projetos vira um candidato só', () => {
-  const arquivos = ['fluigCetencoSC', 'fluigCetencoMedicao', 'fluigCetencoMinutas'].map(
+  const arquivos = ['fluigExemploSC', 'fluigExemploMedicao', 'fluigExemploMinutas'].map(
     (proj) => ({
-      path: `/ws/cetenco/${proj}/.vscode/servers.json`,
-      conteudo: JSON.stringify({ configurations: [entrada('CETENCO HML', '4.201.225.233')] }),
+      path: `/ws/exemplo/${proj}/.vscode/servers.json`,
+      conteudo: JSON.stringify({ configurations: [entrada('EXEMPLO HML', '4.201.225.233')] }),
     }),
   );
 
   const r = importCandidates(arquivos);
 
   assert.equal(r.candidatos.length, 1);
-  assert.equal(r.candidatos[0]!.nome, 'cetenco-hml');
+  assert.equal(r.candidatos[0]!.nome, 'exemplo-hml');
 });
 
 test('candidato repetido registra todos os projetos que o referenciam', () => {

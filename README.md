@@ -21,7 +21,7 @@ repetível e difícil de errar:
 
 - **Não publica no lugar errado.** O formulário é resolvido pelo `--document-id`,
   pelo `.metadata` do Studio e só então pelo nome da pasta — e para quando há
-  dúvida, listando os candidatos. O nome da pasta engana: no HML da Cetenco,
+  dúvida, listando os candidatos. O nome da pasta engana: no HML da Exemplo,
   `forms/formReembolso` é o formulário 902, e o que se chama "formReembolso" (676)
   é outro.
 - **Não apaga o que é do servidor.** Num update mantém a descrição do dataset e o
@@ -41,7 +41,7 @@ repetível e difícil de errar:
 
 ### Comparado com os outros caminhos
 
-Medido em 02/10/2026 contra o HML da Cetenco, publicando o mesmo dataset e o
+Medido em 02/10/2026 contra o HML da Exemplo, publicando o mesmo dataset e o
 mesmo formulário por cada caminho (tokens: o que o agente precisa ler + o que
 cada comando custa):
 
@@ -85,7 +85,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 
 | | |
 |---|---|
-| `ui` (a tela local: Arquivos, Integrações, Consulta SQL, Qualidade, Solicitações, Servidor (com as APIs do Fluig e do RM), Pendentes, Atividade e Conexões) | pronto; testada no navegador com servidores simulados, e partes com o homolog da Cetenco |
+| `ui` (a tela local: Arquivos, Integrações, Consulta SQL, Qualidade, Solicitações, Servidor (com as APIs do Fluig e do RM), Pendentes, Atividade e Conexões) | pronto; testada no navegador com servidores simulados, e partes com o homolog da Exemplo |
 | `request find --campo` (achar a solicitação pelo valor de um campo do formulário) e `process open-requests` (abertas por versão do processo) | pronto |
 | `server add` / `ls` / `rm` / `test` / `set-prod` | pronto |
 | `server ui` (tela no terminal para o cadastro) | pronto |
@@ -118,14 +118,14 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `diagram check` (confere um `.process` editado fora do Studio: referências do Graphiti, fluxos × formas, textos sem fonte, losangos sem pontos e formas sem o visual do Studio (`--fix` acrescenta), elementos sem saída ou sem entrada e o padrão das service tasks; `--fix` também devolve ao canto da tarefa a bolinha de erro que o Studio deixou solta) | pronto; os 96 `.process` salvos pelo Studio nos workspaces passam sem erro de estrutura |
 | `server import` (servidores da extensão Fluiggers, e as senhas com `--with-passwords`) | pronto |
 | `changed` (o que mudou no git, como comandos) | pronto |
-| `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Cetenco: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
+| `pull all` (backup de datasets, eventos, mecanismos e scripts de processo numa pasta nova, com manifesto e hash) | pronto; conferido no homolog da Exemplo: 304 arquivos, todos com o hash do manifesto e iguais ao servidor |
 | as ferramentas de leitura na tela (Qualidade: `lint` e `usages`; Solicitações: `request stuck`, `health`, `find` e `diagnose`; Servidor: `compare`, `logs`, `logs summary` e `dataset run`; só leitura, em produção também) | pronto; testadas no navegador (layout de 320 a 2560 px) com servidores simulados, nunca com um servidor real |
-| `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Cetenco e o repositório real, mas nunca contra dois servidores diferentes |
-| `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Cetenco (Fluig e RM) |
-| `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Cetenco, com a cadeia sentença → dataset → service task |
+| `promote` (o que falta ou mudou do servidor de origem para o de destino, com o arquivo local e o comando de push de cada item; nada é enviado) | pronto; planejador conferido com leitura real da homologação da Exemplo e o repositório real, mas nunca contra dois servidores diferentes |
+| `status` (estado de cada servidor Fluig e RM: responde, cadastro, versão dos datasets auxiliares) | pronto; conferido na homologação da Exemplo (Fluig e RM) |
+| `usages` (onde um dataset, sentença, mecanismo ou processo é usado no código; `--indireto` segue a cadeia) | pronto; conferido contra `grep` em um projeto da Exemplo, com a cadeia sentença → dataset → service task |
 | `dataset new` / `script new` / `mechanism new` (esqueletos no padrão da equipe: ES5, erro que não lança, service task idempotente, evento que não bloqueia) | pronto; os esqueletos são executados em testes e passam no `lint`, mas nenhum foi publicado num servidor |
-| `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Cetenco (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
-| `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Cetenco, mas nunca comparado com um segundo servidor diferente |
+| `logs` (o fim do server.log do Fluig: filtro por texto, nível e tempo, e `--follow`; por um dataset instalado) | pronto; conferido no homolog da Exemplo (Windows), com pilha de exceção, filtros e `--follow` ao vivo |
+| `compare` (o que difere entre dois servidores: datasets, eventos, mecanismos e scripts de processo) | pronto; lido de verdade no homolog da Exemplo, mas nunca comparado com um segundo servidor diferente |
 | `diff` (o local contra o publicado num servidor: datasets, eventos globais, mecanismos, formulários e scripts de processo, com `--patch`) | pronto; testado com servidor simulado |
 | `watch` (publica ao salvar: datasets, eventos globais, mecanismos, formulários e scripts de processo, um por vez, nunca em produção) | pronto; testado com servidor simulado e disco temporário, nunca publicou num servidor real |
 | `lint` (ES5/Rhino, campo desabilitado, interruptor de teste, evento que lança e mais, sem servidor; também avisa antes de cada `push`) | pronto; conferido em 11 projetos reais |
@@ -324,7 +324,7 @@ fluigctl dataset run dsFaturarManual --server hml --param documentid=77314 --ful
   coluna não existe; para parâmetro, o aviso é ruído, e é para isso que o `--param` existe.
 - **`--full`:** mostra a mensagem inteira em vez de cortá-la em 60 caracteres (o `--json` também mostra tudo).
 - **O fluigctl só consulta, mas o dataset roda o próprio script.** Passa pelo mesmo REST do `DatasetFactory` do navegador. Um
-  dataset que escreve em outro sistema (como o de faturamento manual do projeto da Cetenco, com `EXECUTAR=SIM`) **escreve** quando
+  dataset que escreve em outro sistema (como o de faturamento manual do projeto da Exemplo, com `EXECUTAR=SIM`) **escreve** quando
   é rodado por aqui: `dataset run` não tem como saber. Use datasets que só lêem, ou os que escrevem só com um parâmetro explícito.
 - **Dataset que não devolve nada:** o REST responde 200 com o conteúdo vazio
   tanto para dataset que não existe quanto para script que lançou erro. O
@@ -572,7 +572,7 @@ pool que ninguém assumiu há mais que `--parada-ha`, padrão 3 dias) e **COM-PE
 resumo conta cada marca e as solicitações em versão anterior (o `*` na linha). `--process` restringe a um processo, `--todas` lista
 todas as abertas, `--atividade <n>` (com `--process`) fica só com as abertas paradas naquela atividade, o número do estado no diagrama:
 o resumo diz quantas estão lá e, com `--todas`, lista todas (o servidor filtra os movimentos pelo estado, então é mais rápido), `--limite` (padrão 30) e `--json`. Só lê, e usa poucas consultas em lote, não uma por solicitação (na homologação
-da Cetenco, 208 abertas em cerca de 4 s).
+da Exemplo, 208 abertas em cerca de 4 s).
 **Painel de saúde.** `fluigctl request health --server <nome>` resume a fila **por processo**: quantas solicitações estão abertas,
 quantas pedem o suporte (e por qual marca), a mais antiga parada e o **passivo de versão**, isto é, quantas abertas estão em versão
 anterior à que roda e em quais versões (o `*` marca a em uso). Os processos com mais problemas vêm primeiro; `--json` e `--xlsx`
@@ -593,7 +593,7 @@ uma data `2026-11-01`), da mais nova para a mais antiga; `--limite` (padrão 30)
 solicitante e versão são filtrados no servidor, e o **período é aplicado depois de ler**, porque a faixa por data não filtrou no
 Fluig medido (devolveu nada). `--campo nome=valor` (igual) ou `--campo nome~texto` (contém) filtra pelo **valor de um campo do formulário**
 (repetível; todos valem). Exige `--process` e recusa um campo que não é do formulário, listando os que existem, para um erro de digitação não devolver tudo. Lê o
-dataset do formulário do processo e cruza com as solicitações, por isso é mais lento. Exemplo: `request find --server cetenco-hml --process
+dataset do formulário do processo e cruza com as solicitações, por isso é mais lento. Exemplo: `request find --server exemplo-hml --process
 aprovacao_movimento --campo idmov=17910`. `--xlsx arquivo.xlsx` grava a lista numa planilha. Só lê.
 
 **Descrição para o RAT.** `fluigctl request diagnose <número> --server <nome> --rat [--feito "o que você fez"]...` escreve só a
@@ -618,7 +618,7 @@ O repositório traz três skills:
 - `fluig-patterns` ensina a escrever o artefato no padrão dos projetos: nomes,
   limites do Rhino, a linha STATUS/MESSAGE dos datasets, consultas ao RM, travas
   sem `disabled`, tarefas de erro nas service tasks, retentativas idempotentes.
-  Ela foi tirada do repositório da Cetenco e das lições do histórico dele.
+  Ela foi tirada do repositório da Exemplo e das lições do histórico dele.
 - `fluig-support` ensina um agente a investigar e a atuar num processo que já roda: a fila, a saúde dos processos, a busca (inclusive por
   campo do formulário), o diagnóstico de uma solicitação, o log, a leitura das marcas (FALHOU, PARADA, SEM-DONO, COM-PESSOA), a descrição do
   RAT e as poucas escritas (mover, repetir etapa, cancelar), que ele propõe com `--dry-run` e a pessoa aprova; em produção só a pessoa executa.
@@ -653,16 +653,16 @@ Se você já usa a extensão Fluiggers, traga os servidores e as senhas dela:
 fluigctl server import ~/fluig/workspaces --with-passwords           # mostra o que faria
 fluigctl server import ~/fluig/workspaces --write --with-passwords   # grava
 fluigctl server ls
-fluigctl server test cetenco-hml
+fluigctl server test exemplo-hml
 ```
 
 Confira a marca de produção que o import listar (`fluigctl server set-prod <nome>`
 corrige). Sem a extensão, cadastre à mão; a senha é pedida ali mesmo:
 
 ```sh
-fluigctl server add cetenco-hml --host homolog.cetenco.com.br --port 8021 --user integracao.fluig
-# Senha de integracao.fluig@homolog.cetenco.com.br: (digitada sem eco)
-fluigctl server password cetenco-hml        # trocar a senha depois
+fluigctl server add exemplo-hml --host homolog.exemplo.com.br --port 8021 --user integracao.fluig
+# Senha de integracao.fluig@homolog.exemplo.com.br: (digitada sem eco)
+fluigctl server password exemplo-hml        # trocar a senha depois
 ```
 
 `server add` descobre `companyId` e `userCode` sozinho, consultando o servidor. Sem senha guardada, ele pergunta no terminal,
@@ -1097,28 +1097,28 @@ fluigctl diagram close workflow/diagrams/reembolso.process
 Rode na raiz do repositório Fluig:
 
 ```sh
-fluigctl changed --server cetenco-hml
+fluigctl changed --server exemplo-hml
 ```
 
 Para cada artefato alterado, ele imprime o comando com `--dry-run`. Rode a
 simulação, leia os `aviso:` e o alvo, e repita sem `--dry-run`:
 
 ```sh
-fluigctl push dataset datasets/reembolso/dsFoo.js --server cetenco-hml --dry-run
-fluigctl push dataset datasets/reembolso/dsFoo.js --server cetenco-hml
+fluigctl push dataset datasets/reembolso/dsFoo.js --server exemplo-hml --dry-run
+fluigctl push dataset datasets/reembolso/dsFoo.js --server exemplo-hml
 
-fluigctl push form forms/formReembolso/ --server cetenco-hml --keep-version --dry-run
-fluigctl push form forms/formReembolso/ --server cetenco-hml --keep-version
+fluigctl push form forms/formReembolso/ --server exemplo-hml --keep-version --dry-run
+fluigctl push form forms/formReembolso/ --server exemplo-hml --keep-version
 
-fluigctl push process reembolso --server cetenco-hml --dry-run
-fluigctl push widget wcm/widget/wdgAniversariantes --server cetenco-hml --dry-run
+fluigctl push process reembolso --server exemplo-hml --dry-run
+fluigctl push widget wcm/widget/wdgAniversariantes --server exemplo-hml --dry-run
 
-fluigctl push event events/afterProcessCreate.js --server cetenco-hml --dry-run
-fluigctl push mechanism mechanisms/MEC_ALCADAS.js --server cetenco-hml --dry-run
+fluigctl push event events/afterProcessCreate.js --server exemplo-hml --dry-run
+fluigctl push mechanism mechanisms/MEC_ALCADAS.js --server exemplo-hml --dry-run
 
 # trazer um diagrama simples publicado de volta para um arquivo do Studio
-fluigctl pull diagram reembolso --server cetenco-hml --dry-run
-fluigctl pull diagram reembolso --server cetenco-hml
+fluigctl pull diagram reembolso --server exemplo-hml --dry-run
+fluigctl pull diagram reembolso --server exemplo-hml
 ```
 
 O `pull diagram` nunca gera um arquivo parcial: condições, gatilhos,
@@ -1141,14 +1141,14 @@ recusa campo novo com `--keep-version`). Na dúvida sobre o alvo, passe
 Criar artefato novo é sempre explícito:
 
 ```sh
-fluigctl push dataset datasets/dsNovo.js --server cetenco-hml --create --description "Novo"
-fluigctl push form forms/formNovo --server cetenco-hml \
+fluigctl push dataset datasets/dsNovo.js --server exemplo-hml --create --description "Novo"
+fluigctl push form forms/formNovo --server exemplo-hml \
   --create --parent-id 5 --dataset-name dsformNovo
 ```
 
 Um formulário novo nasce com persistência **`list`** (com tabela no banco), e `--persistence-type` é opcional. O motivo: com `form` o
 formulário fica sem tabela (`COD_LISTA 0`, nenhuma `ML001xxx`), o dataset dele não expõe `documentid`, `tableid` e `id`, e a consulta por
-`documentid` e `tablename` é ignorada e devolve as linhas de todas as solicitações (foi assim que o reembolso da Cetenco, em produção, mandou
+`documentid` e `tablename` é ignorada e devolve as linhas de todas as solicitações (foi assim que o reembolso da Exemplo, em produção, mandou
 um e-mail com os itens de todas as solicitações). A persistência só se escolhe na criação. Por isso `--persistence-type form` é **recusado**,
 até no `--dry-run`, a menos que você confirme com `--sem-tabela`. O `--dry-run` mostra a persistência que será usada. Depois de criar de
 verdade, o fluigctl lê o `metaListId` do documento novo (a mesma listagem do push, sem permissão nova) e **falha** se vier `0`; se o
@@ -1185,7 +1185,7 @@ tudo que **não** marcou e pede revisão. Corrija com `server set-prod <nome>`.
 
 `~/.config/fluigctl/servers.json` nunca contém senha. Guarda host, porta,
 usuário, `companyId`, `userCode` e o **nome** da variável que a contém,
-derivado do nome do servidor (`cetenco-prod` → `FLUIG_CETENCO_PROD_PASSWORD`).
+derivado do nome do servidor (`exemplo-prod` → `FLUIG_EXEMPLO_PROD_PASSWORD`).
 O arquivo pode ser lido, versionado e inspecionado sem expor credencial.
 
 A senha vem, nesta ordem:
@@ -1201,11 +1201,11 @@ O comando de senha deixa o segredo no cofre do sistema e fora de qualquer
 arquivo de texto. O cadastro guarda o comando, não a senha:
 
 ```sh
-security add-generic-password -s fluig-cetenco -a integracao -w        # macOS: guarda no Keychain (pede a senha)
-fluigctl server add cetenco-hml --host homolog.cetenco.com.br --port 8021 --user integracao \
-  --password-cmd 'security find-generic-password -s fluig-cetenco -w'
-fluigctl server password-cmd cetenco-prod 'op read op://fluig/cetenco-prod/senha'   # num servidor já cadastrado
-fluigctl server password-cmd cetenco-prod --clear
+security add-generic-password -s fluig-exemplo -a integracao -w        # macOS: guarda no Keychain (pede a senha)
+fluigctl server add exemplo-hml --host homolog.exemplo.com.br --port 8021 --user integracao \
+  --password-cmd 'security find-generic-password -s fluig-exemplo -w'
+fluigctl server password-cmd exemplo-prod 'op read op://fluig/exemplo-prod/senha'   # num servidor já cadastrado
+fluigctl server password-cmd exemplo-prod --clear
 ```
 
 O `password-cmd` faz login com a senha do comando antes de gravar. O comando
@@ -1224,8 +1224,8 @@ fonte, ele diz de qual arquivo leu, acrescenta `.vscode/servers.json` ao
 
 ```sh
 # ~/.config/fluigctl/env   (chmod 600)
-export FLUIG_CETENCO_HML_PASSWORD='...'
-export FLUIG_CETENCO_PROD_PASSWORD='...'
+export FLUIG_EXEMPLO_HML_PASSWORD='...'
+export FLUIG_EXEMPLO_PROD_PASSWORD='...'
 ```
 
 O arquivo existe porque exportar a variável a cada sessão não funciona para
@@ -1261,7 +1261,7 @@ catálogo do servidor antes de valer:
    servidor da última exportação; sem desempate, para e lista
 4. o nome da pasta contra `documentDescription`
 
-O passo 3 existe porque o nome da pasta engana: no HML da Cetenco,
+O passo 3 existe porque o nome da pasta engana: no HML da Exemplo,
 `forms/formReembolso` é o 902 ("formSolicitacaoReembolso"), e o 676, que se
 chama "formReembolso", é outro formulário — o push por nome publicou nele.
 
@@ -1332,13 +1332,13 @@ As consultas SQL do RM (`GCONSSQL`, as `00.00064.STG` da vida) são gravadas dir
 `fluigctl` não passa pelo Fluig nesse caso, então o RM é cadastrado à parte do servidor Fluig.
 
 ```
-fluigctl rm add cetenco-hml --url https://rm.exemplo.com.br:8051/wsDataServer --user integracao
-fluigctl rm password cetenco-hml        # pede a senha no terminal, sem eco; o fluigctl não a lê de lugar nenhum
-fluigctl rm test cetenco-hml            # só leitura
+fluigctl rm add exemplo-hml --url https://rm.exemplo.com.br:8051/wsDataServer --user integracao
+fluigctl rm password exemplo-hml        # pede a senha no terminal, sem eco; o fluigctl não a lê de lugar nenhum
+fluigctl rm test exemplo-hml            # só leitura
 ```
 
 `~/.config/fluigctl/rm.json` guarda URL, usuário e o **nome** da variável da senha
-(`cetenco-hml` → `RM_CETENCO_HML_PASSWORD`), nunca a senha. A senha vem da variável de ambiente ou de
+(`exemplo-hml` → `RM_EXEMPLO_HML_PASSWORD`), nunca a senha. A senha vem da variável de ambiente ou de
 `~/.config/fluigctl/env`, como a dos servidores Fluig. `fluigctl rm set-prod <nome>` (ou `--prod` no
 `add`) liga o gate de produção: o push passa a exigir a senha digitada no terminal.
 
@@ -1368,10 +1368,10 @@ no SQL. Só consulta: o SQL tem que começar com `SELECT` ou `WITH`, ter um úni
 (Filtros, Relatórios e Visões ligados; Portal e Menu desligados).
 
 ```
-fluigctl push sentence <arquivo.sql|pasta> --rm cetenco-hml [--create] [--dry-run]
-fluigctl sentence ls --rm cetenco-hml [--prefix 00.0006] [--application T] [--coligada 0]
-fluigctl sentence pull 00.00064.STG --rm cetenco-hml [--dir sentencas] [--overwrite] [--stdout]
-fluigctl sentence run 00.00064.STG --rm cetenco-hml [--coligada 0] [--application T] [--param NOME=VALOR]... [--limit N] [--json | --csv [--sep ;] | --xlsx arquivo.xlsx]
+fluigctl push sentence <arquivo.sql|pasta> --rm exemplo-hml [--create] [--dry-run]
+fluigctl sentence ls --rm exemplo-hml [--prefix 00.0006] [--application T] [--coligada 0]
+fluigctl sentence pull 00.00064.STG --rm exemplo-hml [--dir sentencas] [--overwrite] [--stdout]
+fluigctl sentence run 00.00064.STG --rm exemplo-hml [--coligada 0] [--application T] [--param NOME=VALOR]... [--limit N] [--json | --csv [--sep ;] | --xlsx arquivo.xlsx]
 ```
 
 O push:
@@ -1467,11 +1467,11 @@ Qualquer DataServer do RM (`FopFuncData`, `FinLanDataBR`, `MovMovimentoTBCData`.
 do cadastro do `rm add`, sem passar pelo Fluig:
 
 ```
-fluigctl rm dataserver schema FopFuncData --rm cetenco-hml [--raw] [--json]
-fluigctl rm dataserver read FopFuncData --rm cetenco-hml --key "1;00123" > registro.xml
-fluigctl rm dataserver read FopFuncData --rm cetenco-hml --filter "PFUNC.CODCOLIGADA=1 AND PFUNC.CHAPA='00123'" [--json]
-fluigctl rm dataserver save FopFuncData --rm cetenco-hml --xml registro.xml --dry-run
-fluigctl rm dataserver save FopFuncData --rm cetenco-hml --xml - < registro.xml
+fluigctl rm dataserver schema FopFuncData --rm exemplo-hml [--raw] [--json]
+fluigctl rm dataserver read FopFuncData --rm exemplo-hml --key "1;00123" > registro.xml
+fluigctl rm dataserver read FopFuncData --rm exemplo-hml --filter "PFUNC.CODCOLIGADA=1 AND PFUNC.CHAPA='00123'" [--json]
+fluigctl rm dataserver save FopFuncData --rm exemplo-hml --xml registro.xml --dry-run
+fluigctl rm dataserver save FopFuncData --rm exemplo-hml --xml - < registro.xml
 ```
 
 - `schema` (GetSchema) lista as tabelas e os campos com tipo, tamanho, obrigatório e a descrição do RM; `--raw` mostra o XSD.
@@ -1598,9 +1598,9 @@ sessão da conexão cadastrada e manda o cookie; a pessoa só escolhe o servidor
 ```sh
 fluigctl api list [--grupo <nome>] [--json]        # o mapa de endpoints: id, método, caminho e se lê ou escreve
 fluigctl api show <id>                             # caminho, parâmetros e um exemplo de corpo
-fluigctl api call GET /process-management/api/v2/requests --query processInstanceId=14693 --server cetenco-hml
-fluigctl api call dataset-consultar --server cetenco-hml --body-file consulta.json
-fluigctl api call solicitacao-abrir --param processId=compras --server cetenco-hml --body-file abrir.json --dry-run
+fluigctl api call GET /process-management/api/v2/requests --query processInstanceId=14693 --server exemplo-hml
+fluigctl api call dataset-consultar --server exemplo-hml --body-file consulta.json
+fluigctl api call solicitacao-abrir --param processId=compras --server exemplo-hml --body-file abrir.json --dry-run
 ```
 
 - O mapa tem três origens, em ordem de confiança (quando duas descrevem o mesmo método e caminho, vale a primeira):
@@ -1686,7 +1686,7 @@ Rhino, e sintaxe moderna só falha quando o Fluig executa; o JS de navegador do 
 | `evento-lanca` | aviso | `throw` fora de `try/catch` em `beforeStateEntry`, `beforeTaskSave`, `afterProcessCreate` e `createDataset` (a service task lança de propósito e não entra) |
 | `default-fixo` | aviso | `getConstraintValue(c, "X", "valor")`: padrão literal, possível valor de teste esquecido |
 | `service-task-vazia` | aviso | `function servicetaskN` sem comando e sem comentário |
-| `retorno-ignorado` | aviso | chamada a `dsSetCardValue` (direta, ou por uma função do arquivo que devolve o resultado dela) cujo retorno é descartado: o dataset **nunca lança erro**, devolve uma linha `result=error`, e a gravação falha em silêncio (foi o que deixou três solicitações da Cetenco sem o `idmovDestino`) |
+| `retorno-ignorado` | aviso | chamada a `dsSetCardValue` (direta, ou por uma função do arquivo que devolve o resultado dela) cujo retorno é descartado: o dataset **nunca lança erro**, devolve uma linha `result=error`, e a gravação falha em silêncio (foi o que deixou três solicitações da Exemplo sem o `idmovDestino`) |
 | `credencial-no-codigo` | aviso | `password`, `senha`, `token`, `secret` ou `apiKey` recebendo um texto fixo (a mensagem diz o nome, nunca o valor) |
 | `const-em-laco` | erro | `const` dentro de `for`, `for-in`, `for-of`, `while` ou `do-while`: **o Rhino guarda o valor da primeira iteração e as seguintes não o trocam**. Use `let` ou `var` |
 | `convencao-const` | aviso | `const` fora de laço no código do servidor: prefira `let` ou `var`, porque dentro de um laço ele dá problema |
@@ -1709,10 +1709,10 @@ Para o dia a dia use `lint --changed`, que olha só o que você mexeu.
 ## Comparar dois servidores (`fluigctl compare`)
 
 ```sh
-fluigctl compare --from cetenco-hml --to cetenco-prod             # datasets, eventos e mecanismos
-fluigctl compare --from cetenco-hml --to cetenco-prod --only processos
-fluigctl compare --from cetenco-hml --to cetenco-prod --show datasets:dsSTGReembolsoObterNaturezas
-fluigctl compare --from cetenco-hml --to cetenco-prod --json
+fluigctl compare --from exemplo-hml --to exemplo-prod             # datasets, eventos e mecanismos
+fluigctl compare --from exemplo-hml --to exemplo-prod --only processos
+fluigctl compare --from exemplo-hml --to exemplo-prod --show datasets:dsSTGReembolsoObterNaturezas
+fluigctl compare --from exemplo-hml --to exemplo-prod --json
 ```
 
 Responde "o que falta subir para produção?". Lê dos dois servidores (só lê, produção inclusive, como o `pull`)
@@ -1731,10 +1731,10 @@ latin1 do Studio não contam como diferença. `--show [tipo:]nome` mostra a dife
 ## O local contra o servidor (`fluigctl diff`)
 
 ```sh
-fluigctl diff --server cetenco-hml                           # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
-fluigctl diff datasets/reembolso/dsFoo.js --server cetenco-hml --patch
-fluigctl diff forms/formReembolso --server cetenco-hml
-fluigctl diff events --server cetenco-hml --json
+fluigctl diff --server exemplo-hml                           # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
+fluigctl diff datasets/reembolso/dsFoo.js --server exemplo-hml --patch
+fluigctl diff forms/formReembolso --server exemplo-hml
+fluigctl diff events --server exemplo-hml --json
 ```
 
 Responde "o que o push mudaria?" (ou "alguém mexeu no servidor por fora?"). O `compare` olha dois servidores e o
@@ -1761,9 +1761,9 @@ o comando termina com código 7). Fim de linha, espaço no fim e o latin1 do Stu
 ## Publicar ao salvar (`fluigctl watch`)
 
 ```sh
-fluigctl watch --server cetenco-hml                       # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
-fluigctl watch --server cetenco-hml forms/formReembolso datasets --debounce 1s
-fluigctl watch --server cetenco-hml --json                # uma linha JSON por publicação
+fluigctl watch --server exemplo-hml                       # datasets/, events/, mechanisms/, forms/ e workflow/scripts/
+fluigctl watch --server exemplo-hml forms/formReembolso datasets --debounce 1s
+fluigctl watch --server exemplo-hml --json                # uma linha JSON por publicação
 ```
 
 O ciclo editar → publicar → testar vira editar → testar. A cada salvamento ele espera o editor terminar (500 ms sem
@@ -1793,10 +1793,10 @@ motivo. Ctrl+C para; se houver uma publicação em andamento, ele espera ela ter
 ## Log do servidor (`fluigctl logs`)
 
 ```sh
-fluigctl logs install --server cetenco-hml                  # uma vez por servidor
-fluigctl logs --server cetenco-hml --lines 100
-fluigctl logs --server cetenco-hml --level ERROR --since 30m
-fluigctl logs --server cetenco-hml --grep dsSTGReembolso --follow   # Ctrl+C encerra
+fluigctl logs install --server exemplo-hml                  # uma vez por servidor
+fluigctl logs --server exemplo-hml --lines 100
+fluigctl logs --server exemplo-hml --level ERROR --since 30m
+fluigctl logs --server exemplo-hml --grep dsSTGReembolso --follow   # Ctrl+C encerra
 ```
 
 O Fluig não expõe o log por API, então o fluigctl instala um dataset (`dsFluigctlLog`, em `data/fluig/`) que lê o
@@ -1824,7 +1824,7 @@ caminho vem de fora), em modo leitura.
 - os **erros e avisos que citam um dataset**: o padrão `### dsX - erro: ...` dos datasets do projeto, ou um nome `ds...` numa linha
   que fala de dataset, agrupados pela mensagem sem números (`timeout em 30 s` e `em 45 s` são o mesmo erro).
 
-Limites, medidos no homologação da Cetenco: o Fluig **só anota o que passa de 1 s**, então chamada rápida não aparece; falha de
+Limites, medidos no homologação da Exemplo: o Fluig **só anota o que passa de 1 s**, então chamada rápida não aparece; falha de
 integração que o dataset trata sem `log.error` (devolve a linha `STATUS=ERROR` e segue) **não deixa rastro no log**, e o resumo só vê
 o que foi escrito; e o dataset lê no máximo 4 MB do fim do arquivo, então um período grande pode ficar incompleto. São três leituras
 (lentas, `###` e `ERROR`). Em produção também lê, sem pedir senha. Na tela é a ferramenta **Integrações
@@ -1894,9 +1894,9 @@ usa**: em um dos projetos de cliente há mais de 500 delas. Também não vê o q
 ## Backup do que é código no servidor (`fluigctl pull all`)
 
 ```sh
-fluigctl pull all --server cetenco-hml --into ~/backups/cetenco-hml-2026-11-11 --dry-run   # só conta
-fluigctl pull all --server cetenco-hml --into ~/backups/cetenco-hml-2026-11-11
-fluigctl pull all --server cetenco-prod --into ~/backups/cetenco-prod-2026-11-11 --only datasets,mecanismos
+fluigctl pull all --server exemplo-hml --into ~/backups/exemplo-hml-2026-11-11 --dry-run   # só conta
+fluigctl pull all --server exemplo-hml --into ~/backups/exemplo-hml-2026-11-11
+fluigctl pull all --server exemplo-prod --into ~/backups/exemplo-prod-2026-11-11 --only datasets,mecanismos
 ```
 
 Baixa de uma vez o que o servidor tem de código customizado, para guardar antes de mexer num cliente ou para ter
@@ -1918,7 +1918,7 @@ um `manifesto.json` ao lado:
   para não apagá-la; por isso ela vai no manifesto.
 - **O que não deu para ler** fica listado no manifesto e na saída, nunca some em silêncio.
 - **Velocidade.** Os datasets vêm quatro por vez e os processos um por vez (duas exportações ao mesmo tempo
-  falham ou se misturam). O homolog da Cetenco, com 184 datasets e 16 processos, leva cerca de 20 s.
+  falham ou se misturam). O homolog da Exemplo, com 184 datasets e 16 processos, leva cerca de 20 s.
 - **`--dry-run`** só lista e conta, sem ler o código dos datasets e dos processos.
 
 **Credenciais.** O código do servidor pode ter senha escrita (as regras do `lint` achavam isso em vários clientes).
@@ -1931,7 +1931,7 @@ compartilhe sem tirar isso.
 
 ```sh
 fluigctl status                                   # todos os cadastrados que não são produção
-fluigctl status --server cetenco-hml --server rm-cetenco-hml
+fluigctl status --server exemplo-hml --server rm-exemplo-hml
 fluigctl status --producao --timeout 20           # inclui produção; espera até 20 s por servidor
 fluigctl status --sem-datasets --json
 ```
@@ -1946,8 +1946,8 @@ cadastrada aparece como "sem senha" e nada é tentado nele.
 ## Promover de um servidor para outro (`fluigctl promote`)
 
 ```sh
-fluigctl promote --from cetenco-hml --to cetenco-prod
-fluigctl promote --from cetenco-hml --to cetenco-prod --only datasets,mecanismos,eventos,processos
+fluigctl promote --from exemplo-hml --to exemplo-prod
+fluigctl promote --from exemplo-hml --to exemplo-prod --only datasets,mecanismos,eventos,processos
 ```
 
 Responde "o que eu preciso rodar para levar da homologação para produção?". Lê os dois servidores (só lê, produção
@@ -1957,7 +1957,7 @@ produção é do humano, então você roda os comandos no terminal, um por vez, 
 o `--dry-run` depois (produção pede a senha digitada).
 
 - **O aviso mais importante.** Se o arquivo local **difere do que está na origem**, o plano avisa: você estaria promovendo
-  outra coisa que não o que foi testado. (Ao testar no repositório da Cetenco, um dataset estava assim.)
+  outra coisa que não o que foi testado. (Ao testar no repositório da Exemplo, um dataset estava assim.)
 - **Criar leva as flags certas:** dataset novo sai com `--create --description` (a descrição da origem), mecanismo novo com
   `--create --name --description`, e processo novo com `push diagram --create`. Processo existente sai como `push process`
   (só os scripts: se o desenho do diagrama também mudou, use `push diagram`).
@@ -2007,11 +2007,11 @@ Ver o que a IA faz não basta quando você quer decidir antes. Em **servidor de 
 servidores (hml) ele escreve como sempre. A regra é fixa: não há política para configurar.
 
 ```sh
-fluigctl propose push dataset datasets/dsFoo.js --server cetenco-prod
-fluigctl propose push form forms/formNovo --server cetenco-prod --create --parent-id 1297906   # criar em produção também é proposta
-fluigctl propose request move 14693 --to 143 --server cetenco-prod --comment "refaturar"
-fluigctl propose request cancel 14693 --comment "duplicada" --server cetenco-prod
-fluigctl propose form records copy --from cetenco-hml --from-form 999503 --to cetenco-prod --to-form 2217848 --key codigo
+fluigctl propose push dataset datasets/dsFoo.js --server exemplo-prod
+fluigctl propose push form forms/formNovo --server exemplo-prod --create --parent-id 1297906   # criar em produção também é proposta
+fluigctl propose request move 14693 --to 143 --server exemplo-prod --comment "refaturar"
+fluigctl propose request cancel 14693 --comment "duplicada" --server exemplo-prod
+fluigctl propose form records copy --from exemplo-hml --from-form 999503 --to exemplo-prod --to-form 2217848 --key codigo
 fluigctl proposals                     # pendentes primeiro; show <id> detalha; wait <id> espera sua decisão
 ```
 
@@ -2180,8 +2180,8 @@ SQL de produção segue como estava, em decisão separada, porque a conferência
 ## O que mudou no git
 
 ```sh
-fluigctl changed --server cetenco-hml                # working tree
-fluigctl changed --since main --server cetenco-hml   # desde um commit ou branch
+fluigctl changed --server exemplo-hml                # working tree
+fluigctl changed --since main --server exemplo-hml   # desde um commit ou branch
 ```
 
 Traduz os arquivos alterados em artefatos (dataset, formulário, scripts de
@@ -2197,14 +2197,14 @@ como informação.
 ## Baixando do servidor
 
 ```sh
-fluigctl pull process reembolso --server cetenco-hml --dry-run
-fluigctl pull process reembolso --server cetenco-hml
-fluigctl pull dataset dsFoo --server cetenco-hml
-fluigctl pull form forms/formFoo --server cetenco-hml --dry-run
-fluigctl pull widget --server cetenco-hml                       # lista as instaladas
-fluigctl pull widget wdgAniversariantes --server cetenco-hml --dry-run
-fluigctl pull event --server cetenco-hml                        # todos os eventos globais
-fluigctl pull mechanism MEC_ALCADAS --server cetenco-hml --dry-run
+fluigctl pull process reembolso --server exemplo-hml --dry-run
+fluigctl pull process reembolso --server exemplo-hml
+fluigctl pull dataset dsFoo --server exemplo-hml
+fluigctl pull form forms/formFoo --server exemplo-hml --dry-run
+fluigctl pull widget --server exemplo-hml                       # lista as instaladas
+fluigctl pull widget wdgAniversariantes --server exemplo-hml --dry-run
+fluigctl pull event --server exemplo-hml                        # todos os eventos globais
+fluigctl pull mechanism MEC_ALCADAS --server exemplo-hml --dry-run
 ```
 
 O caminho inverso do push, para trazer ao repositório o que alguém publicou
@@ -2244,8 +2244,8 @@ Duas famílias que não vêm do Studio: o evento global é um `.js` solto em
 em `mechanisms/`. As duas publicam por REST, como o dataset:
 
 ```sh
-fluigctl push event events/afterProcessCreate.js --server cetenco-hml --dry-run
-fluigctl push mechanism mechanisms/MEC_ALCADAS.js --server cetenco-hml --dry-run
+fluigctl push event events/afterProcessCreate.js --server exemplo-hml --dry-run
+fluigctl push mechanism mechanisms/MEC_ALCADAS.js --server exemplo-hml --dry-run
 ```
 
 **O `saveEventList` do Fluig substitui a lista inteira de eventos globais.** Não
@@ -2277,9 +2277,9 @@ extensão Fluiggers resolve isso publicando uma widget própria no servidor, a
 Sem a auxiliar no servidor, o comando recusa e aponta o caminho:
 
 ```sh
-fluigctl pull widget wdgAniversariantes --server cetenco-hml --dry-run
+fluigctl pull widget wdgAniversariantes --server exemplo-hml --dry-run
 #   recusa: falta a widget auxiliar
-fluigctl pull widget wdgAniversariantes --server cetenco-hml --instalar-helper
+fluigctl pull widget wdgAniversariantes --server exemplo-hml --instalar-helper
 ```
 
 O `--instalar-helper` **publica uma widget no servidor** — não é leitura. Por
@@ -2293,7 +2293,7 @@ espaço no fim, como a do push) fica como está; diferente só é trocado com
 listando os arquivos — para não deixar a pasta metade do servidor e metade local.
 O `--dry-run` lista novos, iguais e diferentes sem gravar.
 
-Ciclo conferido no fluig-localdev, com a `portalMedicaoContratos` da Cetenco:
+Ciclo conferido no fluig-localdev, com a `portalMedicaoContratos` da Exemplo:
 `pull widget --instalar-helper` baixou e desmontou os 15 arquivos, e a árvore
 saiu **idêntica à pasta do workspace**, com uma única diferença acrescentada pelo
 próprio servidor no deploy (`application.tenant.code=1`). Publicando essa árvore
@@ -2392,7 +2392,7 @@ pacote). O que não dá é republicar por aqui.
 ## Publicando um layout
 
 ```sh
-fluigctl push layout wcm/layout/layoutExterno --server cetenco-hml --dry-run
+fluigctl push layout wcm/layout/layoutExterno --server exemplo-hml --dry-run
 ```
 
 Para o servidor, widget e layout são a mesma coisa: uma aplicação WCM com
@@ -2407,7 +2407,7 @@ fluig-localdev. Por isso o `push widget` exige `application.type=widget` e o
 `push layout` exige `application.type=layout`; pasta sem o campo é recusada com
 instrução, e pasta do outro tipo recusa dizendo qual é o comando certo.
 
-A publicação foi conferida no fluig-localdev com o `layoutExterno` da Cetenco:
+A publicação foi conferida no fluig-localdev com o `layoutExterno` da Exemplo:
 antes do envio, `/layoutExterno/resources/js/layoutExterno.js` respondia `404`;
 depois, `200`.
 
@@ -2420,10 +2420,10 @@ moram na mesma tabela, com outro tipo, mas fora do alcance dela.
 ## Publicando um diagrama
 
 ```sh
-fluigctl push diagram workflow/diagrams/meuProcesso.process --server cetenco-hml \
+fluigctl push diagram workflow/diagrams/meuProcesso.process --server exemplo-hml \
   --dry-run --save-xml /tmp/meuProcesso.xml                                         # converte, sem rede
-fluigctl push diagram workflow/diagrams/meuProcesso.process --server cetenco-hml   # publica
-fluigctl push diagram workflow/diagrams/novo.process --server cetenco-hml --create  # processo novo
+fluigctl push diagram workflow/diagrams/meuProcesso.process --server exemplo-hml   # publica
+fluigctl push diagram workflow/diagrams/novo.process --server exemplo-hml --create  # processo novo
 ```
 
 Converte o `.process` no XML que o servidor importa (o formato do
@@ -2459,7 +2459,7 @@ dry-run diz qual vai.
 
 ### Exemplo completo: o processo de teste
 
-O processo usado para conferir o `push diagram` no HML da Cetenco, publicado sem
+O processo usado para conferir o `push diagram` no HML da Exemplo, publicado sem
 o Studio. Pool com duas raias; uma tarefa de usuário, uma tarefa de serviço com
 evento de erro anexado e tratamento, e um gateway exclusivo decidido por regra
 num campo do formulário:
@@ -2508,7 +2508,7 @@ function servicetask24(attempt, message) {
 formulário no destino, o push recusa.
 
 ```sh
-fluigctl push form forms/formTesteFluigctl --server cetenco-hml \
+fluigctl push form forms/formTesteFluigctl --server exemplo-hml \
   --create --parent-id <pasta> --dataset-name dsformTesteFluigctl
 ```
 
@@ -2518,9 +2518,9 @@ propriedades do processo → formulário).
 **3. Simular.** Converte offline, diz o que vai e grava o XML para conferir:
 
 ```console
-$ fluigctl push diagram workflow/diagrams/teste_fluigctl.process --server cetenco-hml \
+$ fluigctl push diagram workflow/diagrams/teste_fluigctl.process --server exemplo-hml \
     --dry-run --save-xml /tmp/teste_fluigctl.xml
-teste_fluigctl versão 1 para cetenco-hml (companyId 1)
+teste_fluigctl versão 1 para exemplo-hml (companyId 1)
   formId               1192
   estados              8
   links                8
@@ -2543,8 +2543,8 @@ motivo — e nada é enviado.
 versão nova, importada e liberada:
 
 ```sh
-fluigctl push diagram workflow/diagrams/teste_fluigctl.process --server cetenco-hml --create
-fluigctl push diagram workflow/diagrams/teste_fluigctl.process --server cetenco-hml
+fluigctl push diagram workflow/diagrams/teste_fluigctl.process --server exemplo-hml --create
+fluigctl push diagram workflow/diagrams/teste_fluigctl.process --server exemplo-hml
 ```
 
 A resposta traz a liberação do servidor; `ok=true` com `activityError=[]` e
@@ -2703,7 +2703,7 @@ RPC/literal é normativa.
 ### O que foi medido no servidor
 
 As perguntas abaixo estavam em aberto e foram respondidas contra o homolog da
-CETENCO (Fluig 1.8, `4.201.225.233:8021`), criando artefatos descartáveis:
+EXEMPLO (Fluig 1.8, `4.201.225.233:8021`), criando artefatos descartáveis:
 
 | Pergunta | Resposta medida |
 |---|---|
@@ -2716,7 +2716,7 @@ CETENCO (Fluig 1.8, `4.201.225.233:8021`), criando artefatos descartáveis:
 | O HTML principal precisa de algo? | Sim, uma tag `<form>`. Sem ela o servidor recusa. O push checa antes. |
 | `saveEventList` grava um evento ou a lista? | **A lista inteira.** Mandar um evento apagou o outro que existia. Toda publicação lê, troca a entrada e manda tudo de volta; uma leitura que falha recusa. |
 | A rota do WCM aceita widget com Java? | **Não.** Qualquer `.war` com `.class` (solto, renomeado, ou em `.jar`) volta `500 Existe uma declaração de componente repetida na lista de recursos da widget`. O mesmo pacote sem as classes sobe com `200`. Widget com Java é pelo Studio. |
-| A rota do WCM aceita layout? | **Sim**, o mesmo endpoint da widget, o mesmo pacote. O `layoutExterno` da Cetenco passou a responder `200` em `/layoutExterno/resources/…` (era `404`). |
+| A rota do WCM aceita layout? | **Sim**, o mesmo endpoint da widget, o mesmo pacote. O `layoutExterno` da Exemplo passou a responder `200` em `/layoutExterno/resources/…` (era `404`). |
 | Quem identifica a aplicação no deploy? | **O `application.code`**, não o nome do `.war`. Um pacote enviado como `DSA001semClasses.war` foi registrado como `DSA_001_java_gestao_contrato`. Sem `application.code`, o upload volta `500 UploadErrorException`. |
 | Widget publicada fica mesmo no ar? | Sim: registrada na lista como `APPLICATION_TYPE='widget'` e os recursos servidos em `/<code>/resources/…` (js, css e binário, `200`). O caminho `/resources/…` na raiz do portal dá `404` para qualquer widget — é caminho de página, não do app. |
 | Tarefa de serviço pode falhar sem tratamento? | **Não, se a execução for posterior.** O import passa e a **liberação** recusa: `A atividade de serviço com execução posterior <nome> (<sequence>) deve possuir pelo menos um evento de captura de erro anexo`. A versão fica em edição. `executionType="1"` exige um `intermediateerror` com `sequenceAttached` = sequence da tarefa e o `attachedEvents` da tarefa apontando para ele. Com `executionType="0"` (síncrona) a exigência não existe. |

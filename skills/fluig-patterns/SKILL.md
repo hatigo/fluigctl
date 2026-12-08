@@ -6,7 +6,7 @@ description: Use when writing or changing code for a TOTVS Fluig project, or mod
 # Fluig project patterns
 
 These are the conventions of the Strategi Fluig projects, taken from the
-Cetenco repository (`StrategiConsultoria/fluigcetenco`) and the lessons its
+Exemplo repository (`StrategiConsultoria/fluig-exemplo`) and the lessons its
 history paid for. Follow them in a new project too: the next person to open the
 code expects them.
 
@@ -128,7 +128,7 @@ or request number when they record an incident.
 
 ## Where to find a model
 
-In the Cetenco repo, the newest and cleanest code to imitate:
+In the Exemplo repo, the newest and cleanest code to imitate:
 - **RM lookup dataset:** `datasets/reembolso/dsSTGReembolsoObter*.js`.
 - **Form:** `forms/formReembolso/` (`consultas.js`, `events/displayFields.js`, `events/validateForm.js`).
 - **Service task that writes to RM:** `workflow/scripts/reembolso.servicetask39.js`.

@@ -427,7 +427,7 @@ function reduzirForm(estado: Estado, tela: Extract<Tela, { tipo: 'form' }>, tecl
   const v = form.valores;
   const nome = v.nome.trim();
   if (nome === '') return comErro('o nome do servidor é obrigatório');
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(nome)) return comErro('nome inválido: use minúsculas, números e hífen (ex.: cetenco-prod)');
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(nome)) return comErro('nome inválido: use minúsculas, números e hífen (ex.: exemplo-prod)');
   if (v.host.trim() === '') return comErro('o host é obrigatório');
   if (v.usuario.trim() === '') return comErro('o usuário é obrigatório');
   const porta = v.porta.trim() === '' ? (v.ssl === 'sim' ? 443 : 80) : Number(v.porta);

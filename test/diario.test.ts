@@ -40,16 +40,16 @@ test('efeito: escrever no servidor, no projeto, na configuração, abrir sessão
 });
 
 test('descrever: as palavras do comando, operandos curtos, o servidor e a simulação', () => {
-  assert.deepEqual(descreverComando(['push', 'dataset', 'datasets/dsA.js', '--server', 'cetenco-hml', '--dry-run']), { comando: 'push dataset', efeito: 'servidor', simulacao: true, servidor: 'cetenco-hml', args: 'datasets/dsA.js --server=cetenco-hml --dry-run' });
-  const d = descreverComando(['request', 'move', '14693', '--server=cetenco-prod', '--to', '143']);
-  assert.deepEqual([d.comando, d.servidor, d.args, d.simulacao], ['request move', 'cetenco-prod', '14693 --server=cetenco-prod --to=143', false]);
+  assert.deepEqual(descreverComando(['push', 'dataset', 'datasets/dsA.js', '--server', 'exemplo-hml', '--dry-run']), { comando: 'push dataset', efeito: 'servidor', simulacao: true, servidor: 'exemplo-hml', args: 'datasets/dsA.js --server=exemplo-hml --dry-run' });
+  const d = descreverComando(['request', 'move', '14693', '--server=exemplo-prod', '--to', '143']);
+  assert.deepEqual([d.comando, d.servidor, d.args, d.simulacao], ['request move', 'exemplo-prod', '14693 --server=exemplo-prod --to=143', false]);
   assert.equal(descreverComando(['compare', '--from', 'a', '--to', 'b']).servidor, 'a→b');
   assert.deepEqual(
-    descreverComando(['rm', 'dataserver', 'save', 'FopFuncData', '--rm', 'cetenco-hml', '--xml', 'reg.xml', '--context', 'CODCOLIGADA=1;CODSISTEMA=P']),
-    { comando: 'rm dataserver save', efeito: 'servidor', simulacao: false, servidor: 'cetenco-hml', args: 'FopFuncData --rm=cetenco-hml --xml=reg.xml --context=…' },
+    descreverComando(['rm', 'dataserver', 'save', 'FopFuncData', '--rm', 'exemplo-hml', '--xml', 'reg.xml', '--context', 'CODCOLIGADA=1;CODSISTEMA=P']),
+    { comando: 'rm dataserver save', efeito: 'servidor', simulacao: false, servidor: 'exemplo-hml', args: 'FopFuncData --rm=exemplo-hml --xml=reg.xml --context=…' },
   );
   assert.equal(descreverComando(['rm', 'dataserver', 'read', 'FopFuncData', '--rm', 'x', '--filter', "CHAPA='1'"]).args, 'FopFuncData --rm=x --filter=…');
-  assert.equal(descreverComando(['rm', 'test', 'cetenco-hml']).comando, 'rm test');
+  assert.equal(descreverComando(['rm', 'test', 'exemplo-hml']).comando, 'rm test');
   assert.equal(descreverComando(['db', 'fluig', 'table', 'PROCES_WORKFLOW']).comando, 'db fluig table');
   assert.equal(descreverComando(['lint']).comando, 'lint');
   assert.equal(descreverComando(['pull', 'widget', 'wdgA', '--server', 'hml', '--instalar-helper']).efeito, 'servidor');

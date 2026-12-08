@@ -5,7 +5,7 @@ export type EntradaServidor = Omit<Server, 'passwordEnv'> & { passwordEnv?: stri
 
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 
-/** `cetenco-prod` → `FLUIG_CETENCO_PROD_PASSWORD` */
+/** `exemplo-prod` → `FLUIG_EXEMPLO_PROD_PASSWORD` */
 export function defaultPasswordEnv(nome: string): string {
   return `FLUIG_${nome.toUpperCase().replace(/-/g, '_')}_PASSWORD`;
 }
@@ -18,7 +18,7 @@ export function addServer(
   if (!SLUG.test(nome)) {
     throw new ErroFluigctl(
       `nome de servidor inválido: "${nome}". ` +
-        `Use minúsculas, números e hífen (ex.: cetenco-prod).`,
+        `Use minúsculas, números e hífen (ex.: exemplo-prod).`,
       2,
     );
   }

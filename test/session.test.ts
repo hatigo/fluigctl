@@ -134,7 +134,7 @@ test('findUserByLogin: login desconhecido volta 200 com tudo em null (como no ho
 });
 
 test('ping aceita a resposta em JSON, que é o que o Fluig 1.8 devolve', async () => {
-  // Servidor real (CETENCO HML) responde {"response":"pong"}, não o texto puro.
+  // Servidor real (EXEMPLO HML) responde {"response":"pong"}, não o texto puro.
   const fluig = await fakeFluig({
     [PING]: { headers: { 'content-type': 'application/json' }, body: '{"response":"pong"} ' },
   });

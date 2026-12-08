@@ -7,7 +7,7 @@ import { loadDatasetDescription } from '../src/fluig/dataset-service.js';
 const LOAD = '/ecm/api/rest/ecm/dataset/loadDataset';
 
 test('lê a descrição quando o servidor devolve o objeto sem envelope', async () => {
-  // Formato do CETENCO HML: o dataset vem na raiz, sem "content".
+  // Formato do EXEMPLO HML: o dataset vem na raiz, sem "content".
   const fluig = await fakeFluig({
     [LOAD]: {
       body: JSON.stringify({

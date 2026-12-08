@@ -12,13 +12,13 @@ function tmpFile(): string {
 }
 
 const servidor: Server = {
-  host: 'homolog.cetenco.com.br',
+  host: 'homolog.exemplo.com.br',
   port: 8080,
   ssl: false,
   username: 'thiago.ferreira',
   companyId: 1,
   userCode: 'thiago.ferreira',
-  passwordEnv: 'FLUIG_CETENCO_HML_PASSWORD',
+  passwordEnv: 'FLUIG_EXEMPLO_HML_PASSWORD',
 };
 
 test('loadConfig devolve config vazia quando o arquivo não existe', () => {
@@ -30,15 +30,15 @@ test('loadConfig devolve config vazia quando o arquivo não existe', () => {
 test('saveConfig e loadConfig fazem round-trip do servidor', () => {
   const caminho = tmpFile();
 
-  saveConfig({ version: 1, servers: { 'cetenco-hml': servidor } }, caminho);
+  saveConfig({ version: 1, servers: { 'exemplo-hml': servidor } }, caminho);
 
-  assert.deepEqual(loadConfig(caminho).servers['cetenco-hml'], servidor);
+  assert.deepEqual(loadConfig(caminho).servers['exemplo-hml'], servidor);
 });
 
 test('saveConfig grava JSON legível por humano', () => {
   const caminho = tmpFile();
 
-  saveConfig({ version: 1, servers: { 'cetenco-hml': servidor } }, caminho);
+  saveConfig({ version: 1, servers: { 'exemplo-hml': servidor } }, caminho);
 
   assert.match(readFileSync(caminho, 'utf8'), /\n {2}"servers"/);
 });

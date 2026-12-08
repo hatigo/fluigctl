@@ -9,20 +9,20 @@ import { scanServersJson } from '../src/import.js';
 function arvore(): string {
   const raiz = mkdtempSync(join(tmpdir(), 'fluigctl-scan-'));
 
-  for (const projeto of ['cetenco/fluigCetencoSC', 'doisa/fluigdoisa']) {
+  for (const projeto of ['exemplo/fluigExemploSC', 'doisa/fluigdoisa']) {
     const dir = join(raiz, projeto, '.vscode');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'servers.json'), '{"configurations":[]}');
   }
 
   // ruído que não pode ser confundido com config de servidor
-  mkdirSync(join(raiz, 'cetenco/fluigCetencoSC/node_modules/pacote/.vscode'), { recursive: true });
+  mkdirSync(join(raiz, 'exemplo/fluigExemploSC/node_modules/pacote/.vscode'), { recursive: true });
   writeFileSync(
-    join(raiz, 'cetenco/fluigCetencoSC/node_modules/pacote/.vscode/servers.json'),
+    join(raiz, 'exemplo/fluigExemploSC/node_modules/pacote/.vscode/servers.json'),
     '{"configurations":[]}',
   );
-  mkdirSync(join(raiz, 'cetenco/fluigCetencoSC/.vscode/nested'), { recursive: true });
-  writeFileSync(join(raiz, 'cetenco/fluigCetencoSC/.vscode/settings.json'), '{}');
+  mkdirSync(join(raiz, 'exemplo/fluigExemploSC/.vscode/nested'), { recursive: true });
+  writeFileSync(join(raiz, 'exemplo/fluigExemploSC/.vscode/settings.json'), '{}');
 
   return raiz;
 }

@@ -26,8 +26,8 @@ async function fixture(t: test.TestContext) {
 
 test('mensagens para o agente na tela: criar com o contexto, o agente lê e conclui, e cancelar só antes de ler', async (t) => {
   const h = await fixture(t);
-  const r = await (await h.post('criar', { tipo: 'investigar', texto: 'Veja por que o RM recusou', servidor: 'cetenco-hml', solicitacao: 14693, anexo: { rotulo: 'Diagnóstico da solicitação 14693', texto: 'RESUMO aberta...\nlinha 2' } })).json();
-  assert.deepEqual([r.tarefa.estado, r.tarefa.tipo, r.tarefa.contexto.servidor, r.tarefa.contexto.solicitacao, r.tarefa.contexto.projeto], ['nova', 'investigar', 'cetenco-hml', 14693, h.root]);
+  const r = await (await h.post('criar', { tipo: 'investigar', texto: 'Veja por que o RM recusou', servidor: 'exemplo-hml', solicitacao: 14693, anexo: { rotulo: 'Diagnóstico da solicitação 14693', texto: 'RESUMO aberta...\nlinha 2' } })).json();
+  assert.deepEqual([r.tarefa.estado, r.tarefa.tipo, r.tarefa.contexto.servidor, r.tarefa.contexto.solicitacao, r.tarefa.contexto.projeto], ['nova', 'investigar', 'exemplo-hml', 14693, h.root]);
   assert.equal(r.tarefa.anexo.texto, 'RESUMO aberta...\nlinha 2');
   const nota = await (await h.post('criar', { tipo: 'nota', texto: 'Só uma nota' })).json();
   assert.deepEqual([nota.tarefa.contexto.solicitacao, nota.tarefa.anexo], [undefined, undefined]);
