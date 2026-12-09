@@ -10,6 +10,7 @@ export const COMANDOS_COM_JSON_GERAL = new Set([
   'sentence ls', 'group ls', 'group show', 'group add', 'group add-member', 'process versions', 'process release', 'form check',
   'push dataset', 'push form', 'push process', 'push diagram', 'push event', 'push mechanism', 'push widget', 'push layout',
   'pull dataset', 'pull form', 'pull process', 'pull diagram', 'pull widget', 'pull event', 'pull mechanism',
+  'sim ls', 'sim dataset', 'sim run',
 ]);
 
 export const saidaJson = (): boolean => estado.json;

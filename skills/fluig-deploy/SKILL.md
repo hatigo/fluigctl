@@ -111,6 +111,7 @@ Read the reference only when the task needs it; the rules above and below are en
 | to edit a diagram from the terminal | [references/diagram-editing.md](references/diagram-editing.md) |
 | groups, process versions, releasing a version | [references/groups-and-versions.md](references/groups-and-versions.md) |
 | to start, move or cancel a request while testing a process | [references/requests-for-testing.md](references/requests-for-testing.md) |
+| to test a form or task on screen, in the browser, like a user | [references/screen-testing.md](references/screen-testing.md) |
 | to pull artifacts back from a server | [references/pulling.md](references/pulling.md) |
 | to compare two servers, back one up, read its log, find where something is used | [references/around-a-push.md](references/around-a-push.md) |
 | what the server refuses and why | [references/server-rules.md](references/server-rules.md) |

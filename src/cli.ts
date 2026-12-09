@@ -28,6 +28,7 @@ import { USO_FIND } from './commands/request-find.js';
 import { USO_SAUDE } from './commands/request-saude.js';
 import { USO_RM, comandoRm, comandoSentence } from './commands/rm-cli.js';
 import { comandoServer } from './commands/server-cli.js';
+import { USO_SIM, comandoSim } from './commands/sim.js';
 import { USO_SQL, comandoSql } from './commands/sql.js';
 import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
@@ -41,8 +42,10 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
 
   fluigctl ui [pasta] [--no-open]
       abre um webapp local do workspace com cadastro/teste de servidores disponível,
-      editor de diagramas e transferências controladas de datasets e sentenças RM.
+      editor de diagramas, simulador local do Fluig e transferências controladas de datasets e sentenças RM.
       Edição local de código; produção fica no terminal. Ctrl+C encerra a sessão
+
+${USO_SIM}
 
   fluigctl server ls [--json]
   fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]
@@ -247,6 +250,7 @@ async function main(argv: string[]): Promise<void> {
   }
 
   if (comando === 'ui') return comandoUi(argv.slice(1));
+  if (comando === 'sim') return comandoSim(argv.slice(1));
   if (comando === 'server') return comandoServer(argv.slice(1), USO);
   if (comando === 'rm') return comandoRm(argv.slice(1));
   if (comando === 'sentence') return comandoSentence(argv.slice(1));

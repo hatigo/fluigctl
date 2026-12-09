@@ -23,6 +23,7 @@ export const ASSETS = {
   '/pendentes.js': ['pendentes.js', 'text/javascript; charset=utf-8'],
   '/apis.js': ['apis.js', 'text/javascript; charset=utf-8'],
   '/para-agente.js': ['para-agente.js', 'text/javascript; charset=utf-8'],
+  '/sim.js': ['sim.js', 'text/javascript; charset=utf-8'],
   '/sql-complete.js': ['../sql-complete.js', 'text/javascript; charset=utf-8'],
   '/tabela.js': ['../../rm/tabela.js', 'text/javascript; charset=utf-8'],
   '/xlsx.js': ['../../rm/xlsx.js', 'text/javascript; charset=utf-8'],

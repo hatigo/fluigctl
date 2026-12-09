@@ -67,6 +67,10 @@ test('local UI/UX in real Firefox, without real servers or credentials', { skip:
     assert.equal(await b.evaluate('document.activeElement.id'), 'qualidade-tab');
     assert.equal(await ui('qualidade-panel', 'hidden'), false);
     assert.equal(probes, 0);
+    await b.key('\uE014'); // Simulador: só lê o projeto local.
+    assert.equal(await b.evaluate('document.activeElement.id'), 'sim-tab');
+    assert.equal(await ui('sim-panel', 'hidden'), false);
+    assert.equal(probes, 0);
     await b.key('\uE014'); // Solicitações: só lê servidores cadastrados, e só quando você pede.
     assert.equal(await b.evaluate('document.activeElement.id'), 'suporte-tab');
     assert.equal(await ui('suporte-panel', 'hidden'), false);

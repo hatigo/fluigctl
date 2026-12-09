@@ -43,6 +43,7 @@
       <button id="rm-tab" type="button" role="tab" aria-selected="false" aria-controls="rm-panel" tabindex="-1">Integrações<span id="rm-tab-state" class="tab-state"></span></button>
       <button id="sql-tab" type="button" role="tab" aria-selected="false" aria-controls="sql-panel" tabindex="-1">Consulta SQL</button>
       <button id="qualidade-tab" type="button" role="tab" aria-selected="false" aria-controls="qualidade-panel" tabindex="-1">Qualidade</button>
+      <button id="sim-tab" type="button" role="tab" aria-selected="false" aria-controls="sim-panel" tabindex="-1">Simulador</button>
     </div>
     <span class="nav-group-label" aria-hidden="true">SUPORTE</span>
     <div role="tablist" aria-label="Suporte" aria-orientation="vertical">
@@ -319,6 +320,10 @@
         </div>
         <div id="diag-usos-result"></div>
       </div>
+    </section>
+    <section id="sim-panel" class="diag-panel" role="tabpanel" aria-labelledby="sim-tab" hidden>
+      <div class="page-heading"><div><span class="eyebrow">DESENVOLVER</span><h1>Simulador local do Fluig</h1><p>Execute formulários, eventos de servidor, gateways, service tasks, mecanismos e datasets localmente — sem precisar subir um Fluig localdev.</p></div></div>
+      <div id="sim-root" class="sim-root"></div>
     </section>
     <section id="suporte-panel" class="diag-panel" role="tabpanel" aria-labelledby="suporte-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">SUPORTE</span><h1>Solicitações</h1><p>A fila do que pede ajuda, à esquerda; ao escolher uma solicitação, o diagnóstico abre à direita. Ler é livre, inclusive em produção. Mover, repetir etapa e cancelar mostram o que muda antes de executar e, em produção, pedem a senha.</p></div></div>

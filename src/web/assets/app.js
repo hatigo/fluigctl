@@ -8,6 +8,7 @@ import { initProcessos } from '/processos.js';
 import { initPendentes } from '/pendentes.js';
 import { initApis } from '/apis.js';
 import { initParaAgente } from '/para-agente.js';
+import { initSimulador } from '/sim.js';
 import { initDatasetImport } from '/import.js';
 import { initWorkbench } from '/workbench.js';
 import { initOperations } from '/operations.js';
@@ -34,7 +35,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   let editor = null;
   let bridgeSequence = 0;
   let serverDirty = false, serverBusy = false, serverOperation = '';
-  let processosArea = null, alteracoesArea = null, rmArea = null, sqlArea = null, diagArea = null, atividadeArea = null, pendentesArea = null, apisArea = null, apisRmArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
+  let processosArea = null, alteracoesArea = null, rmArea = null, sqlArea = null, diagArea = null, simArea = null, atividadeArea = null, pendentesArea = null, apisArea = null, apisRmArea = null, importArea = null, sourceArea = null, artifactArea = null, workbench = null, operations = null, receiptReturn = null, currentArea = 'project', returnArea = 'project';
   let activeTask = 'file', taskReturn = 'file';
   const expandedPaths = new Set();
   const pendingQueries = new Map();
@@ -1805,7 +1806,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   }
   operations = initOperations({ snapshot: operationsSnapshot, openReceipt: openOperationReceipt, history: async () => (await api('/api/operations/history')).entries });
   updateReceiptNavigation();
-  const areas = ['project', 'rm', 'sql', 'qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'apis', 'apisrm', 'mudancas', 'pendentes', 'atividade', 'servers'];
+  const areas = ['project', 'rm', 'sql', 'qualidade', 'sim', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'apis', 'apisrm', 'mudancas', 'pendentes', 'atividade', 'servers'];
   const areasDeDiagnostico = ['qualidade', 'suporte', 'servidor-log', 'servidor-lentas', 'servidor-comparar', 'servidor-dataset', 'mudancas'];
   function showArea(area, options = {}) {
     if (area !== currentArea) clearStaleError();
@@ -1824,6 +1825,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     // Receipt return passes refresh:false so it never re-reads RM metadata/locals.
     if (area === 'rm' && options.refresh !== false) rmArea.showFeatures();
     if (area === 'sql') sqlArea?.show();
+    if (area === 'sim') simArea?.show();
     if (area === 'apis') apisArea?.show();
     if (area === 'apisrm') apisRmArea?.show();
     if (area === 'atividade') atividadeArea?.show(); else atividadeArea?.hide();
@@ -1871,6 +1873,7 @@ import { initArtifactPublisher } from '/artifacts.js';
     };
   }
   processosArea = initProcessos({ $, api, conexao: () => workspace?.server, abrir: (path) => void openFile(path), selectedPath: () => selected, trocou: () => void refresh(), redesenhar: () => { if (processosArea.ativo()) processosArea.desenhar(); }, publicar: (filtro) => { diagArea?.filtrarMudancas(filtro); showArea('mudancas'); } });
+  simArea = initSimulador({ container: $('sim-root'), api, getConnection: () => (workspace?.server ? { server: workspace.server, revision: workspace.serversRevision } : null) });
   alteracoesArea = initAlteracoes({ $, api, sourceArea: () => sourceArea, selectedPath: () => selected, atualizarArvore: () => void atualizarArvoreEmSilencio(), reler: (path) => openFile(path, { reload: true }), abrir: (path) => void openFile(path), aviso: notice });
   sourceArea = initSourceEditor({
     $, api, askConfirmation, notice,
