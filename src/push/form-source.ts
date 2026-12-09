@@ -186,7 +186,7 @@ function marcaPrincipal(anexos: AnexoForm[], nome: string, pedido?: string): voi
  * Fluiggers faz.
  *
  * O servidor recusa fileName com "/" ("O sistema não pode encontrar o caminho
- * especificado", medido no homolog da CETENCO), mas guarda o anexo pelo nome e
+ * especificado", medido no homolog da EXEMPLO), mas guarda o anexo pelo nome e
  * o formulário publicado continua achando `libs/select2.min.js`. Achatar é o
  * que torna publicável a pasta como ela está no repositório.
  *

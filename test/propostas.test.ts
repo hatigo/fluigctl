@@ -8,7 +8,6 @@ import test from 'node:test';
 import { comandoProposals } from '../src/commands/propose.js';
 import { agenteEsperando, arquivarDecididas, criarProposta, decidirProposta, digitalDoItem, ESPERA_VALE_MS, lerProposta, limparEspera, listarPropostas, pastaDasPropostas, registrarEspera, vincularTarefaDoAjuste } from '../src/propostas.js';
 import { criarTarefa, lerTarefa } from '../src/tarefas.js';
-import { gravarPolitica, lerPolitica } from '../src/politica.js';
 
 function estadoNovo(t: test.TestContext): string {
   const antes = process.env['XDG_STATE_HOME'];
@@ -55,7 +54,7 @@ function projetoGit(t: test.TestContext) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const rodar = (args: string[], ambiente: Record<string, string> = {}) => spawnSync(process.execPath, [new URL('../../bin/fluigctl.js', import.meta.url).pathname, ...args], { cwd: proj, env: { ...process.env, XDG_STATE_HOME: estado, XDG_CONFIG_HOME: cfg, ...ambiente }, input: '', encoding: 'utf8' });
   const lerPropostasDoDisco = () => { const r = rodar(['proposals', '--todas', '--json']); return JSON.parse(r.stdout) as Array<Record<string, unknown>>; };
-  return { proj, rodar, lerPropostasDoDisco, estado };
+  return { proj, rodar, lerPropostasDoDisco, estado, cfg };
 }
 
 test('digital: muda quando o arquivo muda, e some junto com ele', (t) => {
@@ -80,19 +79,6 @@ test('digital: muda quando o arquivo muda, e some junto com ele', (t) => {
   writeFileSync(join(proj, 'workflow', 'scripts', 'ArquivoAntigo.servicetask1.js'), 'function servicetask1() { return 2; }\n');
   assert.notEqual(digitalDoItem(proj, proj, 'diagram:workflow/diagrams/ArquivoAntigo.process'), digDiag, 'alterar o script invalida a digital do diagrama');
   assert.notEqual(digitalDoItem(proj, proj, 'process:proc_renomeado'), digProc, 'alterar o script invalida a digital do processo renomeado');
-});
-
-test('política: o padrão é aprovar só produção; gravar os três valores; arquivo estragado exige aprovação em vez de abrir mão dela', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'politica-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const arquivo = join(dir, 'x', 'policy.json');
-  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'producao' });
-  for (const valor of ['todas', 'nenhuma', 'producao'] as const) { gravarPolitica({ aprovacao: valor }, arquivo); assert.deepEqual(lerPolitica(arquivo), { aprovacao: valor }); }
-  assert.equal(statSync(arquivo).mode & 0o777, 0o600);
-  writeFileSync(arquivo, '{ isto não é json');
-  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'todas' }, 'o lado seguro');
-  writeFileSync(arquivo, '{"aprovacao":"qualquer"}');
-  assert.deepEqual(lerPolitica(arquivo), { aprovacao: 'producao' }, 'valor desconhecido vale como o padrão');
-  assert.throws(() => gravarPolitica({ aprovacao: 'talvez' as never }, arquivo), /nenhuma|producao|todas/);
 });
 
 test('fluigctl propose: o que muda no git vira proposta, o resto é recusado, e nada vai ao servidor', (t) => {
@@ -122,48 +108,85 @@ test('fluigctl propose request: mover e cancelar com as mesmas regras da tela', 
   const mover = rodar(['propose', 'request', 'move', '77', '--to', '7', '--from', '8', '--comment', 'refaturar', '--server', 'hml', '--json']);
   assert.equal(mover.status, 0, mover.stderr);
   assert.deepEqual((JSON.parse(mover.stdout) as { pedido: unknown }).pedido, { acao: 'mover', numero: 77, para: 7, de: 8, comentario: 'refaturar' });
+  const gestor = rodar(['propose', 'request', 'move', '77', '--to', '7', '--as-manager', '--server', 'hml', '--json']);
+  assert.equal(gestor.status, 0, gestor.stderr);
+  const pg = JSON.parse(gestor.stdout) as { pedido: unknown; titulo: string };
+  assert.deepEqual([pg.pedido, pg.titulo], [{ acao: 'mover', numero: 77, para: 7, gestor: true }, 'Mover como gestor a solicitação 77 para a etapa 7 em hml']);
+  assert.equal(rodar(['propose', 'request', 'cancel', '77', '--comment', 'x', '--as-manager', '--server', 'hml']).status, 2, '--as-manager é só para mover');
+  const job = rodar(['propose', 'request', 'fire-job', '77', '--from', '349', '--server', 'hml', '--json']);
+  assert.equal(job.status, 0, job.stderr);
+  const pj = JSON.parse(job.stdout) as { pedido: unknown; titulo: string };
+  assert.deepEqual([pj.pedido, pj.titulo], [{ acao: 'disparar', numero: 77, de: 349 }, 'Redisparar o job da service task 349 da solicitação 77 em hml']);
+  assert.equal(rodar(['propose', 'request', 'fire-job', '77', '--to', '3', '--server', 'hml']).status, 2, 'fire-job não leva --to');
   const cancelar = rodar(['propose', 'request', 'cancel', '77', '--comment', 'duplicada', '--server', 'hml', '--json']);
   assert.deepEqual((JSON.parse(cancelar.stdout) as { pedido: unknown }).pedido, { acao: 'cancelar', numero: 77, comentario: 'duplicada' });
   assert.equal(rodar(['propose', 'request', 'cancel', '77', '--server', 'hml']).status, 2, 'cancelar exige o motivo');
   assert.equal(rodar(['propose', 'request', 'move', '77', '--server', 'hml']).status, 2, 'mover exige o destino');
   for (const ruim of ['0', 'x', '1.5']) assert.equal(rodar(['propose', 'request', 'move', ruim, '--to', '7', '--server', 'hml']).status, 2, ruim);
   assert.notEqual(rodar(['propose', 'request', 'move', '-3', '--to', '7', '--server', 'hml']).status, 0, 'número negativo'); // vira opção desconhecida
-  assert.equal(lerPropostasDoDisco().length, 2);
+  assert.equal(lerPropostasDoDisco().length, 4);
 });
 
-test('política padrão: o agente propõe em produção e escreve normalmente nos outros; "todas" estende, "nenhuma" tira; humano, simulação e leitura seguem livres', (t) => {
+test('regra fixa: o agente propõe em produção e escreve normalmente nos outros; humano, simulação e leitura seguem livres', (t) => {
   const { rodar, lerPropostasDoDisco, estado } = projetoGit(t);
-  assert.match(rodar(['policy']).stdout, /aprovacao: producao/);
-  // Em produção um agente é barrado e orientado a propor.
+  // Em produção um agente é barrado (código 5) e orientado a propor e levar a proposta ao diálogo do fluig_approve.
   const barrado = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']);
   assert.equal(barrado.status, 5);
   assert.match(barrado.stderr, /em produção é da pessoa: um agente não a executa, propõe/);
   assert.match(barrado.stderr, /fluigctl propose push dataset datasets\/dsA\.js --server producao/, 'diz o comando exato');
+  assert.match(barrado.stderr, /fluig_approve/, 'diz como a pessoa decide');
+  assert.doesNotMatch(barrado.stderr, /fluigctl ui|Pendentes|senha digitada/, 'não há outro caminho de aprovação');
+  const json = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--json']);
+  assert.equal(json.status, 5);
+  const erro = JSON.parse(json.stderr) as { codigo: number; proposta: string; producao: boolean };
+  assert.deepEqual([erro.codigo, erro.proposta, erro.producao], [5, 'fluigctl propose push dataset datasets/dsA.js --server producao', true]);
   assert.equal(rodar(['request', 'move', '5', '--to', '7', '--server', 'producao']).status, 5);
-  // Em hml ele escreve como sempre (aqui o push falha por não haver senha cadastrada, não pela política).
+  const gestor = rodar(['request', 'move', '5', '--to', '7', '--as-manager', '--server', 'producao']);
+  assert.equal(gestor.status, 5);
+  assert.match(gestor.stderr, /fluigctl propose request move 5 --to 7 --as-manager --server producao/, 'o --as-manager vai para a proposta');
+  const job = rodar(['request', 'fire-job', '5', '--from', '349', '--server', 'producao']);
+  assert.equal(job.status, 5);
+  assert.match(job.stderr, /fluigctl propose request fire-job 5 --from 349 --server producao/);
+  // Em hml ele escreve como sempre (aqui o push falha por não haver senha cadastrada, não pela regra).
   const hml = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
   assert.doesNotMatch(hml.stderr, /é da pessoa/);
   assert.notEqual(hml.status, 5);
   // Simulação e leitura em produção não são barradas.
   assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--dry-run']).stderr, /é da pessoa/);
   assert.doesNotMatch(rodar(['request', 'diagnose', '5', '--server', 'producao']).stderr, /é da pessoa/);
-  // Propor em produção sempre passa, e fica pendente.
-  assert.equal(rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'producao']).status, 0);
+  // Propor em produção sempre passa, fica pendente e aponta para o fluig_approve.
+  const proposta = rodar(['propose', 'push', 'dataset', 'datasets/dsA.js', '--server', 'producao']);
+  assert.equal(proposta.status, 0, proposta.stderr);
+  assert.match(proposta.stdout, /fluig_approve/);
+  assert.doesNotMatch(proposta.stdout, /fluigctl ui|Pendentes|senha digitada/);
   assert.equal(lerPropostasDoDisco().length, 1);
   // Quem se declara humano segue as regras de sempre (aqui, o portão de produção sem terminal).
   assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao'], { FLUIGCTL_ATOR: 'humano' }).stderr, /é da pessoa: um agente/);
-  // "todas": hml também passa a exigir proposta.
-  assert.match(rodar(['policy', '--aprovacao', 'todas']).stdout, /aprovacao: todas/);
-  const todas = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
-  assert.equal(todas.status, 5);
-  assert.match(todas.stderr, /esta escrita é da pessoa/);
-  // "nenhuma": o gate das propostas sai; a produção cai no portão de sempre, sem o texto de propor.
-  assert.match(rodar(['policy', '--aprovacao', 'nenhuma']).stdout, /aprovacao: nenhuma/);
-  assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']).stderr, /propõe/);
+  // Não há mais política configurável.
+  assert.equal(rodar(['policy']).status, 2, 'fluigctl policy não existe');
   // As recusas ficam no diário, visíveis na aba Atividade.
   const linhas = readFileSync(join(estado, 'fluigctl', 'atividade', 'diario.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { comando: string; codigo?: number; mensagem?: string; servidor?: string });
   const recusas = linhas.filter((l) => l.codigo === 5 && /exige aprovação da pessoa/.test(l.mensagem ?? ''));
-  assert.deepEqual(recusas.map((l) => [l.comando, l.servidor, l.mensagem]), [['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)'], ['push dataset', 'hml', 'exige aprovação da pessoa (política todas)']]);
+  assert.deepEqual(recusas.map((l) => [l.comando, l.servidor, l.mensagem]), [['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['push dataset', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)'], ['request move', 'producao', 'exige aprovação da pessoa (produção)'], ['request fire-job', 'producao', 'exige aprovação da pessoa (produção)']]);
+});
+
+test('policy.json antigo é ignorado: "nenhuma" não libera produção, "todas" não barra hml, e arquivo estragado não quebra nada', (t) => {
+  const { rodar, cfg } = projetoGit(t);
+  const politica = join(cfg, 'fluigctl', 'policy.json');
+  writeFileSync(politica, JSON.stringify({ aprovacao: 'nenhuma' }));
+  const prod = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']);
+  assert.equal(prod.status, 5, 'com "nenhuma" o agente continua barrado em produção');
+  assert.match(prod.stderr, /fluigctl propose push dataset datasets\/dsA\.js --server producao/);
+  writeFileSync(politica, JSON.stringify({ aprovacao: 'todas' }));
+  const hml = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']);
+  assert.notEqual(hml.status, 5, 'com "todas" o agente continua escrevendo em hml');
+  assert.doesNotMatch(hml.stderr, /é da pessoa/);
+  writeFileSync(politica, '{ isto não é json');
+  assert.equal(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao']).status, 5);
+  assert.doesNotMatch(rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'hml']).stderr, /é da pessoa/);
+  const contexto = JSON.parse(rodar(['context', '--json']).stdout) as Record<string, unknown>;
+  assert.equal(contexto['politica'], undefined, 'o contexto não fala de política');
+  assert.equal(readFileSync(politica, 'utf8'), '{ isto não é json', 'o arquivo não é lido nem reescrito');
 });
 
 test('pedido de ajuste: a proposta fecha com o comentário da pessoa, o agente o lê no wait (código 1) e propõe de novo', (t) => {
@@ -259,11 +282,17 @@ test('propose de subpasta normaliza projeto para a raiz do repo e aceita --since
   assert.equal(sub.status, 0, sub.stderr);
   assert.equal((JSON.parse(sub.stdout) as { projeto: string }).projeto, proj);
 
-  // Push com --keep-version sugere propose limpo (sem --keep-version).
-  const form = rodar(['push', 'form', 'forms/f', '--server', 'producao', '--keep-version']);
+  // As flags de criação e versão do push direto vão junto para a proposta (o --no-lint não).
+  const form = rodar(['push', 'form', 'forms/f', '--server', 'producao', '--keep-version', '--no-lint']);
   assert.equal(form.status, 5);
-  assert.match(form.stderr, /fluigctl propose push form forms\/f --server producao/);
-  assert.doesNotMatch(form.stderr, /--keep-version/);
+  assert.match(form.stderr, /fluigctl propose push form forms\/f --server producao --keep-version /);
+  assert.doesNotMatch(form.stderr, /--no-lint/);
+  const novoForm = rodar(['push', 'form', 'forms/f', '--server', 'producao', '--create', '--parent-id', '1297906', '--dataset-name=dsF']);
+  assert.equal(novoForm.status, 5);
+  assert.match(novoForm.stderr, /fluigctl propose push form forms\/f --server producao --create --parent-id 1297906 --dataset-name=dsF /);
+  const novoDs = rodar(['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--create', '--description', 'Meu dataset']);
+  assert.equal(novoDs.status, 5);
+  assert.match(novoDs.stderr, /fluigctl propose push dataset datasets\/dsA\.js --server producao --create --description 'Meu dataset' /);
 
   // group add, group add-member e process release agora sugerem fluigctl propose.
   for (const [cmd, esperado] of [
@@ -278,7 +307,8 @@ test('propose de subpasta normaliza projeto para a raiz do repo e aceita --since
 
   // Comandos/flags sem suporte no propose não sugerem `fluigctl propose ...` quebrado.
   for (const cmd of [
-    ['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--create'],
+    ['push', 'form', 'forms/f', '--server', 'producao', '--principal', 'f.html'],
+    ['push', 'dataset', 'datasets/dsA.js', '--server', 'producao', '--name', 'x'],
     ['pull', 'widget', 'wdgX', '--server', 'producao', '--instalar-helper'],
     ['sql', 'run', '--rm', 'rm-prod', '--query', 'SELECT 1'],
   ]) {

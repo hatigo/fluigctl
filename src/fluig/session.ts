@@ -51,7 +51,7 @@ export async function login(
  *
  * O endpoint responde 200 mesmo sem sessão válida, devolvendo a tela de login,
  * então a checagem é do corpo e nunca do status. O formato do corpo varia: o
- * Fluig 1.8 do CETENCO devolve `{"response":"pong"}`, e há servidores que
+ * Fluig 1.8 do EXEMPLO devolve `{"response":"pong"}`, e há servidores que
  * devolvem só o texto `pong`. Os dois valem.
  */
 export async function ping(baseUrl: string, cookie: string, signal?: AbortSignal): Promise<boolean> {
@@ -85,7 +85,7 @@ export async function findUserByLogin(
   const resposta = await fetch(url, { headers: { cookie }, redirect: 'manual', ...(signal ? { signal } : {}) });
   const texto = await resposta.text();
 
-  let conteudo: { content?: { tenantId?: number; userCode?: string } | null };
+  let conteudo: { content?: { tenantId?: number | null; userCode?: string | null } | null };
   try {
     conteudo = JSON.parse(texto) as typeof conteudo;
   } catch {
@@ -96,7 +96,9 @@ export async function findUserByLogin(
   }
 
   const content = conteudo.content;
-  if (!content || content.tenantId === undefined || content.userCode === undefined) {
+  // Login que não existe volta 200 com o objeto inteiro em null (`userCode: null`), não sem o objeto: aceitar isso fazia o `task ls --user`
+  // mandar `assignee` vazio, que o /v2/tasks lê como "de todo mundo".
+  if (!content || content.tenantId === undefined || content.tenantId === null || typeof content.userCode !== 'string' || content.userCode === '') {
     throw new ErroFluigctl(
       `o servidor não reconheceu o usuário "${login}" — ` +
         `confira o login cadastrado para este servidor`,

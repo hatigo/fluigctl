@@ -18,7 +18,7 @@ import { USO_NOVO, comandoMecanismoNovo, comandoScriptNovo } from './commands/no
 import { USO_PRAZOS } from './commands/prazos.js';
 import { USO_ABERTAS } from './commands/process-abertas.js';
 import { USO_PROMOTE, comandoPromote } from './commands/promote.js';
-import { USO_PROPOSE, comandoPolicy, comandoProposals, comandoPropose } from './commands/propose.js';
+import { USO_PROPOSE, comandoProposals, comandoPropose } from './commands/propose.js';
 import { USO_PULL_ALL } from './commands/pull-all.js';
 import { comandoPull } from './commands/pull-cli.js';
 import { comandoPush } from './commands/push-cli.js';
@@ -34,9 +34,22 @@ import { USO_STATUS, comandoStatus } from './commands/status.js';
 import { USO_USAGES, comandoUsages } from './commands/usages.js';
 import { descreverComando, detectarAtor, registrar } from './diario.js';
 import { ErroFluigctl } from './errors.js';
-import { lerPolitica, servidorEhProducao } from './politica.js';
+import { servidorEhProducao } from './politica.js';
 import { ativarErrosEmJson, ativarSaidaJson, COMANDOS_COM_JSON_GERAL, errosEmJson } from './saida-json.js';
 import { runWebApp } from './web/session.js';
+import { USO_USER, comandoUser } from './commands/user.js';
+import { USO_ROLE, comandoRole } from './commands/role.js';
+import { USO_REPLACEMENT, comandoReplacement } from './commands/replacement.js';
+import { USO_CLONE } from './commands/request-clone.js';
+import { USO_ANEXOS } from './commands/request-anexos.js';
+import { USO_WATCH, comandoWatch } from './commands/watch.js';
+import { USO_DIFF, comandoDiff } from './commands/diff.js';
+import { USO_TASK, comandoTask } from './commands/task.js';
+import { USO_PROCESS_ADMIN } from './commands/process-admin.js';
+import { USO_DOCUMENT, comandoDocument } from './commands/document.js';
+import { USO_FORM_RECORDS } from './commands/form-records.js';
+import { USO_DATASET_ADMIN } from './commands/dataset-admin.js';
+import { USO_JOB, comandoJob } from './commands/job.js';
 
 const USO = `fluigctl — sobe datasets, formulários, widgets e processos para o TOTVS Fluig, e baixa esses artefatos
 
@@ -48,7 +61,11 @@ const USO = `fluigctl — sobe datasets, formulários, widgets e processos para 
 ${USO_SIM}
 
   fluigctl server ls [--json]
-  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod]
+  fluigctl server add <nome> --host H [--port P] [--ssl] --user U [--prod] [--password-file <arquivo> | --password-cmd "cmd"]
+      sem senha guardada, pergunta no terminal (sem eco); --password-file lê de um arquivo (o campo secreto de um agente).
+      A senha só é gravada depois do login, no arquivo de senhas do fluigctl (0600)
+  fluigctl server password <nome> [--password-file <arquivo>]   troca a senha (confere com login antes de gravar)
+  fluigctl server password-cmd <nome> "cmd" | --clear   (senha vinda de um cofre: Keychain, 1Password, pass)
   fluigctl server rm <nome>
   fluigctl server import <dir> [--write] [--with-passwords]
       traz os servidores dos .vscode/servers.json da extensão Fluiggers; com --with-passwords,
@@ -73,7 +90,20 @@ ${USO_SIM}
   fluigctl group show <grupo> --server <nome> [--json]
   fluigctl group add <grupo> --server <nome> [--description D] [--dry-run] [--json]
   fluigctl group add-member <grupo> <login> --server <nome> [--dry-run] [--json]
-      grupos sem o painel do Fluig: listar, ver os membros, criar e pôr alguém
+  fluigctl group users <grupo> --server <nome> [--json]
+  fluigctl group remove-member <grupo> <login> --server <nome> [--dry-run]
+  fluigctl group update <grupo> --server <nome> --description D [--dry-run]
+  fluigctl group delete <grupo> --server <nome> [--dry-run]
+      grupos sem o painel do Fluig: listar, ver os membros (show: matrículas; users: login e nome), criar,
+      pôr e tirar alguém, mudar a descrição e excluir
+
+${USO_USER}
+
+${USO_ROLE}
+
+${USO_REPLACEMENT}
+
+${USO_DOCUMENT}
 
   fluigctl process versions <processId> --server <nome> [--json]
   fluigctl process release <processId> --server <nome> [--dry-run] [--json]
@@ -99,6 +129,7 @@ ${USO_SIM}
       devolve erro explícito, sem dado inventado
   fluigctl form close <pasta-ou-html>
       encerra o preview desse formulário
+${USO_FORM_RECORDS}
 
   fluigctl diagram new <processId> --name <nome> [--lane <raia>]... [--form <id|nome>]
                       [--category <categoria>] [--server <nome>] [--workflow <pasta>]
@@ -130,14 +161,32 @@ ${USO_SIM}
       --param nome=valor manda uma constraint que o dataset recebe como PARÂMETRO, sem conferir coluna (é o caso do documentid
       de um dataset que consulta um formulário). --full mostra as mensagens inteiras em vez de cortá-las em 60 caracteres
 
-  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C] [--wait] [--dry-run] [--json]
+${USO_DATASET_ADMIN}
+
+${USO_JOB}
+
+  fluigctl request start <processId> --server <nome> [--field campo=valor]... [--comment C]
+                              [--to <estado>] [--assignee X | --no-send] [--wait] [--dry-run] [--json]
   fluigctl request show <número> --server <nome> [--form] [--wait] [--json]
   fluigctl request move <número> --to <estado> --server <nome> [--field campo=valor]... [--comment C]
-                              [--from <estado>] [--wait] [--dry-run] [--json]
+                              [--assignee X] [--from <estado>] [--as-manager] [--wait] [--dry-run] [--json]
   fluigctl request cancel <número> --server <nome> --comment <motivo> [--dry-run] [--json]
+  fluigctl request fire-job <número> --server <nome> [--from <estado>] [--wait] [--dry-run] [--json]
       abre, mostra, movimenta e cancela solicitações sem a tela do Fluig. O show traz o histórico
       com a mensagem de falha das service tasks; tarefa de pool é assumida antes do move;
-      --wait espera o job do servidor rodar as service tasks com execução posterior
+      --wait espera o job do servidor rodar as service tasks com execução posterior.
+      Service task parada (System:Auto): fire-job redispara o job (o script roda de novo e o gateway é
+      reavaliado); move --as-manager pula a service task como gestor (o script NÃO roda).
+      --to no start escolhe a etapa de destino; --assignee escolhe o responsável dela (login, código,
+      Pool:Group:<grupo> ou Pool:Role:<papel>); --no-send cria e deixa na atividade inicial.
+      "Usuário destino não foi informado!" e "Papel selecionado não encontrado" saem com o mecanismo
+      da etapa e o que conferir
+
+${USO_CLONE}
+
+${USO_ANEXOS}
+
+${USO_TASK}
 
 ${USO_RM}
 
@@ -157,6 +206,10 @@ ${USO_MCP}
 
 ${USO_COMPARE}
 
+${USO_DIFF}
+
+${USO_WATCH}
+
 ${USO_LOGS}
 
 ${USO_NOVO}
@@ -168,6 +221,8 @@ ${USO_STATUS}
 ${USO_PROMOTE}
 
 ${USO_ABERTAS}
+
+${USO_PROCESS_ADMIN}
 
 ${USO_DIAGNOSE}
 
@@ -221,6 +276,7 @@ ${USO_PULL_ALL}
       sem id, baixa todos os mecanismos de atribuição para mechanisms/; com id, só esse
 
 A senha é lida da variável FLUIG_<NOME>_PASSWORD (ou da que foi configurada no servidor),
+do comando de senha do servidor (server password-cmd; ex.: security find-generic-password -s fluig -w),
 do arquivo de senhas do fluigctl (~/.config/fluigctl/env, permissão 600) ou do .vscode/servers.json
 da extensão, da pasta atual para cima. O .vscode/servers.json é mantido no .gitignore.
 Servidores marcados com --prod exigem digitar a senha no terminal antes de publicar.
@@ -261,9 +317,15 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'diagram') return comandoDiagram(argv.slice(1));
   if (comando === 'form') return comandoForm(argv.slice(1));
   if (comando === 'group') return comandoGroup(argv.slice(1));
+  if (comando === 'user') return comandoUser(argv.slice(1));
+  if (comando === 'role') return comandoRole(argv.slice(1));
+  if (comando === 'replacement') return comandoReplacement(argv.slice(1));
+  if (comando === 'document') return comandoDocument(argv.slice(1));
   if (comando === 'process') return comandoProcess(argv.slice(1));
   if (comando === 'dataset') return comandoDataset(argv.slice(1));
+  if (comando === 'job') return comandoJob(argv.slice(1));
   if (comando === 'request') return comandoRequest(argv.slice(1));
+  if (comando === 'task') return comandoTask(argv.slice(1));
   if (comando === 'changed') return comandoChanged(argv.slice(1));
   if (comando === 'lint') return comandoLint(argv.slice(1));
   if (comando === 'check') return comandoCheck(argv.slice(1));
@@ -275,8 +337,9 @@ async function main(argv: string[]): Promise<void> {
   if (comando === 'questions') return comandoQuestions(argv.slice(1));
   if (comando === 'inbox') return comandoInbox(argv.slice(1));
   if (comando === 'mcp') return comandoMcp(argv.slice(1));
-  if (comando === 'policy') return comandoPolicy(argv.slice(1));
   if (comando === 'compare') return comandoCompare(argv.slice(1));
+  if (comando === 'diff') return comandoDiff(argv.slice(1));
+  if (comando === 'watch') return comandoWatch(argv.slice(1));
   if (comando === 'logs') return comandoLogs(argv.slice(1));
   if (comando === 'usages') return comandoUsages(argv.slice(1));
   if (comando === 'status') return comandoStatus(argv.slice(1));
@@ -289,31 +352,44 @@ async function main(argv: string[]): Promise<void> {
   throw new ErroFluigctl(`comando desconhecido: ${comando}\n\n${USO}`, 2);
 }
 
+/** Um argumento como se digita no shell: entre aspas simples quando tem espaço ou caractere especial. */
+const citar = (a: string): string => (/^[\w./:=@%+,-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+
 /** Monta o comando `fluigctl propose ...` equivalente quando a escrita tem proposta; `undefined` quando não tem (ou usa flags fora da proposta). */
 function comandoDeProposta(comando: string, argv: readonly string[]): string | undefined {
   const pushSuportados = new Set(['push dataset', 'push form', 'push process', 'push diagram', 'push event', 'push mechanism', 'push widget', 'push layout']);
   if (pushSuportados.has(comando)) {
-    const ignoraveis = new Set(['--keep-version', '--new-version', '--no-lint']);
+    // As flags de criação e versão do push direto também vão para a proposta (form, dataset, mechanism, diagram); --no-lint não.
+    const doTipo: Record<string, { booleanas: string[]; comValor: string[] }> = {
+      'push form': { booleanas: ['--create', '--sem-tabela', '--keep-version', '--new-version'], comValor: ['--parent-id', '--dataset-name', '--persistence-type', '--document-id', '--description'] },
+      'push dataset': { booleanas: ['--create'], comValor: ['--description'] },
+      'push mechanism': { booleanas: ['--create'], comValor: ['--name', '--description'] },
+      'push diagram': { booleanas: ['--create'], comValor: [] },
+    };
+    const booleanas = new Set(doTipo[comando]?.booleanas ?? []);
+    const comValor = ['--server', '-s', '--desde', '--since', ...(doTipo[comando]?.comValor ?? [])];
     const limpos: string[] = [];
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
-      if (ignoraveis.has(a)) continue;
-      if (a === '--server' || a === '-s' || a === '--desde' || a === '--since') {
+      if (a === '--no-lint') continue;
+      if (booleanas.has(a)) { limpos.push(a); continue; }
+      if (comValor.includes(a)) {
         if (argv[i + 1] === undefined) return undefined;
         limpos.push(a, argv[++i]!);
         continue;
       }
-      if (/^--(server|desde|since)=/.test(a) || a === '--json') { limpos.push(a); continue; }
+      if (comValor.some((f) => f.startsWith('--') && a.startsWith(`${f}=`)) || a === '--json') { limpos.push(a); continue; }
       if (a.startsWith('-')) return undefined;
       limpos.push(a);
     }
-    return `fluigctl propose ${limpos.join(' ')}`;
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
-  if (comando === 'request move' || comando === 'request cancel') {
+  if (comando === 'request move' || comando === 'request cancel' || comando === 'request fire-job') {
     const limpos: string[] = [];
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
       if (a === '--wait') continue;
+      if (a === '--as-manager' && comando === 'request move') { limpos.push(a); continue; }
       if (a === '--server' || a === '-s' || a === '--to' || a === '--from' || a === '--comment') {
         if (argv[i + 1] === undefined) return undefined;
         limpos.push(a, argv[++i]!);
@@ -323,7 +399,25 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
       if (a.startsWith('-')) return undefined;
       limpos.push(a);
     }
-    return `fluigctl propose ${limpos.join(' ')}`;
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
+  }
+  if (comando === 'form records copy') {
+    // As mesmas flags, sem o --dry-run (a proposta já simula no fluig_approve); argv começa em "form".
+    const limpos: string[] = [];
+    const comValor = ['--from', '--from-form', '--to', '--to-form', '--where', '--key'];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === '--dry-run') continue;
+      if (comValor.includes(a)) {
+        if (argv[i + 1] === undefined) return undefined;
+        limpos.push(a, argv[++i]!);
+        continue;
+      }
+      if (comValor.some((f) => a.startsWith(`${f}=`)) || a === '--json') { limpos.push(a); continue; }
+      if (a.startsWith('-')) return undefined;
+      limpos.push(a);
+    }
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
   if (comando === 'group add' || comando === 'group add-member' || comando === 'process release') {
     const limpos: string[] = [];
@@ -338,7 +432,7 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
       if (a.startsWith('-')) return undefined;
       limpos.push(a);
     }
-    return `fluigctl propose ${limpos.join(' ')}`;
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
   return undefined;
 }
@@ -354,25 +448,24 @@ async function comDiario(argv: string[]): Promise<void> {
   // Os comandos que usam a saída JSON geral têm --json retirado dos argumentos e perguntam saidaJson().
   if (argv.includes('--json') && COMANDOS_COM_JSON_GERAL.has(d.comando)) { ativarSaidaJson(); argv = argv.filter((a) => a !== '--json'); }
   const ator = detectarAtor();
-  // Um agente não escreve em produção (nem em nenhum servidor, com a política "todas"): propõe, e a pessoa aprova na tela.
-  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao && !/^(sql|logs) install$/.test(d.comando)) {
-    const aprovacao = lerPolitica().aprovacao;
-    const producao = servidorEhProducao(d.servidor);
-    if (aprovacao === 'todas' || (aprovacao === 'producao' && producao)) {
-      const proposta = comandoDeProposta(d.comando, argv);
-      const mensagem = d.comando === 'api call'
-        ? `esta chamada escreve ${producao ? 'em produção ' : ''}e é da pessoa: um agente não a executa (o api call não tem proposta). Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs`
-        : proposta
-          ? `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e peça para ela aprovar em fluigctl ui → Pendentes (em produção, com a senha digitada)`
-          : `esta escrita ${producao ? 'em produção ' : ''}é da pessoa: um agente não a executa (este comando não tem proposta no fluigctl propose). Mostre o plano (use --dry-run quando houver) e entregue o comando exato para ela executar no terminal${producao ? ' com a senha digitada' : ''}`;
-      const erro = new ErroFluigctl(mensagem, 5, {
-        ...(proposta ? { proposta } : {}),
-        ...(d.servidor ? { servidor: d.servidor } : {}),
-        producao,
-      });
-      registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: `exige aprovação da pessoa (${producao ? 'produção' : 'política todas'})`, ms: 0 });
-      throw erro;
-    }
+  // Um agente não escreve em produção: propõe, e a pessoa decide no diálogo do cliente MCP (fluig_approve). Fora de produção escreve normalmente.
+  if (ator === 'agente' && d.efeito === 'servidor' && !d.simulacao && !/^(sql|logs) install$/.test(d.comando) && servidorEhProducao(d.servidor)) {
+    const proposta = comandoDeProposta(d.comando, argv);
+    const mensagem = d.comando === 'api call'
+      ? 'esta chamada escreve em produção e é da pessoa: um agente não a executa (o api call não tem proposta). Mostre-a com --dry-run e peça para ela chamar pelo terminal ou em fluigctl ui → APIs'
+      : /^form records (create|update|delete)$/.test(d.comando)
+        ? 'esta escrita em registros de formulário de produção é da pessoa: um agente não a executa. Para levar registros a produção, crie-os ou ajuste-os num servidor que não é produção e proponha a cópia: fluigctl propose form records copy --from <servidor de origem> --from-form <id|nome> --to ' +
+          `${d.servidor ?? '<produção>'} --to-form <id|nome> [--key campo]  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Para mudar ou apagar um registro em produção, mostre o plano com --dry-run e entregue o comando exato para ela executar no terminal`
+      : proposta
+        ? `esta escrita em produção é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config)`
+        : 'esta escrita em produção é da pessoa: um agente não a executa (este comando não tem proposta no fluigctl propose). Mostre o plano (use --dry-run quando houver) e entregue o comando exato para ela executar no terminal';
+    const erro = new ErroFluigctl(mensagem, 5, {
+      ...(proposta ? { proposta } : {}),
+      ...(d.servidor ? { servidor: d.servidor } : {}),
+      producao: true,
+    });
+    registrar({ ator, comando: d.comando, efeito: d.efeito, simulacao: false, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args, estado: 'erro', codigo: 5, mensagem: 'exige aprovação da pessoa (produção)', ms: 0 });
+    throw erro;
   }
   const base = { ator, comando: d.comando, efeito: d.efeito, simulacao: d.simulacao, ...(d.servidor ? { servidor: d.servidor } : {}), projeto: process.cwd(), args: d.args };
   if (d.efeito === 'sessao') registrar({ ...base, estado: 'iniciado' });

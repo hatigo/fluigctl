@@ -8,11 +8,11 @@ import type { FormNoServidor } from '../src/fluig/cardindex-service.js';
 
 const fixture = (nome: string) => readFileSync(new URL(`./fixtures/studio/${nome}`, import.meta.url));
 
-// O .metadata real de forms/formReembolso do workspace da Cetenco: exportado para o
+// O .metadata real de forms/formReembolso do workspace da Exemplo: exportado para o
 // 676 ("Homologacao") e depois para o 902 ("homolog"), o que o processo usa.
 const REEMBOLSO = parseMetadataStudio(fixture('formReembolso.metadata'));
 
-// Como o HML da Cetenco estava: o 676 casa com o nome da pasta, o 902 não.
+// Como o HML da Exemplo estava: o 676 casa com o nome da pasta, o 902 não.
 const HML: FormNoServidor[] = [
   { documentId: 676, documentDescription: 'formReembolso', datasetName: 'dsformReembolso' },
   { documentId: 902, documentDescription: 'formSolicitacaoReembolso', datasetName: 'dsformSolicitacaoReembolso' },

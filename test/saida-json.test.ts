@@ -34,7 +34,6 @@ const OFFLINE: Array<[string[], (j: unknown) => void]> = [
   [['changed'], (j) => { const o = j as { total: number; artefatos: Array<{ tipo: string; comando: string }> }; assert.equal(o.total, 1); assert.equal(o.artefatos[0]!.tipo, 'dataset'); assert.match(o.artefatos[0]!.comando, /^fluigctl push dataset datasets\/dsA\.js --server <servidor> --dry-run$/); }],
   [['check'], (j) => { const o = j as { ok: boolean; escopo: string; conferidos: number; erros: number; artefatos: unknown[] }; assert.equal(o.ok, true); assert.equal(o.escopo, 'changed'); assert.equal(o.conferidos, 1); assert.equal(o.erros, 0); assert.equal(o.artefatos.length, 1); }],
   [['request', 'prazos', 'list'], (j) => assert.equal(typeof j, 'object')],
-  [['policy'], (j) => assert.deepEqual(Object.keys(j as object).sort(), ['aprovacao', 'arquivo'])],
   [['db', 'fluig', 'domains'], (j) => assert.ok(j !== null)],
   [['activity'], (j) => assert.ok(Array.isArray(j))],
   [['proposals'], (j) => assert.ok(Array.isArray(j))],
@@ -58,7 +57,7 @@ test('contrato: todo comando de leitura da ajuda aceita --json (ou está na list
   const { rodar } = ambiente(t);
   const ajuda = rodar(['help']).stdout;
   const blocos = ajuda.split(/\n(?=  fluigctl )/).map((b) => ({ cabeca: (b.split('\n')[0] ?? '').replace('  fluigctl ', ''), texto: b }));
-  const LEITURA = ['changed', 'check', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'questions', 'inbox', 'policy'];
+  const LEITURA = ['changed', 'check', 'compare', 'context', 'db ', 'dataset run', 'diagram check', 'diagram show', 'group ls', 'group show', 'lint', 'logs --server', 'logs summary', 'process versions', 'process open-requests', 'promote', 'request attachments', 'request observations', 'request diagnose', 'request find', 'request health', 'request show', 'request stuck', 'request prazos', 'rm ls', 'rm test', 'sentence ls', 'sentence run', 'server ls', 'server test', 'skill', 'sql run', 'status', 'usages', 'activity', 'proposals', 'questions', 'inbox', 'group users', 'user ls', 'user show', 'user groups', 'user roles', 'role ls', 'role show', 'role users', 'replacement ls', 'replacement show', 'task ls', 'task summary', 'form fields', 'form records ls', 'form records show', 'dataset ls', 'dataset structure', 'dataset info', 'dataset history', 'dataset draft-check', 'job ls', 'process states', 'process error-log', 'process deadline', 'rm dataserver schema', 'rm dataserver read', 'diff'];
   const sem: string[] = [];
   const conferidos: string[] = [];
   for (const l of LEITURA) {
@@ -110,9 +109,10 @@ test('contexto: sem rede nem senha, com o que um agente precisa saber de uma vez
   const { rodar, proj } = ambiente(t);
   const r = rodar(['context', '--json'], proj);
   assert.equal(r.status, 0, r.stderr);
-  const c = JSON.parse(r.stdout) as { ator: string; politica: { aprovacao: string }; projeto: { raizGit: string; ramo: string; mudancas: { total: number; porTipo: Record<string, number> }; pastasDoFluig: string[] }; servidores: { fluig: Array<{ nome: string; producao: boolean }>; rm: Array<{ nome: string; producao: boolean }> }; skills: Array<{ nome: string }>; propostasPendentes: number; atividadeNaUltimaHora: { total: number }; codigosDeSaida: Record<string, string>; proximosPassos: string[] };
+  const c = JSON.parse(r.stdout) as { ator: string; projeto: { raizGit: string; ramo: string; mudancas: { total: number; porTipo: Record<string, number> }; pastasDoFluig: string[] }; servidores: { fluig: Array<{ nome: string; producao: boolean }>; rm: Array<{ nome: string; producao: boolean }> }; skills: Array<{ nome: string }>; propostasPendentes: number; atividadeNaUltimaHora: { total: number }; codigosDeSaida: Record<string, string>; proximosPassos: string[] };
   assert.equal(c.ator, 'agente', 'sem terminal');
-  assert.equal(c.politica.aprovacao, 'producao');
+  assert.equal((c as unknown as Record<string, unknown>)['politica'], undefined, 'a regra é fixa: não há política no contexto');
+  assert.ok((c as unknown as { proximosPassos: string[] }).proximosPassos.some((p) => /fluig_approve/.test(p)), 'diz como a pessoa decide em produção');
   assert.deepEqual([c.projeto.ramo, c.projeto.mudancas.total, c.projeto.mudancas.porTipo, c.projeto.pastasDoFluig], ['main', 1, { dataset: 1 }, ['datasets']]);
   assert.deepEqual(c.servidores.fluig.map((s) => [s.nome, s.producao]), [['hml', false], ['producao', true]]);
   assert.deepEqual(c.servidores.rm.map((s) => [s.nome, s.producao]), [['rmhml', false], ['rmprod', true]]);

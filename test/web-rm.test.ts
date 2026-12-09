@@ -38,7 +38,7 @@ function fakeRm(opcoes: { deduzCampos?: boolean } = {}) {
     async gravar(coligada, aplicacao, xml) {
       chamadas.push('gravar');
       const s = sentencasDoXml(xml)[0]!;
-      // Como o RM real: sem lista de campos no XML, deduz do SELECT, na criação e no update (medido no rm-cetenco-hml).
+      // Como o RM real: sem lista de campos no XML, deduz do SELECT, na criação e no update (medido no rm-exemplo-hml).
       if (opcoes.deduzCampos && !xml.includes('GConsSqlCampos')) s.campos = [{ nome: 'CODCCUSTO', tipo: 'System.String' }];
       guardadas.set(`${coligada};${aplicacao};${s.codigo}`, { sentenca: s, xml });
       return `${coligada};${aplicacao};${s.codigo}`;
@@ -79,7 +79,7 @@ type H = Awaited<ReturnType<typeof fixture>>;
 
 async function cadastrar(h: H, extra: Record<string, unknown> = {}) {
   const lista = await (await h.get('/api/rm/servers')).json();
-  const r = await h.post('/api/rm/servers/save', { revision: lista.revision, mode: 'create', name: 'cetenco-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', password: SENHA, ...extra });
+  const r = await h.post('/api/rm/servers/save', { revision: lista.revision, mode: 'create', name: 'exemplo-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', password: SENHA, ...extra });
   assert.equal(r.status, 200, await r.clone().text());
   return (await (await h.get('/api/rm/servers')).json()) as { revision: string; servers: Array<Record<string, unknown>> };
 }
@@ -99,13 +99,13 @@ test('cadastrar um RM valida o acesso, grava rm.json sem senha e a senha só no 
   assert.deepEqual(vazia.servers, []);
 
   const lista = await cadastrar(h);
-  assert.deepEqual(lista.servers, [{ name: 'cetenco-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', passwordEnv: 'RM_CETENCO_HML_PASSWORD', prod: false }]);
+  assert.deepEqual(lista.servers, [{ name: 'exemplo-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', passwordEnv: 'RM_EXEMPLO_HML_PASSWORD', prod: false }]);
   assert.deepEqual(h.sondagens, [`http://rm.exemplo:8051/wsDataServer|${SENHA}`]);
 
   const rmJson = readFileSync(join(h.config, 'rm.json'), 'utf8');
   assert.doesNotMatch(rmJson, new RegExp(SENHA));
   const env = join(h.config, 'env');
-  assert.match(readFileSync(env, 'utf8'), /export RM_CETENCO_HML_PASSWORD='senha-secreta-do-rm-123'/);
+  assert.match(readFileSync(env, 'utf8'), /export RM_EXEMPLO_HML_PASSWORD='senha-secreta-do-rm-123'/);
   assert.equal(statSync(env).mode & 0o777, 0o600);
   assert.ok(!JSON.stringify(lista).includes(SENHA));
   assert.deepEqual(readdirSync(h.config).filter((n) => n.startsWith('.web-servers')), []);
@@ -139,7 +139,7 @@ test('revisão antiga, nome repetido e campos desconhecidos são recusados', asy
   const velha = await h.post('/api/rm/servers/save', { revision: antes.revision, mode: 'create', name: 'outro', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
   assert.equal(velha.status, 409);
   const atual = await (await h.get('/api/rm/servers')).json();
-  const repetido = await h.post('/api/rm/servers/save', { revision: atual.revision, mode: 'create', name: 'cetenco-hml', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
+  const repetido = await h.post('/api/rm/servers/save', { revision: atual.revision, mode: 'create', name: 'exemplo-hml', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
   assert.equal(repetido.status, 409);
   const extra = await h.post('/api/rm/servers/save', { revision: atual.revision, mode: 'create', name: 'x', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA, dataServer: 'Outro' });
   assert.equal(extra.status, 400);
@@ -158,7 +158,7 @@ test('RM de produção não perde a marca pela web', async (t) => {
   const h = await fixture(t);
   const lista = await cadastrar(h, { prod: true });
   assert.equal(lista.servers[0]!.prod, true);
-  const r = await h.post('/api/rm/servers/save', { revision: lista.revision, mode: 'edit', name: 'cetenco-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', prod: false });
+  const r = await h.post('/api/rm/servers/save', { revision: lista.revision, mode: 'edit', name: 'exemplo-hml', url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', prod: false });
   assert.equal(r.status, 403);
 });
 
@@ -168,19 +168,19 @@ test('consultas: lista, abre a remota com a local e diz se são iguais', async (
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
   const ctx = await h.contexto();
 
-  assert.deepEqual((await (await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision }, ctx)).json()).rows, []);
-  const aberta = await h.post('/api/rm/sentences/read', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx);
+  assert.deepEqual((await (await h.post('/api/rm/sentences/list', { server: 'exemplo-hml', revision: lista.revision }, ctx)).json()).rows, []);
+  const aberta = await h.post('/api/rm/sentences/read', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx);
   assert.equal(aberta.status, 404);
 
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   assert.equal(prep.action, 'create');
   assert.deepEqual(prep.remote, null);
   const exec = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json();
   assert.equal(exec.state, 'verified', JSON.stringify(exec));
 
-  const rows = (await (await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision, prefix: '00.0006' }, ctx)).json()).rows;
+  const rows = (await (await h.post('/api/rm/sentences/list', { server: 'exemplo-hml', revision: lista.revision, prefix: '00.0006' }, ctx)).json()).rows;
   assert.deepEqual(rows, [{ coligada: 0, aplicacao: 'T', codigo: '00.00064.STG', titulo: 'Minutas - centro de custo do projeto' }]);
-  const lida = await (await h.post('/api/rm/sentences/read', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx)).json();
+  const lida = await (await h.post('/api/rm/sentences/read', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx)).json();
   assert.equal(lida.equal, true);
   assert.deepEqual(lida.differences, []);
   assert.match(lida.remote, /^-- codigo: 00\.00064\.STG\n/);
@@ -193,11 +193,11 @@ test('atualizar: prepara com a diferença, guarda cópia privada, grava e confer
   const arquivo = join(h.root, 'sentencas', '00.00064.STG.sql');
   writeFileSync(arquivo, ARQUIVO());
   const ctx = await h.contexto();
-  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   await h.post('/api/rm/sentences/execute', { operation: um.operation }, ctx);
 
   writeFileSync(arquivo, ARQUIVO('SELECT CODCCUSTO, NOME FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA'));
-  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   assert.equal(dois.action, 'update');
   assert.deepEqual(dois.differences, ['SQL']);
   const exec = await (await h.post('/api/rm/sentences/execute', { operation: dois.operation }, ctx)).json();
@@ -214,10 +214,10 @@ test('igual ao RM: nada a enviar e nenhuma gravação', async (t) => {
   const lista = await cadastrar(h);
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
   const ctx = await h.contexto();
-  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   await h.post('/api/rm/sentences/execute', { operation: um.operation }, ctx);
   const gravacoes = h.rm.chamadas.filter((c) => c === 'gravar').length;
-  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   assert.equal(dois.action, 'igual');
   assert.equal(dois.equal, true);
   assert.equal(h.rm.chamadas.filter((c) => c === 'gravar').length, gravacoes);
@@ -229,7 +229,7 @@ test('executar exige a preparação: sem ela, com outro id ou repetida, nada é 
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
   const ctx = await h.contexto();
   assert.equal((await h.post('/api/rm/sentences/execute', { operation: 'a'.repeat(32) }, ctx)).status, 409);
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   assert.equal((await h.post('/api/rm/sentences/execute', { operation: 'b'.repeat(32) }, ctx)).status, 409);
   assert.equal((await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).status, 200);
   assert.equal((await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).status, 409);
@@ -242,7 +242,7 @@ test('arquivo local alterado depois da preparação impede o envio', async (t) =
   const arquivo = join(h.root, 'sentencas', '00.00064.STG.sql');
   writeFileSync(arquivo, ARQUIVO());
   const ctx = await h.contexto();
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   writeFileSync(arquivo, ARQUIVO('SELECT 1'));
   const exec = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json();
   assert.equal(exec.state, 'failed');
@@ -256,11 +256,11 @@ test('consulta do RM alterada por outra pessoa depois da preparação impede o e
   const arquivo = join(h.root, 'sentencas', '00.00064.STG.sql');
   writeFileSync(arquivo, ARQUIVO());
   const ctx = await h.contexto();
-  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const um = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   await h.post('/api/rm/sentences/execute', { operation: um.operation }, ctx);
 
   writeFileSync(arquivo, ARQUIVO('SELECT CODCCUSTO, NOME FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA'));
-  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const dois = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   const chave = '0;T;00.00064.STG';
   const atual = h.rm.guardadas.get(chave)!;
   h.rm.guardadas.set(chave, { sentenca: { ...atual.sentenca, titulo: 'mexeram' }, xml: atual.xml.replace('Minutas - centro', 'mexeram - centro') });
@@ -274,9 +274,9 @@ test('produção: a web não publica e entrega o comando do terminal', async (t)
   const lista = await cadastrar(h, { prod: true });
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
   const ctx = await h.contexto();
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   assert.equal(prep.blocked, true);
-  assert.match(prep.command, /fluigctl push sentence 'sentencas\/00\.00064\.STG\.sql' --rm 'cetenco-hml'/);
+  assert.match(prep.command, /fluigctl push sentence 'sentencas\/00\.00064\.STG\.sql' --rm 'exemplo-hml'/);
   assert.equal(h.rm.chamadas.length, 0);
   assert.equal((await h.post('/api/rm/sentences/execute', { operation: 'c'.repeat(32) }, ctx)).status, 409);
 });
@@ -286,7 +286,7 @@ test('arquivo local inválido é explicado e nada é enviado; código inseguro �
   const lista = await cadastrar(h);
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), '-- codigo: 00.00064.STG\n-- titulo: t\n\nDELETE FROM MCNT');
   const ctx = await h.contexto();
-  const r = await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx);
+  const r = await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx);
   assert.equal(r.status, 422);
   assert.match((await r.json()).error, /deve começar com SELECT/);
   for (const codigo of ['../x', "a'b", 'x'.repeat(40), '']) {
@@ -304,8 +304,8 @@ test('nenhuma resposta do RM expõe a senha', async (t) => {
   const registrar = async (r: Response) => { corpos.push(await r.text()); return r; };
   await registrar(await h.get('/api/rm/servers'));
   await registrar(await h.get('/api/context'));
-  await registrar(await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision }, ctx));
-  const prep = await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx);
+  await registrar(await h.post('/api/rm/sentences/list', { server: 'exemplo-hml', revision: lista.revision }, ctx));
+  const prep = await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx);
   const json = JSON.parse(await registrar(prep).then(() => corpos.at(-1)!));
   await registrar(await h.post('/api/rm/sentences/execute', { operation: json.operation }, ctx));
   assert.ok(corpos.every((c) => !c.includes(SENHA)));
@@ -333,7 +333,7 @@ test('a tela do RM é servida e todos os elementos que ela usa existem no HTML',
 test('nome com maiúsculas é recusado com a explicação do que usar', async (t) => {
   const h = await fixture(t);
   const lista = await (await h.get('/api/rm/servers')).json();
-  const r = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'RM-cetenco-hml', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
+  const r = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'RM-exemplo-hml', url: 'http://rm.exemplo/wsDataServer', username: 'u', password: SENHA });
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /Nome inválido: use só minúsculas, números e hífen/);
   const semUsuario = await h.post('/api/rm/servers/test', { revision: lista.revision, mode: 'create', name: 'ok', url: 'http://rm.exemplo/wsDataServer', username: '', password: SENHA });
@@ -346,7 +346,7 @@ test('nome com maiúsculas é recusado com a explicação do que usar', async (t
 test('alterar a revisão do contexto revoga o plano RM, mesmo mantendo a mesma pasta', async (t) => {
   const h = await fixture(t), lista = await cadastrar(h);
   writeFileSync(join(h.root, 'sentencas/00.00064.STG.sql'), ARQUIVO());
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, await h.contexto())).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, await h.contexto())).json();
   const previous = await (await h.get('/api/context')).json();
   const next = await (await h.post('/api/context', { revision: previous.revision, kind: 'server', value: null, serversRevision: previous.serversRevision })).json();
   const response = await h.post('/api/rm/sentences/execute', { operation: prep.operation }, { 'x-fluigctl-context': next.revision });
@@ -358,7 +358,7 @@ test('status preparado/expirado só lê memória e nunca envia ou consulta novam
   const h = await fixture(t, { now: () => now }), lista = await cadastrar(h);
   writeFileSync(join(h.root, 'sentencas/00.00064.STG.sql'), ARQUIVO());
   const ctx = await h.contexto();
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   const calls = [...h.rm.chamadas];
   assert.equal((await (await h.get('/api/rm/sentences/status?operation=' + prep.operation)).json()).state, 'prepared');
   now += 300001;
@@ -375,7 +375,7 @@ test('envio em andamento tem recibo executing; descarte não cancela o envio e c
   const gate = new Promise<void>(r => { release = r; }), entered = new Promise<void>(r => { started = r; });
   t.after(() => release());
   h.rm.cliente.gravar = async (...args) => { started(); await gate; return original(...args); };
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   const pending = h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx);
   await entered;
   assert.equal((await (await h.get('/api/rm/sentences/status?operation=' + prep.operation)).json()).state, 'executing');
@@ -396,7 +396,7 @@ test('timeout após despacho é incerto e bloqueia novos envios, inclusive após
   const original = h.rm.cliente.gravar, gate = new Promise<void>(r => { release = r; });
   h.rm.cliente.gravar = async (...args) => { await gate; return original(...args); };
   t.after(() => release());
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, await h.contexto())).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, await h.contexto())).json();
   const result = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, await h.contexto())).json();
   assert.equal(result.state, 'uncertain'); release();
   const metadata = await (await h.get('/api/context')).json();
@@ -410,7 +410,7 @@ test('timeout após despacho é incerto e bloqueia novos envios, inclusive após
 test('falhas SOAP com código conhecido também são sanitizadas antes da resposta HTTP', async (t) => {
   const h = await fixture(t), lista = await cadastrar(h);
   h.rm.cliente.listar = async () => { throw new ErroFluigctl('faultstring: ' + SENHA + ' Cookie=fixture', 7); };
-  const response = await h.post('/api/rm/sentences/list', { server: 'cetenco-hml', revision: lista.revision }, await h.contexto());
+  const response = await h.post('/api/rm/sentences/list', { server: 'exemplo-hml', revision: lista.revision }, await h.contexto());
   assert.equal(response.status, 502);
   const body = await response.text(); assert.ok(!body.includes(SENHA)); assert.ok(!body.includes('Cookie=fixture'));
 });
@@ -420,13 +420,13 @@ test('sem campos no arquivo os campos seguem o SELECT: criar e atualizar confere
   const lista = await cadastrar(h);
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO().replace(/^-- campo:.*\n/gm, ''));
   const ctx = await h.contexto();
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   const exec = await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json();
   assert.equal(exec.state, 'verified', JSON.stringify(exec));
-  const lida = await (await h.post('/api/rm/sentences/read', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx)).json();
+  const lida = await (await h.post('/api/rm/sentences/read', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T' }, ctx)).json();
   assert.deepEqual(lida.differences, [], 'campos deduzidos pelo RM não são diferença');
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO('SELECT CODCCUSTO FROM MPRJ (NOLOCK) WHERE CODCOLIGADA = :PAR_CODCOLIGADA AND 1 = 1').replace(/^-- campo:.*\n/gm, ''));
-  const upd = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const upd = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   assert.equal(upd.action, 'update');
   const exec2 = await (await h.post('/api/rm/sentences/execute', { operation: upd.operation }, ctx)).json();
   assert.equal(exec2.state, 'verified', JSON.stringify(exec2));
@@ -435,10 +435,10 @@ test('sem campos no arquivo os campos seguem o SELECT: criar e atualizar confere
 
 async function publicada(h: H, lista: { revision: string }, ctx: Record<string, string>) {
   writeFileSync(join(h.root, 'sentencas', '00.00064.STG.sql'), ARQUIVO());
-  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'cetenco-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
+  const prep = await (await h.post('/api/rm/sentences/prepare', { server: 'exemplo-hml', revision: lista.revision, codigo: '00.00064.STG' }, ctx)).json();
   assert.equal((await (await h.post('/api/rm/sentences/execute', { operation: prep.operation }, ctx)).json()).state, 'verified');
 }
-const corpoRun = (revision: string, extra: Record<string, unknown> = {}) => ({ server: 'cetenco-hml', revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T', ...extra });
+const corpoRun = (revision: string, extra: Record<string, unknown> = {}) => ({ server: 'exemplo-hml', revision, codigo: '00.00064.STG', coligada: 0, aplicacao: 'T', ...extra });
 
 test('executar: devolve colunas e linhas, entrega os parâmetros ao RM e trunca o que passa do limite da tela', async (t) => {
   const h = await fixture(t);
@@ -507,7 +507,7 @@ test('SQL livre pela web: grava a sentença de trabalho, executa e devolve as li
   const h = await fixture(t);
   const lista = await cadastrar(h);
   const ctx = await h.contexto();
-  const corpo = (sql: string, extra: Record<string, unknown> = {}) => ({ server: 'cetenco-hml', revision: lista.revision, sql, ...extra });
+  const corpo = (sql: string, extra: Record<string, unknown> = {}) => ({ server: 'exemplo-hml', revision: lista.revision, sql, ...extra });
   const r = await h.post('/api/rm/sql/run', corpo('SELECT 1 AS VALOR'), ctx);
   assert.equal(r.status, 200, await r.clone().text());
   const ok = await r.json();
@@ -533,7 +533,7 @@ test('SQL livre pela web em RM de produção: bloqueado, sem tocar no RM', async
   const h = await fixture(t);
   const lista = await cadastrar(h, { prod: true });
   const ctx = await h.contexto();
-  const r = await (await h.post('/api/rm/sql/run', { server: 'cetenco-hml', revision: lista.revision, sql: 'SELECT 1' }, ctx)).json();
+  const r = await (await h.post('/api/rm/sql/run', { server: 'exemplo-hml', revision: lista.revision, sql: 'SELECT 1' }, ctx)).json();
   assert.equal(r.blocked, true);
   assert.match(r.message, /não roda aqui/);
   assert.equal(h.rm.chamadas.length, 0);

@@ -18,8 +18,8 @@ test('a URL do wsDataServer é validada e normalizada', () => {
 });
 
 test('cadastrar um RM guarda só o que é preciso, e nunca a senha', () => {
-  const c = addRm(VAZIA, 'cetenco-hml', { url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao' });
-  assert.deepEqual(c.rms['cetenco-hml'], { url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', passwordEnv: 'RM_CETENCO_HML_PASSWORD' });
+  const c = addRm(VAZIA, 'exemplo-hml', { url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao' });
+  assert.deepEqual(c.rms['exemplo-hml'], { url: 'http://rm.exemplo:8051/wsDataServer', username: 'integracao', passwordEnv: 'RM_EXEMPLO_HML_PASSWORD' });
   assert.equal(defaultRmPasswordEnv('a-b'), 'RM_A_B_PASSWORD');
   assert.doesNotMatch(JSON.stringify(c), /senha|password":/i);
 });

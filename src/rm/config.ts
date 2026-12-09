@@ -76,7 +76,7 @@ export function addRm(
   entrada: { url: string; username: string; passwordEnv?: string; dataServer?: string; prod?: boolean },
 ): ConfigRm {
   if (!SLUG.test(nome)) {
-    throw new ErroFluigctl(`nome de RM inválido: "${nome}". Use minúsculas, números e hífen (ex.: cetenco-hml).`, 2);
+    throw new ErroFluigctl(`nome de RM inválido: "${nome}". Use minúsculas, números e hífen (ex.: exemplo-hml).`, 2);
   }
   if (config.rms[nome]) {
     throw new ErroFluigctl(`o RM "${nome}" já existe. Remova-o antes de recadastrar.`, 2);

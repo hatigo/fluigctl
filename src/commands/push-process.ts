@@ -134,7 +134,7 @@ export async function pushProcess(opcoes: OpcoesPushProcess): Promise<ResultadoP
   }
 
   /*
-   * Não dá para conferir pelo export: no HML da Cetenco (29/09/2026) o
+   * Não dá para conferir pelo export: no HML da Exemplo (29/09/2026) o
    * exportProcessInZipFormat logo depois do import devolveu a versão nova com os
    * eventos ANTIGOS, enquanto o banco (EVENT_PROCES da versão 7) já tinha o código
    * novo. O veredito fica com a resposta do import e com a liberação.

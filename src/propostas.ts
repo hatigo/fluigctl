@@ -7,23 +7,58 @@ import { ErroFluigctl } from './errors.js';
 import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, presencaAtiva, registrarPresenca } from './estado-local.js';
 
 /**
- * Propostas: o agente não escreve sozinho, ele **propõe** e a pessoa aprova na tela (`fluigctl ui`, aba Pendentes). Uma proposta guarda o que
- * se quer fazer (publicar artefatos ou mover/cancelar uma solicitação) e, ao propor, uma impressão digital dos arquivos: se o arquivo mudar
- * depois, a aprovação é recusada, para a pessoa aprovar exatamente o que viu. A execução nunca acontece aqui: é a tela que executa, pelos
- * mesmos caminhos de sempre (simular, senha digitada em produção, histórico).
+ * Propostas: em produção o agente não escreve sozinho, ele **propõe** e a pessoa decide no diálogo do cliente MCP (`fluig_approve`). Uma
+ * proposta guarda o que se quer fazer (publicar artefatos ou mover/cancelar uma solicitação) e, ao propor, uma impressão digital dos
+ * arquivos: se o arquivo mudar depois, a aprovação é recusada, para a pessoa aprovar exatamente o que viu. A execução nunca acontece aqui:
+ * é o `fluig_approve` que simula e, com a aprovação da pessoa, executa pelos mesmos caminhos de sempre (histórico, diário).
  *
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/propostas/<id>.json` (arquivo 0600, pasta 0700). É um trilho para agentes que cooperam, não uma
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
  */
-export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao';
-/** `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. */
+export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao' | 'registros';
+/**
+ * `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. Só versões antigas do
+ * diálogo gravavam esse estado (o diálogo de hoje só aprova ou recusa); continua aqui para as propostas antigas guardadas.
+ */
 export type EstadoDaProposta = 'pendente' | 'executada' | 'falhou' | 'recusada' | 'ajuste';
 
-export interface PedidoDePublicacao { itens: string[]; desde?: string }
-export interface PedidoDeSolicitacao { acao: 'mover' | 'cancelar'; numero: number; para?: number; de?: number; comentario?: string }
+/**
+ * Como publicar um item quando não basta o padrão: as mesmas opções do `push` direto, guardadas na proposta e executadas como estão.
+ * Formulário: `criar` (--create) com `pastaPai` (--parent-id), `nomeDataset` (--dataset-name), `persistencia` (--persistence-type) e
+ * `semTabela` (--sem-tabela); num que já existe, `documentId` (--document-id) e `versao` (--keep-version/--new-version). Dataset: `criar`
+ * e `descricao` (--description). Mecanismo: `criar`, `nome` (--name) e `descricao`. Diagrama: `criar` (processo novo). `descricao` no
+ * formulário é o nome dele no servidor.
+ */
+export interface OpcoesDePublicacao {
+  criar?: boolean;
+  pastaPai?: number;
+  nomeDataset?: string;
+  persistencia?: 'form' | 'list';
+  semTabela?: boolean;
+  documentId?: number;
+  versao?: 'manter' | 'nova';
+  descricao?: string;
+  nome?: string;
+}
+export interface PedidoDePublicacao { itens: string[]; desde?: string; /** Item -> opções; sem entrada, o item segue o padrão. */ opcoes?: Record<string, OpcoesDePublicacao> }
+export interface PedidoDeSolicitacao { /** `disparar` é o fire-job: redispara o job da service task em `de` (ou na única em que a solicitação está). */ acao: 'mover' | 'cancelar' | 'disparar'; numero: number; para?: number; de?: number; comentario?: string; /** Move como gestor (`--as-manager`): tira de uma service task parada. */ gestor?: boolean }
 export interface PedidoDeGrupo { acao: 'criar' | 'adicionar-membro'; grupo: string; descricao?: string; login?: string }
 export interface PedidoDeVersao { acao: 'liberar'; processId: string }
-export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao;
+/**
+ * Copiar registros de formulário para o servidor da proposta. `registros` é o instantâneo lido na origem ao propor (campos sem os de
+ * sistema e as linhas pai-filho por tabela): é isso que se escreve, e a impressão digital dele fica em `digitais.registros`.
+ */
+export interface PedidoDeCopiaDeRegistros {
+  acao: 'copiar';
+  origem: string;
+  formOrigem: number;
+  formDestino: number;
+  where: string[];
+  chave?: string;
+  lidoEm: string;
+  registros: Array<{ origem: number; campos: Record<string, string>; tabelas: Array<{ tableId: string; linhas: Array<Record<string, string>> }> }>;
+}
+export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao | PedidoDeCopiaDeRegistros;
 
 export const MAX_MOTIVO = 500;
 
@@ -63,7 +98,7 @@ function gravar(p: Proposta): void {
   gravarJsonAtomico(caminhoDe(p.id), p, { fsync: true, pastaSegura: 'das propostas' });
 }
 
-const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
+const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao', 'registros'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
 
 export function lerProposta(id: string): Proposta | undefined {
   if (!ID.test(id)) return undefined;
@@ -121,6 +156,126 @@ export function agenteEsperando(id: string, agora: number = Date.now()): boolean
 /** Tira da lista as propostas já decididas (ficam guardadas como `.removida`, fora da tela). Devolve quantas. */
 export function arquivarDecididas(): number {
   return arquivarArquivos(listarPropostas().filter((p) => p.estado !== 'pendente').map((p) => caminhoDe(p.id)));
+}
+
+/** As flags do `push` direto que cada opção representa (para as mensagens). */
+export const FLAG_DA_OPCAO: Record<keyof OpcoesDePublicacao, string> = {
+  criar: '--create', pastaPai: '--parent-id', nomeDataset: '--dataset-name', persistencia: '--persistence-type', semTabela: '--sem-tabela',
+  documentId: '--document-id', versao: '--keep-version/--new-version', descricao: '--description', nome: '--name',
+};
+const OPCOES_DO_TIPO: Record<string, ReadonlyArray<keyof OpcoesDePublicacao>> = {
+  form: ['criar', 'pastaPai', 'nomeDataset', 'persistencia', 'semTabela', 'documentId', 'versao', 'descricao'],
+  dataset: ['criar', 'descricao'],
+  mechanism: ['criar', 'nome', 'descricao'],
+  diagram: ['criar'],
+};
+const SO_NA_CRIACAO: ReadonlyArray<keyof OpcoesDePublicacao> = ['pastaPai', 'nomeDataset', 'persistencia', 'semTabela'];
+const INTEIRO_MAX = 2_147_483_647;
+const textoLimpo = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max && !/[\x00-\x1f\x7f]/.test(v);
+
+/**
+ * Confere as opções de um item (`tipo:caminho`) com as mesmas regras do `push` direto e devolve só o que vale. Recusa (código 2) opção que
+ * o tipo não tem, opção de criação sem `criar`, versão ou documentId na criação e persistência `form` sem `semTabela` explícito.
+ */
+export function validarOpcoesDePublicacao(item: string, valor: unknown): OpcoesDePublicacao {
+  const tipo = item.slice(0, Math.max(0, item.indexOf(':')));
+  const permitidas = OPCOES_DO_TIPO[tipo];
+  const recusa = (msg: string): never => { throw new ErroFluigctl(`${item.replace(/^[a-z]+:/, '')}: ${msg}`, 2); };
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return recusa('opções inválidas');
+  const o = valor as Record<string, unknown>;
+  const chaves = Object.keys(o).filter((k) => o[k] !== undefined);
+  if (!permitidas) return chaves.length ? recusa(`${tipo || 'este tipo'} não aceita opções de criação ou versão na proposta (só form, dataset, mechanism e diagram)`) : {};
+  const estranha = chaves.find((k) => !(permitidas as readonly string[]).includes(k));
+  if (estranha) return recusa(`${FLAG_DA_OPCAO[estranha as keyof OpcoesDePublicacao] ?? estranha} não vale para ${tipo}`);
+  const r: OpcoesDePublicacao = {};
+  if (o['criar'] !== undefined) { if (typeof o['criar'] !== 'boolean') recusa('criar é verdadeiro ou falso'); if (o['criar']) r.criar = true; }
+  for (const k of ['pastaPai', 'documentId'] as const) {
+    if (o[k] === undefined) continue;
+    const n = o[k];
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > INTEIRO_MAX) recusa(`${FLAG_DA_OPCAO[k]} é um número inteiro positivo`);
+    r[k] = n as number;
+  }
+  if (o['nomeDataset'] !== undefined) {
+    if (typeof o['nomeDataset'] !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(o['nomeDataset'])) recusa('--dataset-name: use letras, números e _, sem espaço');
+    r.nomeDataset = o['nomeDataset'] as string;
+  }
+  if (o['persistencia'] !== undefined) {
+    if (o['persistencia'] !== 'form' && o['persistencia'] !== 'list') recusa('--persistence-type aceita "form" ou "list"');
+    r.persistencia = o['persistencia'] as 'form' | 'list';
+  }
+  if (o['semTabela'] !== undefined) { if (typeof o['semTabela'] !== 'boolean') recusa('semTabela é verdadeiro ou falso'); if (o['semTabela']) r.semTabela = true; }
+  if (o['versao'] !== undefined) {
+    if (o['versao'] !== 'manter' && o['versao'] !== 'nova') recusa('versão é "manter" (--keep-version) ou "nova" (--new-version)');
+    r.versao = o['versao'] as 'manter' | 'nova';
+  }
+  if (o['descricao'] !== undefined) { if (!textoLimpo(o['descricao'], 200)) recusa('--description tem de 1 a 200 caracteres, numa linha'); r.descricao = (o['descricao'] as string).trim(); }
+  if (o['nome'] !== undefined) { if (!textoLimpo(o['nome'], 120)) recusa('--name tem de 1 a 120 caracteres, numa linha'); r.nome = (o['nome'] as string).trim(); }
+
+  if (tipo === 'form') {
+    if (r.criar) {
+      if (r.versao) recusa('na criação de um formulário não se escolhe versão: --keep-version e --new-version só valem para atualizar');
+      if (r.documentId !== undefined) recusa('--document-id é de um formulário que já existe; não combina com --create');
+      if (r.persistencia === 'form' && !r.semTabela) {
+        recusa('--persistence-type form recusado: o formulário ficaria sem tabela no banco e as consultas por documentid e tablename deixariam de funcionar. Use o padrão (list, com tabela) ou, se é isso mesmo, confirme com --sem-tabela');
+      }
+      if (r.semTabela && r.persistencia !== 'form') recusa('--sem-tabela só confirma --persistence-type form');
+    } else {
+      const deCriacao = SO_NA_CRIACAO.find((k) => r[k] !== undefined);
+      if (deCriacao) recusa(`${FLAG_DA_OPCAO[deCriacao]} só vale na criação: junte --create`);
+    }
+  }
+  return r;
+}
+
+/** O nome do artefato a partir do id do item (para as mensagens). */
+function nomeDoItem(item: string): { tipo: string; nome: string } {
+  const tipo = item.slice(0, Math.max(0, item.indexOf(':')));
+  const caminho = item.slice(tipo.length + 1).replace(/\/+$/, '');
+  return { tipo, nome: (caminho.split('/').pop() ?? caminho).replace(/\.(js|process)$/i, '') };
+}
+
+/**
+ * Em uma linha, o que a proposta vai fazer com o item segundo as opções guardadas (para o `proposals show` e o diálogo do
+ * `fluig_approve`). `undefined` quando o item segue o padrão.
+ */
+export function descreverOpcoes(item: string, o: OpcoesDePublicacao | undefined): string | undefined {
+  if (!o || Object.keys(o).length === 0) return undefined;
+  const { tipo, nome } = nomeDoItem(item);
+  const desc = o.descricao ? `descrição "${o.descricao}"` : '';
+  const juntar = (partes: string[]) => partes.filter(Boolean).join(', ');
+  if (tipo === 'form') {
+    if (o.criar) {
+      return juntar([
+        `CRIAR formulário ${nome} ${o.pastaPai === undefined ? 'na pasta dos formulários do servidor (sem --parent-id: só se forem todos numa pasta)' : `na pasta ${o.pastaPai}`}`,
+        `dataset ${o.nomeDataset ?? `ds${nome} (padrão)`}`,
+        o.persistencia === 'form' ? 'persistência form (SEM tabela no banco, --sem-tabela)' : `persistência list${o.persistencia ? '' : ' (padrão)'}, com tabela`,
+        o.descricao ? `nome "${o.descricao}"` : '',
+      ]);
+    }
+    return juntar([
+      `atualizar formulário ${nome}${o.documentId === undefined ? '' : ` (documentId ${o.documentId})`}`,
+      o.versao === 'nova' ? 'versão nova (--new-version)' : o.versao === 'manter' ? 'mantendo a versão ativa (--keep-version)' : 'versão decidida pela simulação (campo novo = versão nova)',
+      o.descricao ? `nome "${o.descricao}"` : '',
+    ]);
+  }
+  if (tipo === 'dataset') return juntar([`${o.criar ? 'CRIAR' : 'atualizar'} dataset ${nome}`, desc]);
+  if (tipo === 'mechanism') return juntar([`${o.criar ? 'CRIAR (se não existir)' : 'atualizar'} mecanismo ${nome}`, o.nome ? `nome "${o.nome}"` : '', desc]);
+  if (tipo === 'diagram') return o.criar ? `CRIAR processo novo a partir de ${nome}.process (o formulário é procurado pelo nome no servidor)` : undefined;
+  return undefined;
+}
+
+/** Uma linha por item com opções, do que está guardado (e é o que o `fluig_approve` executa). */
+export function comoPublicar(p: Proposta): string[] {
+  if (p.tipo === 'registros') {
+    const c = p.pedido as PedidoDeCopiaDeRegistros;
+    const linhas = c.registros.reduce((n, r) => n + r.tabelas.reduce((m, t) => m + t.linhas.length, 0), 0);
+    return [
+      `copiar ${c.registros.length} registro(s) com ${linhas} linha(s) pai-filho do formulário ${c.formOrigem} de ${c.origem} (lidos em ${c.lidoEm}${c.where.length ? `, filtro ${c.where.join(' e ')}` : ''}) para o formulário ${c.formDestino}${c.chave ? `, pulando os de ${c.chave} que já existe no destino` : ''}`,
+    ];
+  }
+  if (p.tipo !== 'publicar') return [];
+  const pedido = p.pedido as PedidoDePublicacao;
+  return pedido.itens.map((item) => descreverOpcoes(item, pedido.opcoes?.[item])).filter((x): x is string => !!x);
 }
 
 /** O prefixo dos scripts em `workflow/scripts/` para um `processId`: o nome do `.process` com esse id, ou o próprio id. */

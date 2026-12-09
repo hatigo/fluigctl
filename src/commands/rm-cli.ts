@@ -19,6 +19,7 @@ import {
 import { criarClienteRm, type ClienteRm } from '../rm/dataserver.js';
 import { validarCodigo, validarPrefixo } from '../rm/sentenca.js';
 import { paraCsv, paraJson, paraTexto } from '../rm/tabela.js';
+import { USO_RM_DATASERVER, comandoRmDataserver } from './rm-dataserver.js';
 import { executarSentenca, formatarListaSentencas, pullSentenca, pushSentencas } from './sentence.js';
 import { gravarXlsx } from './sql.js';
 
@@ -31,6 +32,7 @@ export const USO_RM = `  fluigctl rm ls [--json]
       lê o catálogo de consultas do RM; só leitura
   fluigctl rm set-prod <nome> [--off]
   fluigctl rm rm <nome>
+${USO_RM_DATASERVER}
 
   fluigctl sentence ls --rm <nome> [--prefix P] [--application A] [--coligada N] [--json]
   fluigctl sentence pull <codigo> --rm <nome> [--dir <pasta>] [--coligada N] [--application A] [--overwrite] [--stdout]
@@ -51,6 +53,8 @@ function clienteDe(nome: string | undefined, uso: string): { rm: ServidorRm; sen
 export async function comandoRm(argv: string[]): Promise<void> {
   const sub = argv[0];
   const resto = argv.slice(1);
+
+  if (sub === 'dataserver') return comandoRmDataserver(resto);
 
   if (sub === 'ls') {
     if (resto.length > 0) throw new ErroFluigctl('uso: fluigctl rm ls [--json]', 2);

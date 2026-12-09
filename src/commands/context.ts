@@ -6,7 +6,6 @@ import { parseArgs } from 'node:util';
 import { loadConfig, resolveServer, serverUrl } from '../config.js';
 import { detectarAtor, lerDiario, type Ator } from '../diario.js';
 import { CODIGOS_DE_SAIDA, ErroFluigctl } from '../errors.js';
-import { arquivoDaPolitica, lerPolitica, type Aprovacao } from '../politica.js';
 import { listarPerguntas } from '../perguntas.js';
 import { listarTarefas } from '../tarefas.js';
 import { listarPropostas } from '../propostas.js';
@@ -24,7 +23,6 @@ export const USO_CONTEXT = `  fluigctl context [--json]
 export interface ContextoDoAgente {
   fluigctl: { versao: string; node: string };
   ator: Ator;
-  politica: { aprovacao: Aprovacao; arquivo: string };
   projeto: { pasta: string; raizGit: string | null; ramo: string | null; mudancas: { total: number; porTipo: Record<string, number> } | null; pastasDoFluig: string[] };
   servidores: { fluig: Array<{ nome: string; url: string; producao: boolean }>; rm: Array<{ nome: string; url: string; producao: boolean }> };
   skills: Array<{ nome: string; instalada: boolean; desatualizada: boolean }>;
@@ -73,7 +71,6 @@ export function montarContexto(cwd: string = process.cwd(), agora: number = Date
   const recentes = lerDiario({ limite: 1000 }).entradas.filter((e) => agora - new Date(e.em).getTime() <= 3_600_000);
   const atividade = { total: recentes.length, agente: recentes.filter((e) => e.ator === 'agente').length, humano: recentes.filter((e) => e.ator === 'humano').length, tela: recentes.filter((e) => e.ator === 'tela').length, erros: recentes.filter((e) => e.estado === 'erro').length };
 
-  const politica = lerPolitica();
   const passos: string[] = [];
   if (fluig.length === 0) passos.push('Nenhum servidor Fluig cadastrado: peça à pessoa para cadastrar (fluigctl server ui); não adicione nem leia credenciais.');
   else passos.push('fluigctl status   # quais servidores respondem e se os datasets auxiliares estão em dia');
@@ -83,12 +80,11 @@ export function montarContexto(cwd: string = process.cwd(), agora: number = Date
   if (pendentes > 0) passos.push(`${pendentes} proposta(s) esperam a pessoa (fluigctl proposals): não proponha o mesmo de novo`);
   if (skills.some((s) => !s.instalada || s.desatualizada)) passos.push('fluigctl skill install   # as skills do fluigctl não estão todas instaladas ou em dia');
   passos.push('Precisa de uma decisão da pessoa? Pergunte em vez de adivinhar: fluigctl ask "..." --opcoes a,b --wait');
-  passos.push(politica.aprovacao === 'nenhuma' ? 'Escrever em produção é da pessoa (senha digitada num terminal).' : politica.aprovacao === 'todas' ? 'Escrever em qualquer servidor é da pessoa: proponha com fluigctl propose.' : 'Em produção você propõe (fluigctl propose); nos outros servidores escreve normalmente.');
+  passos.push('Em produção você propõe (fluigctl propose ou fluig_propose) e chama fluig_approve com o id: a pessoa decide no diálogo. Nos outros servidores escreve normalmente.');
 
   return {
     fluigctl: { versao: versaoDoPacote(), node: process.version },
     ator: detectarAtor(),
-    politica: { aprovacao: politica.aprovacao, arquivo: arquivoDaPolitica() },
     projeto: { pasta: cwd, raizGit, ramo, mudancas, pastasDoFluig: PASTAS_DO_FLUIG.filter((p) => existsSync(join(cwd, p))) },
     servidores: { fluig, rm },
     skills,
@@ -104,7 +100,6 @@ export function montarContexto(cwd: string = process.cwd(), agora: number = Date
 export function textoDoContexto(c: ContextoDoAgente): string {
   const l: string[] = [];
   l.push(`fluigctl ${c.fluigctl.versao} · node ${c.fluigctl.node} · chamado como ${c.ator}`);
-  l.push(`política: aprovacao ${c.politica.aprovacao}`);
   l.push(`pasta: ${c.projeto.pasta}${c.projeto.raizGit ? ` · git ${c.projeto.ramo ?? '(sem commit)'}${c.projeto.mudancas ? ` · ${c.projeto.mudancas.total} mudança(s)${Object.keys(c.projeto.mudancas.porTipo).length ? ` (${Object.entries(c.projeto.mudancas.porTipo).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}` : ''}` : ' · fora de um repositório git'}`);
   if (c.projeto.pastasDoFluig.length) l.push(`projeto Fluig: ${c.projeto.pastasDoFluig.join(', ')}`);
   l.push(`Fluig: ${c.servidores.fluig.length ? c.servidores.fluig.map((s) => `${s.nome}${s.producao ? ' (PRODUÇÃO)' : ''}`).join(', ') : 'nenhum cadastrado'}`);

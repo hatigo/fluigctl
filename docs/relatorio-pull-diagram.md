@@ -14,7 +14,7 @@ sem objetos ou atributos descartados silenciosamente.
 
 Foram usados 17 exports preservados da pesquisa anterior:
 
-- 13 processos do HML da Cetenco;
+- 13 processos do HML da Exemplo;
 - 4 processos do `fluig-localdev` descartável.
 
 Resultado: **15 de 17** convertem e passam novamente pelo conversor de push.

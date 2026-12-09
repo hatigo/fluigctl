@@ -2,32 +2,45 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { relative, resolve, sep, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { loadConfig, resolveServer } from '../config.js';
+import { loadConfig, resolvePassword, resolveServer } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { detectarAtor } from '../diario.js';
-import { criarProposta, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { promptPassword } from '../prompt.js';
+import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { lerTarefa, marcarLida } from '../tarefas.js';
-import { arquivoDaPolitica, gravarPolitica, lerPolitica } from '../politica.js';
 import { itemDe } from '../web/mudancas.js';
-import { emitirJson, saidaJson } from '../saida-json.js';
 import { changedArtifacts, classificar, raizDoRepositorio, type Artefato } from './changed.js';
+import { digitalDaCopia, lerParaCopia, type OpcoesDe } from './form-records-copy.js';
+import { resolverFormulario } from './form-records.js';
 
 export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagram|event|mechanism|widget|layout>] <caminho|processId>... --server <nome> [--desde <ref>] [--motivo "por quê"]
-  fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--comment C] [--motivo "por quê"]
+      [opções do artefato, as mesmas do push direto, guardadas na proposta e executadas como estão:]
+        form novo:       --create [--parent-id N] [--dataset-name ds] [--persistence-type list|form --sem-tabela] [--description nome]
+        form existente:  [--document-id N] [--keep-version | --new-version]   (sem elas, a simulação decide: campo novo = versão nova)
+        dataset:         [--create] [--description D]
+        mechanism:       [--create] [--name N] [--description D]
+        diagram:         [--create]   (processo novo; o formulário é procurado pelo nome no servidor)
+      com vários caminhos, cada opção vale para o caminho que vem antes dela: propose push datasets/dsX.js --create --description X
+      forms/formX --create --parent-id 1297906 workflow/diagrams/P.process --create --server prod (executa na ordem dataset, form, diagram)
+  fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--as-manager] [--comment C] [--motivo "por quê"]
   fluigctl propose request cancel <número> --comment <motivo> --server <nome> [--motivo "por quê"]
+  fluigctl propose request fire-job <número> --server <nome> [--from <estado>] [--motivo "por quê"]
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
   fluigctl propose group add-member <grupo> <login> --server <nome> [--motivo "por quê"]
   fluigctl propose process release <processId> --server <nome> [--motivo "por quê"]
-      em vez de escrever, deixa uma PROPOSTA para a pessoa aprovar na tela (fluigctl ui, aba Pendentes), que mostra o que muda, simula e, em
-      produção, pede a senha digitada. É o caminho de um agente em produção (e em qualquer servidor, se a política for "todas"). Guarda uma impressão
+  fluigctl propose form records copy --from <servidor> --from-form <id|nome> --to <destino> --to-form <id|nome> [--where campo=valor]...
+                              [--key campo] [--motivo "por quê"]   (--server <destino> vale como --to)
+      lê AGORA os registros da origem (com as linhas pai-filho, sem campos de sistema) e os guarda na proposta com uma impressão
+      digital: o que a pessoa aprova é o que vai ser criado no destino, mesmo que a origem mude. A simulação do fluig_approve confere
+      os campos no destino e lista os que seriam pulados pela --key (já existem); aprovada, cria e confere relendo cada registro
+      em vez de escrever, deixa uma PROPOSTA para a pessoa decidir. Quem leva a proposta até ela é a ferramenta fluig_approve do MCP do
+      fluigctl: simula, mostra o resultado num diálogo do cliente (Claude Code, T3 Code) e só executa se a pessoa aprovar (um cartão
+      Aprovar/Recusar; para pedir ajuste, ela recusa e fala com o agente no chat). É o caminho de um agente em produção (nos outros
+      servidores ele escreve normalmente). Guarda uma impressão
       digital dos arquivos: se eles mudarem depois de propor, a aprovação é recusada e é preciso propor de novo. Sem o <tipo> no push, aceita vários
       caminhos de tipos diferentes na mesma proposta (executados na ordem de dependência) e também arquivos já commitados. Nada é enviado ao servidor
   fluigctl proposals [--todas] [--json] | show <id> | wait <id> [--timeout 600]
-      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada, falhou ou pediu ajuste; o texto do ajuste sai na tela). Rode o wait em segundo plano logo depois de propor: é assim que um pedido de ajuste da pessoa chega até você
-  fluigctl policy [--aprovacao producao|todas|nenhuma] [--json]
-      a política da pessoa para o que um agente faz sozinho. "producao" (padrão): em servidor de produção o agente só propõe e a pessoa
-      aprova na tela com a senha digitada; nos outros escreve como sempre. "todas": o agente propõe em qualquer servidor. "nenhuma": sem
-      proposta (em produção, só a recusa do portão). É um trilho para agentes que cooperam, não uma barreira`;
+      as propostas (pendentes primeiro), uma em detalhe, ou espera a decisão da pessoa (sai com 0 se executada, 1 se recusada ou falhou; o motivo sai na tela). Use o wait para acompanhar a decisão de outro processo`;
 
 const TIPOS = ['dataset', 'form', 'process', 'diagram', 'event', 'mechanism', 'widget', 'layout'] as const;
 type TipoPushProposta = (typeof TIPOS)[number];
@@ -51,6 +64,7 @@ function mostrar(p: Proposta): string {
   return [
     `Proposta ${p.id} · ${p.estado} · ${p.titulo}`,
     `  criada ${new Date(p.criadaEm).toLocaleString('pt-BR')} por ${p.ator} · servidor ${p.servidor}`,
+    ...comoPublicar(p).map((c) => `  como: ${c}`),
     ...(p.motivo ? [`  motivo: ${p.motivo}`] : []),
     ...(p.resultado ? [`  ${p.estado === 'recusada' ? 'motivo' : p.estado === 'ajuste' ? 'ajuste pedido' : 'resultado'}: ${p.resultado}`] : []),
     ...(p.estado === 'ajuste' ? ['  próximo passo: a pessoa não recusou, pediu uma mudança. Ajuste os arquivos e proponha de novo (fluigctl propose ...), depois espere com fluigctl proposals wait <novo id>.'] : []),
@@ -77,8 +91,44 @@ function artefatoDoDisco(raiz: string, tipo: TipoPushProposta | undefined, rel: 
   return achados.find((a) => (!tipo || a.tipo === tipo) && (a.tipo === 'form' || a.tipo === 'widget' || a.tipo === 'layout' ? a.pasta === rel : 'arquivo' in a && a.arquivo === rel));
 }
 
+/** As flags do `push` direto que a proposta guarda por artefato (criação e versão). Cada uma vale para o caminho que vem antes dela. */
+const FLAGS_DO_ITEM = {
+  create: { type: 'boolean' },
+  'parent-id': { type: 'string' },
+  'dataset-name': { type: 'string' },
+  'persistence-type': { type: 'string' },
+  'sem-tabela': { type: 'boolean' },
+  'document-id': { type: 'string' },
+  'keep-version': { type: 'boolean' },
+  'new-version': { type: 'boolean' },
+  description: { type: 'string' },
+  name: { type: 'string' },
+} as const;
+type FlagDoItem = keyof typeof FLAGS_DO_ITEM;
+const ehFlagDoItem = (n: string): n is FlagDoItem => Object.hasOwn(FLAGS_DO_ITEM, n);
+
+/** As flags de um artefato viram as opções guardadas na proposta (validadas depois, com o tipo do item). */
+function opcoesDasFlags(flags: Partial<Record<FlagDoItem, string | boolean>>, alvo: string): Record<string, unknown> | undefined {
+  if (Object.keys(flags).length === 0) return undefined;
+  if (flags['keep-version'] && flags['new-version']) throw new ErroFluigctl(`${alvo}: não dá para pedir --keep-version e --new-version ao mesmo tempo`, 2);
+  const numero = (v: string | boolean | undefined, nome: string): number | undefined => (v === undefined ? undefined : inteiro(String(v), nome));
+  const o: Record<string, unknown> = {
+    criar: flags.create,
+    pastaPai: numero(flags['parent-id'], '--parent-id'),
+    nomeDataset: flags['dataset-name'],
+    persistencia: flags['persistence-type'],
+    semTabela: flags['sem-tabela'],
+    documentId: numero(flags['document-id'], '--document-id'),
+    versao: flags['keep-version'] ? 'manter' : flags['new-version'] ? 'nova' : undefined,
+    descricao: flags.description,
+    nome: flags.name,
+  };
+  for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
+  return o;
+}
+
 function proporPublicacao(argv: string[], cwd: string): Proposta {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, desde: { type: 'string' }, since: { type: 'string' }, motivo: { type: 'string' }, commitado: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } } });
+  const { values, positionals, tokens } = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { server: { type: 'string', short: 's' }, desde: { type: 'string' }, since: { type: 'string' }, motivo: { type: 'string' }, commitado: { type: 'boolean', default: false }, json: { type: 'boolean', default: false }, ...FLAGS_DO_ITEM } });
   const primeiro = positionals[0];
   const temTipoExplicito = primeiro !== undefined && (TIPOS as readonly string[]).includes(primeiro);
   // Sem o tipo explícito, aceita caminhos de vários tipos na mesma proposta (ex.: dataset + form + diagram).
@@ -88,13 +138,27 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
   if (!temTipoExplicito && !alvos.every((a) => a.includes('/') || a.includes('\\') || existsSync(resolve(cwd, a)))) {
     throw new ErroFluigctl(`tipo desconhecido "${primeiro ?? ''}": use ${TIPOS.join(', ')} ou informe caminhos de artefatos do projeto`, 2);
   }
+  // Flags de criação/versão: com um caminho só, valem para ele; com vários, cada uma vale para o caminho que vem antes dela.
+  const flagsPorAlvo: Array<Partial<Record<FlagDoItem, string | boolean>>> = alvos.map(() => ({}));
+  // O índice do caminho em `alvos` que veio por último (o tipo explícito, se houver, é a primeira posicional e não conta).
+  let atual = temTipoExplicito ? -2 : -1;
+  for (const tk of tokens) {
+    if (tk.kind === 'positional') { atual++; continue; }
+    if (tk.kind !== 'option' || !ehFlagDoItem(tk.name)) continue;
+    const dono = alvos.length === 1 ? 0 : atual;
+    if (dono < 0) throw new ErroFluigctl(`--${tk.name} veio antes de qualquer caminho: com vários caminhos, cada flag de criação ou versão vai logo depois do caminho a que se refere`, 2);
+    const flags = flagsPorAlvo[dono]!;
+    if (flags[tk.name] !== undefined && flags[tk.name] !== (tk.value ?? true)) throw new ErroFluigctl(`--${tk.name} repetido com valores diferentes para ${alvos[dono]}`, 2);
+    flags[tk.name] = tk.value ?? true;
+  }
   if (values.desde !== undefined && values.since !== undefined && values.desde !== values.since) throw new ErroFluigctl('use só um entre --desde e --since', 2);
   const desde = values.desde ?? values.since;
   const motivo = validarMotivo(values.motivo);
   resolveServer(loadConfig(), values.server);
   const { raiz, artefatos } = changedArtifacts(cwd, desde);
   const itens: string[] = [], digitais: Record<string, string> = {};
-  for (const alvo of alvos) {
+  const opcoes: Record<string, OpcoesDePublicacao> = {};
+  for (const [i, alvo] of alvos.entries()) {
     const rel = tipo === 'process' ? alvo : posix(relative(raiz, resolve(cwd, alvo))).replace(/\/+$/, '');
     let achado = artefatos.find((a) => (!tipo || a.tipo === tipo) && (a.tipo === 'process' ? a.processId === rel : a.tipo === 'form' || a.tipo === 'widget' || a.tipo === 'layout' ? a.pasta === rel : 'arquivo' in a && a.arquivo === rel));
     if (!achado && values.commitado) achado = artefatoDoDisco(raiz, tipo, rel, desde ?? 'HEAD');
@@ -103,6 +167,12 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
       const dica = artefatoDoDisco(raiz, tipo, rel, desde ?? 'HEAD') ? ' (já está commitado: passe --commitado ou --desde <ref> se quiser propor mesmo assim)' : '';
       throw new ErroFluigctl(`${alvo} não está entre as mudanças do git${desde ? ` desde ${desde}` : ' (sem commit)'}: só se propõe o que mudou${dica}. Confira com fluigctl changed`, 6);
     }
+    const brutas = opcoesDasFlags(flagsPorAlvo[i]!, alvo);
+    if (brutas) {
+      const validas = validarOpcoesDePublicacao(item.id, brutas);
+      if (opcoes[item.id] && JSON.stringify(opcoes[item.id]) !== JSON.stringify(validas)) throw new ErroFluigctl(`${alvo} aparece duas vezes com opções diferentes`, 2);
+      if (Object.keys(validas).length) opcoes[item.id] = validas;
+    }
     if (!itens.includes(item.id)) {
       const digital = digitalDoItem(raiz, raiz, item.id);
       if (digital === 'ausente') throw new ErroFluigctl(`${alvo} não tem arquivos no disco para propor`, 6);
@@ -110,15 +180,16 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
       digitais[item.id] = digital;
     }
   }
-  const pedido: PedidoDePublicacao = { itens, ...(desde ? { desde } : {}) };
-  const titulo = tipo ? `Publicar ${tipo} ${alvos.join(', ')} em ${values.server}` : `Publicar ${alvos.join(', ')} em ${values.server}`;
+  const pedido: PedidoDePublicacao = { itens, ...(desde ? { desde } : {}), ...(Object.keys(opcoes).length ? { opcoes } : {}) };
+  const unica = itens.length === 1 ? descreverOpcoes(itens[0]!, opcoes[itens[0]!]) : undefined;
+  const titulo = unica ? `${unica} em ${values.server}` : tipo ? `Publicar ${tipo} ${alvos.join(', ')} em ${values.server}` : `Publicar ${alvos.join(', ')} em ${values.server}`;
   return criarProposta({ ator: detectarAtor(), projeto: raiz, servidor: values.server, tipo: 'publicar', titulo, ...(motivo ? { motivo } : {}), pedido, digitais });
 }
 
 function proporSolicitacao(argv: string[], cwd: string): Proposta {
   const acao = argv[0];
-  if (acao !== 'move' && acao !== 'cancel') throw new ErroFluigctl('uso: fluigctl propose request move|cancel <número> ...', 2);
-  const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, comment: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  if (acao !== 'move' && acao !== 'cancel' && acao !== 'fire-job') throw new ErroFluigctl('uso: fluigctl propose request move|cancel|fire-job <número> ...', 2);
+  const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, 'as-manager': { type: 'boolean', default: false }, comment: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
   const numero = inteiro(positionals[0], 'o número da solicitação');
   if (numero === undefined || positionals.length > 1 || !values.server) throw new ErroFluigctl(`uso: fluigctl propose request ${acao} <número> --server <nome> ...`, 2);
   resolveServer(loadConfig(), values.server);
@@ -126,13 +197,16 @@ function proporSolicitacao(argv: string[], cwd: string): Proposta {
   if (comentario && comentario.length > 500) throw new ErroFluigctl('--comment tem até 500 caracteres', 2);
   if (acao === 'cancel' && !comentario) throw new ErroFluigctl('cancelar exige --comment <motivo>: ele fica no histórico', 2);
   const para = inteiro(values.to, '--to');
+  if (acao === 'fire-job' && (para !== undefined || comentario)) throw new ErroFluigctl('fire-job não leva --to nem --comment: redispara a service task onde a solicitação está', 2);
   if (acao === 'move' && para === undefined) throw new ErroFluigctl('mover exige --to <estado>', 2);
   const de = inteiro(values.from, '--from');
+  const gestor = values['as-manager'];
+  if (gestor && acao !== 'move') throw new ErroFluigctl('--as-manager é só para mover', 2);
   const motivo = validarMotivo(values.motivo);
   let projeto = cwd;
   try { projeto = raizDoRepositorio(cwd); } catch { /* fora de git: fica cwd */ }
-  const pedido: PedidoDeSolicitacao = { acao: acao === 'move' ? 'mover' : 'cancelar', numero, ...(para === undefined ? {} : { para }), ...(de === undefined ? {} : { de }), ...(comentario ? { comentario } : {}) };
-  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'solicitacao', titulo: acao === 'move' ? `Mover a solicitação ${numero} para a etapa ${para} em ${values.server}` : `Cancelar a solicitação ${numero} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
+  const pedido: PedidoDeSolicitacao = { acao: acao === 'move' ? 'mover' : acao === 'fire-job' ? 'disparar' : 'cancelar', numero, ...(para === undefined ? {} : { para }), ...(de === undefined ? {} : { de }), ...(comentario ? { comentario } : {}), ...(gestor ? { gestor } : {}) };
+  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'solicitacao', titulo: acao === 'move' ? `Mover${gestor ? ' como gestor' : ''} a solicitação ${numero} para a etapa ${para} em ${values.server}` : acao === 'fire-job' ? `Redisparar o job da service task${de === undefined ? '' : ` ${de}`} da solicitação ${numero} em ${values.server}` : `Cancelar a solicitação ${numero} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
 }
 
 function proporGrupo(argv: string[], cwd: string): Proposta {
@@ -177,14 +251,70 @@ export function proporViaArgs(argv: string[], cwd: string = process.cwd()): Prop
   if (argv[0] === 'request') return proporSolicitacao(argv.slice(1), cwd);
   if (argv[0] === 'group') return proporGrupo(argv.slice(1), cwd);
   if (argv[0] === 'process') return proporProcesso(argv.slice(1), cwd);
-  throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process ...\n\n${USO_PROPOSE}`, 2);
+  if (argv[0] === 'form') throw new ErroFluigctl('propose form records copy lê a origem: use propor() (assíncrono)', 2);
+  throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process|form records copy ...\n\n${USO_PROPOSE}`, 2);
 }
 
-export function comandoPropose(argv: string[], cwd: string = process.cwd()): void {
+export interface DepsDePropor {
+  /** Para testes: como falar com um servidor (o padrão é a REST de verdade). */
+  opcoesDe?: OpcoesDe;
+}
+
+/** Copiar registros: lê a origem agora e guarda o instantâneo (e a digital dele) na proposta. Só lê servidores. */
+async function proporCopiaDeRegistros(argv: string[], cwd: string, deps: DepsDePropor): Promise<Proposta> {
+  const uso = 'uso: fluigctl propose form records copy --from <servidor> --from-form <id|nome> --to <destino> --to-form <id|nome> [--where campo=valor]... [--key campo] [--motivo "..."]';
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { from: { type: 'string' }, 'from-form': { type: 'string' }, to: { type: 'string' }, 'to-form': { type: 'string' }, server: { type: 'string', short: 's' }, where: { type: 'string', multiple: true }, key: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } },
+  });
+  if (values.to && values.server && values.to !== values.server) throw new ErroFluigctl(`--to ${values.to} e --server ${values.server} não combinam: o destino é um só`, 2);
+  const destino = values.to ?? values.server;
+  if (positionals.length || !values.from || !values['from-form'] || !destino || !values['to-form']) throw new ErroFluigctl(uso, 2);
+  if (values.key !== undefined && !/^\w+$/.test(values.key)) throw new ErroFluigctl(`--key "${values.key}": use o nome de um campo do formulário`, 2);
+  const where = values.where ?? [];
+  if (where.length > 20 || where.some((w) => w.length > 200)) throw new ErroFluigctl('--where: até 20 filtros de até 200 caracteres', 2);
+  const motivo = validarMotivo(values.motivo);
+  const config = loadConfig();
+  const deServidor = resolveServer(config, values.from);
+  const paraServidor = resolveServer(config, destino);
+  const opcoesDe: OpcoesDe = deps.opcoesDe ?? ((server, senha) => ({ server, senha, prompt: promptPassword }));
+  const origem = opcoesDe(deServidor, resolvePassword(deServidor));
+  const formOrigem = await resolverFormulario(origem, values['from-form']);
+  // Pelo documentId não se fala com o destino; pelo nome, lê o catálogo dele (só leitura).
+  const formDestino = /^\d+$/.test(values['to-form']) ? Number(values['to-form']) : await resolverFormulario(opcoesDe(paraServidor, resolvePassword(paraServidor)), values['to-form']);
+  if (values.from === destino && formOrigem === formDestino) throw new ErroFluigctl('origem e destino são o mesmo formulário no mesmo servidor', 2);
+  const registros = await lerParaCopia(origem, formOrigem, where);
+  if (registros.length === 0) throw new ErroFluigctl(`nenhum registro no formulário ${formOrigem} de ${values.from}${where.length ? ' com esse filtro' : ''}: nada a propor`, 3);
+  let projeto = cwd;
+  try { projeto = raizDoRepositorio(cwd); } catch { /* fora de git */ }
+  const pedido: PedidoDeCopiaDeRegistros = { acao: 'copiar', origem: values.from, formOrigem, formDestino, where, ...(values.key ? { chave: values.key } : {}), lidoEm: new Date().toISOString(), registros };
+  return criarProposta({
+    ator: detectarAtor(),
+    projeto,
+    servidor: destino,
+    tipo: 'registros',
+    titulo: `Copiar ${registros.length} registro(s) do formulário ${formOrigem} (${values.from}) para o formulário ${formDestino} em ${destino}`,
+    ...(motivo ? { motivo } : {}),
+    pedido,
+    digitais: { registros: digitalDaCopia(registros) },
+  });
+}
+
+/** Todas as propostas; as que leem um servidor ao propor (cópia de registros) são assíncronas. */
+export async function propor(argv: string[], cwd: string = process.cwd(), deps: DepsDePropor = {}): Promise<Proposta> {
+  if (argv[0] === 'form') {
+    if (argv[1] !== 'records' || argv[2] !== 'copy') throw new ErroFluigctl('uso: fluigctl propose form records copy --from <servidor> --from-form <id|nome> --to <destino> --to-form <id|nome> ...', 2);
+    return proporCopiaDeRegistros(argv.slice(3), cwd, deps);
+  }
+  return proporViaArgs(argv, cwd);
+}
+
+export async function comandoPropose(argv: string[], cwd: string = process.cwd(), deps: DepsDePropor = {}): Promise<void> {
   const json = argv.includes('--json');
-  const p = proporViaArgs(argv, cwd);
+  const p = await propor(argv, cwd, deps);
   if (json) { console.log(JSON.stringify(p, null, 2)); return; }
-  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa: fluigctl ui → Pendentes (mostra o que muda, simula e, em produção, pede a senha digitada).\nPara saber a decisão (e receber um pedido de ajuste na hora), deixe rodando em SEGUNDO PLANO: fluigctl proposals wait ${p.id} --timeout 3600\n(ele termina quando a pessoa aprova, recusa ou pede ajuste, e acorda você com o texto; sem isso, a mensagem só chega se a pessoa a levar até você). Para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
+  console.log(`${mostrar(p)}\n\nQuem decide é a pessoa, no diálogo do cliente MCP: chame a ferramenta fluig_approve com o id ${p.id} (ela simula, mostra o resultado e a pessoa aprova ou recusa). Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config).\nO fluig_approve devolve a decisão (aprovada, recusada ou nenhuma); se recusada, pergunte à pessoa no chat o que ajustar antes de propor de novo. Para acompanhar de outro processo: fluigctl proposals wait ${p.id} --timeout 3600; para só olhar: fluigctl proposals show ${p.id}\nNada foi enviado ao servidor.`);
 }
 
 export async function comandoProposals(argv: string[], deps: { esperar?: (ms: number) => Promise<void> } = {}): Promise<void> {
@@ -218,15 +348,3 @@ export async function comandoProposals(argv: string[], deps: { esperar?: (ms: nu
   console.log(mostradas.length ? mostradas.map(mostrar).join('\n') : 'Nenhuma proposta.');
 }
 
-export function comandoPolicy(argv: string[]): void {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { aprovacao: { type: 'string' } } });
-  if (positionals.length > 0) throw new ErroFluigctl('uso: fluigctl policy [--aprovacao producao|todas|nenhuma]', 2);
-  if (values.aprovacao !== undefined) {
-    if (values.aprovacao !== 'nenhuma' && values.aprovacao !== 'producao' && values.aprovacao !== 'todas') throw new ErroFluigctl('--aprovacao é producao, todas ou nenhuma', 2);
-    gravarPolitica({ aprovacao: values.aprovacao });
-  }
-  const p = lerPolitica();
-  if (saidaJson()) { emitirJson({ aprovacao: p.aprovacao, arquivo: arquivoDaPolitica() }); return; }
-  const explica = { producao: 'um agente propõe em produção e escreve nos outros servidores', todas: 'um agente não escreve em nenhum servidor: propõe', nenhuma: 'sem proposta: em produção um agente só recebe a recusa do portão' }[p.aprovacao];
-  console.log(`aprovacao: ${p.aprovacao} (${explica})\narquivo: ${arquivoDaPolitica()}`);
-}

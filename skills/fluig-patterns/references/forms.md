@@ -21,7 +21,7 @@ as Select2 go next to the form or in `libs/`.
 
 The `<head>` loads, in this order:
 1. the style-guide CSS: `/style-guide/css/fluig-style-guide-flat.min.css` (the
-   non-flat file returned 404 on the Cetenco servers);
+   non-flat file returned 404 on the Exemplo servers);
 2. jQuery from `/portal/resources/js/jquery/jquery.js`;
 3. `/style-guide/js/fluig-style-guide.min.js`;
 4. `/webdesk/vcXMLRPC.js`, which provides `DatasetFactory`;

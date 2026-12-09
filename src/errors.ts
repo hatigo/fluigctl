@@ -19,7 +19,7 @@ export const CODIGOS_DE_SAIDA: Record<CodigoSaida, string> = {
   2: 'uso errado, inclusive um push de formulário sem a escolha de versão',
   3: 'servidor, arquivo ou solicitação não encontrado',
   4: 'a variável da senha não está definida, ou a senha foi recusada',
-  5: 'precisa de uma pessoa: o portão de produção (senha digitada) ou, para um agente, uma escrita que é da pessoa (proponha)',
+  5: 'precisa de uma pessoa: o portão de produção (senha digitada por quem roda no terminal) ou, para um agente, uma escrita em produção que é da pessoa (proponha e chame fluig_approve)',
   6: 'resolução ambígua ou faltando: a mensagem diz qual opção resolve',
   7: 'o servidor Fluig recusou a operação',
 };

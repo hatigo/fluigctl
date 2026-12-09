@@ -30,7 +30,7 @@ interface EntradaVSCode {
   userCode?: string;
 }
 
-/** `Produção` → `producao`, `CETENCO HML` → `cetenco-hml` */
+/** `Produção` → `producao`, `EXEMPLO HML` → `exemplo-hml` */
 export function slugServidor(nome: string): string {
   return nome
     .normalize('NFD')

@@ -9,8 +9,9 @@ export const USO_MCP = `  fluigctl mcp [pasta]
       sobe um servidor MCP (Model Context Protocol, JSON-RPC 2.0 sobre stdio) para clientes sem terminal
       (Claude Desktop, Cursor, Windsurf, Antigravity). Expõe leitura/diagnóstico e cooperação (fluig_context,
       fluig_check, fluig_usages, fluig_status, fluig_dataset_run, fluig_request_diagnose, fluig_propose,
-      fluig_proposals, fluig_ask, fluig_inbox) e recursos fluig://context, fluig://pendentes e fluig://inbox.
-      Nenhuma ferramenta escreve diretamente em servidor: alterações vão para fluigctl ui → Pendentes.
+      fluig_approve, fluig_proposals, fluig_ask, fluig_inbox) e recursos fluig://context, fluig://pendentes e fluig://inbox.
+      Nenhuma ferramenta escreve diretamente em servidor: alterações viram proposta (fluig_propose) e só são executadas
+      quando a pessoa aprova no diálogo do fluig_approve, o único caminho de aprovação
       "mcp config" imprime o bloco JSON pronto para colar na configuração do cliente MCP`;
 
 export function configMcp(pasta: string): { mcpServers: { fluigctl: { command: string; args: string[] } } } {

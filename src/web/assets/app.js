@@ -1646,7 +1646,7 @@ import { initArtifactPublisher } from '/artifacts.js';
   $('rmf-server').addEventListener('change', () => apisRmArea?.contextChanged());
   pendentesArea = initPendentes({ $, api, conexao: () => workspace?.server, projeto: () => workspace?.project.path });
   atividadeArea = initAtividade({ $, api, ehProducao: (nome) => !!catalogServers?.servers.find((s) => s.name === nome)?.prod, projeto: () => workspace?.project.path });
-  // Canal SSE autenticado por cabeçalho Bearer (sem token em URL): atualiza Pendentes, Política e Atividade na hora.
+  // Canal SSE autenticado por cabeçalho Bearer (sem token em URL): atualiza Pendentes e Atividade na hora.
   (function ouvirEventos() {
     let atraso = 1500;
     async function conectar() {
@@ -1669,7 +1669,6 @@ import { initArtifactPublisher } from '/artifacts.js';
               const { canal } = JSON.parse(linha.slice(5).trim());
               if (canal === 'pendentes') pendentesArea?.recarregar();
               else if (canal === 'atividade') atividadeArea?.recarregar();
-              else if (canal === 'politica') pendentesArea?.recarregarPolitica();
             } catch { /* quadro ignorado */ }
           }
         }

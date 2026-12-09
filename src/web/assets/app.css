@@ -794,19 +794,11 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .pend-itens summary { cursor: pointer; color: var(--accent-text); width: fit-content; }
 .pend-itens ul { margin: 6px 0 0; padding: 6px 10px; max-height: 180px; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font: 12px/1.6 var(--mono, ui-monospace, monospace); overflow-wrap: anywhere; }
 .pend-item-tipo { display: inline-block; min-width: 76px; color: var(--muted); }
-.pend-passos { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 10px 0 0; padding: 0; font-size: 12px; counter-reset: passo; }
-.pend-passos li { counter-increment: passo; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.pend-passos li::before { content: counter(passo); display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 700; }
-.pend-passos li[data-estado="agora"] { color: var(--ink); font-weight: 600; }
-.pend-passos li[data-estado="agora"]::before { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.pend-passos li[data-estado="feito"] { color: var(--good); }
-.pend-passos li[data-estado="feito"]::before { content: "\2713"; background: var(--good-bg); border-color: var(--good-line); }
-.pend-saida { margin-top: 8px; white-space: pre-wrap; }
-.pend-senha { display: block; margin: 10px 0 0; font-size: 12px; max-width: 360px; }
 .pend-comentario { display: block; margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 12px; max-width: 560px; color: var(--muted); }
 .pend-comentario input { margin-top: 4px; width: 100%; }
 .pend-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .pend-aviso { margin-top: 8px; }
+.pend-onde-decide { margin: 8px 0 0; font-size: 12px; }
 .pend-presenca { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .pend-presenca::before { content: "\25CB  "; }
 .pend-presenca[data-vivo="true"] { color: var(--good); font-weight: 600; }
@@ -818,9 +810,6 @@ button[data-loading="true"]::before, .feedback[data-tone="busy"]::before { conte
 .pend-lint-lista { margin: 0; padding-left: 18px; font-size: 12px; color: var(--ink-2); }
 .pend-diff { margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; font: 11px/1.45 var(--mono, ui-monospace, monospace); }
 .pend-presenca[data-vivo="true"]::before { content: "\25CF  "; }
-.pend-naocerto { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; }
-.pend-naocerto summary { cursor: pointer; color: var(--muted); width: fit-content; }
-.pend-naocerto[open] summary { margin-bottom: 6px; }
 .pend-mais { list-style: none; margin: 6px 0 0; }
 .pend-resultado { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--line-strong); background: var(--surface); border-radius: 0 6px 6px 0; font-size: 13px; overflow-wrap: anywhere; }
 .pend-entrega { margin: 6px 0 0; font-size: 12px; color: var(--accent-text); font-weight: 600; }

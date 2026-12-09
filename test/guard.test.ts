@@ -5,13 +5,13 @@ import { confirmProduction } from '../src/guard.js';
 import type { Server } from '../src/config.js';
 
 const base: Server = {
-  host: 'fluig.cetenco.com.br',
+  host: 'fluig.exemplo.com.br',
   port: 443,
   ssl: true,
   username: 'thiago.ferreira',
   companyId: 1,
   userCode: 'thiago.ferreira',
-  passwordEnv: 'FLUIG_CETENCO_PROD_PASSWORD',
+  passwordEnv: 'FLUIG_EXEMPLO_PROD_PASSWORD',
 };
 
 const homolog: Server = { ...base, prod: false };
@@ -77,7 +77,7 @@ test('o prompt mostra o alvo e a operação, não só pede a senha', async () =>
     return 's';
   });
 
-  assert.match(visto, /fluig\.cetenco\.com\.br/);
+  assert.match(visto, /fluig\.exemplo\.com\.br/);
   assert.match(visto, /dsSTGTEMP/);
   assert.match(visto, /thiago\.ferreira/);
 });

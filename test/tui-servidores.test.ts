@@ -13,8 +13,8 @@ import {
 import { decodificar, desistir, ESPERA_ESC_MS, quebrar, vigiarTamanho, type Tecla } from '../src/tui/terminal.js';
 
 const SERVIDORES: LinhaServidor[] = [
-  { nome: 'cetenco-hml', host: 'hml.exemplo.com.br', porta: 8021, ssl: false, usuario: 'integracao', companyId: 1, userCode: 'Integracao.Fluig', senhaEnv: 'FLUIG_CETENCO_HML_PASSWORD', prod: false },
-  { nome: 'cetenco-prod', host: 'fluig.exemplo.com.br', porta: 8021, ssl: false, usuario: 'integracao', companyId: 1, userCode: 'Integracao.Fluig', senhaEnv: 'FLUIG_CETENCO_PROD_PASSWORD', prod: true },
+  { nome: 'exemplo-hml', host: 'hml.exemplo.com.br', porta: 8021, ssl: false, usuario: 'integracao', companyId: 1, userCode: 'Integracao.Fluig', senhaEnv: 'FLUIG_EXEMPLO_HML_PASSWORD', prod: false },
+  { nome: 'exemplo-prod', host: 'fluig.exemplo.com.br', porta: 8021, ssl: false, usuario: 'integracao', companyId: 1, userCode: 'Integracao.Fluig', senhaEnv: 'FLUIG_EXEMPLO_PROD_PASSWORD', prod: true },
 ];
 
 const inicial = (servidores = SERVIDORES): Estado => estadoInicial(servidores, '/fluig/workspaces');
@@ -68,15 +68,15 @@ test('a abre o formulário vazio; enter abre o servidor em foco', () => {
   assert.equal(teclar(inicial(), tecla('a')).estado.tela.tipo, 'form');
   const { estado } = teclar(inicial(), { tipo: 'enter' });
   assert.equal(estado.tela.tipo, 'form');
-  assert.equal(estado.tela.tipo === 'form' && estado.tela.form.original, 'cetenco-hml');
+  assert.equal(estado.tela.tipo === 'form' && estado.tela.form.original, 'exemplo-hml');
 });
 
 test('t testa o servidor em foco e o resultado volta como recado', () => {
-  assert.deepEqual(teclar(inicial(), tecla('t')).efeitos, [{ tipo: 'testar', nome: 'cetenco-hml' }]);
+  assert.deepEqual(teclar(inicial(), tecla('t')).efeitos, [{ tipo: 'testar', nome: 'exemplo-hml' }]);
 
   const { estado } = reduzir(teclar(inicial(), tecla('t')).estado, {
     tipo: 'teste',
-    teste: { nome: 'cetenco-hml', ok: true, detalhe: ['ping ok', 'companyId 1'] },
+    teste: { nome: 'exemplo-hml', ok: true, detalhe: ['ping ok', 'companyId 1'] },
   });
   assert.equal(estado.recado?.tom, 'ok');
   assert.match(estado.recado!.texto, /companyId 1/);
@@ -96,14 +96,14 @@ test('teste que falha vira recado de erro', () => {
 test('marcar produção pede confirmação; só o "s" aplica', () => {
   const comFocoNoProd = teclar(inicial(), { tipo: 'baixo' }).estado;
   // No que já é produção, "p" desmarca direto, sem confirmar.
-  assert.deepEqual(teclar(comFocoNoProd, tecla('p')).efeitos, [{ tipo: 'alternarProd', nome: 'cetenco-prod', prod: false }]);
+  assert.deepEqual(teclar(comFocoNoProd, tecla('p')).efeitos, [{ tipo: 'alternarProd', nome: 'exemplo-prod', prod: false }]);
 
   const noHml = teclar(inicial(), tecla('p'));
   assert.equal(noHml.estado.tela.tipo, 'confirmar');
   assert.match(noHml.estado.tela.tipo === 'confirmar' ? noHml.estado.tela.pergunta : '', /PRODUÇÃO/);
   assert.deepEqual(noHml.efeitos, [], 'a confirmação não aplica nada sozinha');
 
-  assert.deepEqual(teclar(noHml.estado, tecla('s')).efeitos, [{ tipo: 'alternarProd', nome: 'cetenco-hml', prod: true }]);
+  assert.deepEqual(teclar(noHml.estado, tecla('s')).efeitos, [{ tipo: 'alternarProd', nome: 'exemplo-hml', prod: true }]);
   assert.deepEqual(teclar(noHml.estado, tecla('n')).efeitos, []);
   assert.deepEqual(teclar(noHml.estado, { tipo: 'escape' }).efeitos, []);
 });
@@ -112,7 +112,7 @@ test('remover pede confirmação e volta para a lista', () => {
   const pedindo = teclar(inicial(), tecla('x'));
   assert.equal(pedindo.estado.tela.tipo, 'confirmar');
   const { estado, efeitos } = teclar(pedindo.estado, tecla('s'));
-  assert.deepEqual(efeitos, [{ tipo: 'remover', nome: 'cetenco-hml' }]);
+  assert.deepEqual(efeitos, [{ tipo: 'remover', nome: 'exemplo-hml' }]);
   assert.equal(estado.tela.tipo, 'lista');
 });
 
@@ -152,11 +152,11 @@ test('o formulário valida antes de tentar qualquer rede', () => {
   };
 
   assert.equal(erroDe({}), 'o nome do servidor é obrigatório');
-  assert.match(erroDe({ nome: 'Cetenco' })!, /minúsculas, números e hífen/);
+  assert.match(erroDe({ nome: 'Exemplo' })!, /minúsculas, números e hífen/);
   assert.equal(erroDe({ nome: 'ok' }), 'o host é obrigatório');
   assert.equal(erroDe({ nome: 'ok', host: 'h' }), 'o usuário é obrigatório');
   assert.match(erroDe({ nome: 'ok', host: 'h', usuario: 'u', porta: '70000' })!, /porta inválida/);
-  assert.match(erroDe({ nome: 'cetenco-hml', host: 'h', usuario: 'u' })!, /já existe um servidor chamado/);
+  assert.match(erroDe({ nome: 'exemplo-hml', host: 'h', usuario: 'u' })!, /já existe um servidor chamado/);
 });
 
 test('espaço alterna o ssl, e digitar nele não faz nada', () => {
@@ -307,8 +307,8 @@ test('a lista tem cabeçalho de coluna, alvo, usuário e a variável de senha', 
   assert.match(quadro, /fluigctl · servidores/, 'título');
   assert.match(quadro, /2 cadastrados/, 'quantos são, no canto');
   assert.match(quadro, /NOME\s+ENDEREÇO\s+USUÁRIO\s+VARIÁVEL DE SENHA/, 'cabeçalho das colunas');
-  assert.match(quadro, /▶ cetenco-hml\s+http:\/\/hml\.exemplo\.com\.br:8021\s+integracao\s+FLUIG_CETENCO_HML_PASSWORD/);
-  assert.match(quadro, /cetenco-prod\s+PRODUÇÃO\s+http:\/\/fluig\.exemplo\.com\.br:8021/);
+  assert.match(quadro, /▶ exemplo-hml\s+http:\/\/hml\.exemplo\.com\.br:8021\s+integracao\s+FLUIG_EXEMPLO_HML_PASSWORD/);
+  assert.match(quadro, /exemplo-prod\s+PRODUÇÃO\s+http:\/\/fluig\.exemplo\.com\.br:8021/);
 });
 
 test('a marca de produção sobrevive ao corte, seja qual for a largura', () => {
@@ -318,13 +318,13 @@ test('a marca de produção sobrevive ao corte, seja qual for a largura', () => 
   // colunas — o aviso que mais importa era o primeiro a sumir.
   for (const largura of [40, 50, 60, 72, 80, 100, 120]) {
     const quadro = semCores(desenhar(inicial(), largura, 24));
-    const linhaDoProd = quadro.split('\n').find((l) => l.includes('cetenco-prod'))!;
+    const linhaDoProd = quadro.split('\n').find((l) => l.includes('exemplo-prod'))!;
     assert.match(linhaDoProd, /PRODUÇÃO/, `a marca sumiu a ${largura} colunas`);
   }
   // E numa linha apertada o que sobra para o fim é o menos importante.
   const estreito = semCores(desenhar(inicial(), 60, 24));
-  const linha = estreito.split('\n').find((l) => l.includes('cetenco-prod'))!;
-  assert.ok(!linha.includes('FLUIG_CETENCO_PROD_PASSWORD'), 'a variável é que é cortada');
+  const linha = estreito.split('\n').find((l) => l.includes('exemplo-prod'))!;
+  assert.ok(!linha.includes('FLUIG_EXEMPLO_PROD_PASSWORD'), 'a variável é que é cortada');
 });
 
 test('nenhuma tela deixa a senha vazar para o quadro', () => {

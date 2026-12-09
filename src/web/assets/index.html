@@ -637,20 +637,18 @@
       </div>
     </section>
     <section id="pendentes-panel" role="tabpanel" aria-labelledby="pendentes-tab" hidden>
-      <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Pendentes</h1><p>O que um agente propôs (<code>fluigctl propose</code>) ou perguntou (<code>fluigctl ask</code>) e espera você. Uma pergunta se responde com um clique ou com texto. Uma proposta não é enviada antes de você aprovar: revise o lint/diff, simule para ver o que mudaria agora e aprove, recuse ou peça um ajuste (o seu comentário vai para o agente). Em produção, aprovar pede a senha digitada. Se um arquivo mudou depois da proposta, ela não pode ser aprovada.</p></div></div>
+      <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Pendentes</h1><p>O que um agente propôs (<code>fluigctl propose</code>) ou perguntou (<code>fluigctl ask</code>) e espera você. Uma pergunta se responde com um clique ou com texto. Uma proposta só se acompanha aqui (o que muda, lint e diff, o resultado): você aprova ou recusa no diálogo do Claude Code (para pedir ajuste, recuse e diga ao agente no chat), que abre quando o agente chama <code>fluig_approve</code>.</p></div></div>
       <div class="sql-bar pend-barra">
-        <label>Política do agente<select id="pend-politica" aria-label="Política de aprovação do agente"><option value="producao">Aprovar em produção (padrão)</option><option value="todas">Aprovar todos os servidores</option><option value="nenhuma">Sem propostas (só terminal em prod)</option></select></label>
         <label class="diag-check"><input id="pend-so-projeto" type="checkbox"> Só este projeto</label>
         <button id="pend-nova-mensagem" type="button" class="button-small">Nova mensagem para o agente…</button>
         <button id="pend-limpar" type="button" class="button-small" hidden>Limpar decididas</button>
       </div>
-      <p id="pend-politica-status" class="feedback" role="status" hidden></p>
       <p id="pend-resumo" class="directory-note" role="status"></p>
       <ul id="pend-lista" class="atv-lista" aria-label="Propostas dos agentes"></ul>
       <h2 class="diag-subtitle" id="pend-tarefas-titulo" hidden>Suas mensagens para o agente</h2>
       <p id="pend-inbox-presenca" class="pend-presenca" hidden></p>
       <ul id="pend-tarefas" class="atv-lista" aria-label="Mensagens que você deixou para o agente"></ul>
-      <p id="pend-vazio" class="empty-state" hidden>Nada por aqui. Quando o agente tiver uma pergunta, ela aparece aqui. Em produção, o que o agente quiser escrever aparece aqui para você aprovar (use <strong>Política do agente</strong> acima para estender a todos os servidores).</p>
+      <p id="pend-vazio" class="empty-state" hidden>Nada por aqui. Quando o agente tiver uma pergunta, ela aparece aqui. Em produção, o que o agente quiser escrever vira uma proposta: ela aparece aqui para você acompanhar, e a decisão é no diálogo do Claude Code.</p>
     </section>
     <section id="atividade-panel" role="tabpanel" aria-labelledby="atividade-tab" hidden>
       <div class="page-heading"><div><span class="eyebrow">ACOMPANHAR</span><h1>Atividade</h1><p>O que o fluigctl fez neste computador: por agentes, por você no terminal e por esta tela. Atualiza sozinho enquanto esta aba está aberta. Só mostra o que foi feito; não guarda código nem senhas.</p></div></div>
@@ -732,7 +730,7 @@
               <fieldset id="rms-fields"><legend class="sr-only">Configuração do servidor RM</legend>
                 <section class="form-section" aria-labelledby="rms-connection-heading"><h3 id="rms-connection-heading">Endereço e identificação</h3>
                   <div class="form-grid">
-                    <label class="full-width">Nome <span aria-hidden="true">*</span><input id="rms-name" required maxlength="80" pattern="[a-z0-9][a-z0-9\-]*" placeholder="ex.: cetenco-hml" autocomplete="off" spellcheck="false" aria-describedby="rms-name-help"><small id="rms-name-help">Minúsculas, números e hífen. O nome não pode ser alterado depois.</small></label>
+                    <label class="full-width">Nome <span aria-hidden="true">*</span><input id="rms-name" required maxlength="80" pattern="[a-z0-9][a-z0-9\-]*" placeholder="ex.: exemplo-hml" autocomplete="off" spellcheck="false" aria-describedby="rms-name-help"><small id="rms-name-help">Minúsculas, números e hífen. O nome não pode ser alterado depois.</small></label>
                     <label class="full-width">URL do wsDataServer <span aria-hidden="true">*</span><input id="rms-url" type="url" required maxlength="2048" placeholder="https://rm.exemplo.com.br:8051/wsDataServer" autocomplete="off" spellcheck="false" aria-describedby="rms-url-help"><small id="rms-url-help">Sem /MEX, sem ?wsdl e sem usuário ou senha na URL. O computador precisa alcançar o RM (VPN).</small></label>
                   </div>
                 </section>

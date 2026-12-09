@@ -9,6 +9,7 @@ import {
   lerCampo,
   lerSolicitacao,
   moverSolicitacao,
+  dispararJob,
   type PortaSolicitacao,
 } from '../src/commands/request.js';
 import type { Restricao } from '../src/fluig/dataset-rest.js';
@@ -46,6 +47,10 @@ function falso(e: Estado, aoLer?: () => void): PortaSolicitacao {
       e.chamadas.push('iniciar');
       return { processInstanceId: 11 };
     },
+    async iniciarSemEnviar() {
+      e.chamadas.push('iniciarSemEnviar');
+      return { processInstanceId: 11 };
+    },
     async mover(id, corpo) {
       e.chamadas.push(`mover ${id} ${JSON.stringify(corpo)}`);
     },
@@ -55,6 +60,9 @@ function falso(e: Estado, aoLer?: () => void): PortaSolicitacao {
     async cancelar(id) {
       e.chamadas.push(`cancelar ${id}`);
       e.status = 1;
+    },
+    async dispararJob(corpo) {
+      e.chamadas.push(`fireJob ${JSON.stringify(corpo)}`);
     },
     async campos() {
       return { salario: '9000', cargo: '' };
@@ -116,6 +124,39 @@ test('move: dry-run não escreve; service task rodando e solicitação fechada s
   await assert.rejects(moverSolicitacao(opcoes(rodando), 11, 4, {}, undefined, false), /service task 3 "Obter alçadas".*--wait/);
 
   await assert.rejects(moverSolicitacao(opcoes({ ...noTratamento(), status: 2 }), 11, 3, {}, undefined, false), /não está aberta \(finalizada\)/);
+});
+
+test('move: --as-manager tira de uma service task parada, como o dsMovimentarSolicitacoes (asManager, assignee System:Auto)', async () => {
+  const parada = (): Estado => ({ ...noTratamento(), historico: [mov(3, 3, true)], tarefas: [tarefa(3, 'System:Auto', 0)] });
+  await assert.rejects(moverSolicitacao(opcoes(parada()), 11, 4, {}, undefined, false), /--as-manager move como gestor/);
+  const simulada = parada();
+  const sim = await moverSolicitacao(opcoes(simulada), 11, 4, {}, undefined, true, undefined, undefined, true);
+  assert.deepEqual([sim.de.estado, sim.assumida, sim.pulouServiceTask], [3, false, true]);
+  assert.deepEqual(simulada.chamadas, [], 'dry-run não escreve');
+  const e = parada();
+  const r = await moverSolicitacao(opcoes(e), 11, 4, {}, 'job travado', false, undefined, undefined, true);
+  assert.equal(r.pulouServiceTask, true);
+  assert.deepEqual(e.chamadas, [`mover 11 ${JSON.stringify({ movementSequence: 3, targetState: 4, formFields: {}, comment: 'job travado', asManager: true, assignee: 'System:Auto' })}`]);
+  // Em tarefa humana o --as-manager só põe o asManager; o pool continua sendo assumido antes.
+  const humana = noTratamento();
+  const h = await moverSolicitacao(opcoes(humana), 11, 3, {}, undefined, false, undefined, undefined, true);
+  assert.equal(h.pulouServiceTask, undefined);
+  assert.deepEqual(humana.chamadas, ['assumir 11 0', `mover 11 ${JSON.stringify({ movementSequence: 4, targetState: 3, formFields: {}, asManager: true })}`]);
+});
+
+test('fire-job: redispara o job da service task parada com o corpo do dsMovimentarSolicitacoes; fora de service task é recusado', async () => {
+  const parada = (): Estado => ({ ...noTratamento(), historico: [mov(3, 3, true)], tarefas: [tarefa(3, 'System:Auto', 0)] });
+  const sim = parada();
+  assert.equal((await dispararJob(opcoes(sim), 11, true)).de.estado, 3);
+  assert.deepEqual(sim.chamadas, [], 'dry-run não escreve');
+  const e = parada();
+  await dispararJob(opcoes(e), 11, false);
+  assert.deepEqual(e.chamadas, [`fireJob ${JSON.stringify({ processInstanceId: 11, stateSequenceId: 3, processId: 'contratacao', processVersion: 6, threadSequence: 0, userId: SERVIDOR.userCode ?? SERVIDOR.username })}`]);
+  await assert.rejects(dispararJob(opcoes(noTratamento()), 11, true), /não está numa service task.*13 "Tratar erro de alçada"/);
+  await assert.rejects(dispararJob(opcoes({ ...parada(), status: 2 }), 11, true), /não está aberta \(finalizada\)/);
+  const duas: Estado = { ...noTratamento(), historico: [mov(5, 3, true), mov(6, 13, true)], tarefas: [tarefa(5, 'System:Auto', 0), tarefa(6, 'System:Auto', 0)] };
+  await assert.rejects(dispararJob(opcoes(duas), 11, true), /2 service tasks.*--from/);
+  assert.equal((await dispararJob(opcoes(duas), 11, true, 13)).de.sequencia, 6);
 });
 
 test('move: com duas tarefas abertas (paralelo), pede --from', async () => {

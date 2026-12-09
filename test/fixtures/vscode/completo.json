@@ -3,7 +3,7 @@
   "configurations": [
     {
       "id": "a1b2c3",
-      "name": "CETENCO HML",
+      "name": "EXEMPLO HML",
       "host": "homolog.exemplo.com.br",
       "ssl": false,
       "port": 8021,

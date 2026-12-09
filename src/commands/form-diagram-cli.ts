@@ -19,10 +19,14 @@ import { baixarStyleGuide, diretorioDoCache } from '../form/style-guide.js';
 import { emitirJson, saidaJson } from '../saida-json.js';
 import { comandoEdicaoDiagrama, ehComandoDeEdicao } from './diagram-edit.js';
 import { formCheck, textoDoFormCheck } from './form-check.js';
+import { comandoFormRecords } from './form-records.js';
+import { comandoCopiarRegistros } from './form-records-copy.js';
 import { criarFormulario, lerCampo as lerCampoDeFormulario } from './form-new.js';
 
 export async function comandoForm(argv: string[]): Promise<void> {
   const sub = argv[0];
+  if (sub === 'records' && argv[1] === 'copy') return comandoCopiarRegistros(argv.slice(2));
+  if (sub === 'fields' || sub === 'records') return comandoFormRecords(argv);
   const uso =
     'uso: fluigctl form new <nome> --field <campo[!][:tipo[:Rótulo]]>... [--title T] [--forms <pasta>]\n' +
     '     fluigctl form check --server <nome> [--json]\n' +

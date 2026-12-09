@@ -63,8 +63,8 @@ test('mcp: handshake JSON-RPC, lista de tools com annotations, recursos e erros 
   assert.deepEqual((await lidar({ jsonrpc: '2.0', id: 2, method: 'ping' }))?.result, {});
 
   const list = (await lidar({ jsonrpc: '2.0', id: 3, method: 'tools/list' }))?.result as { tools: Array<{ name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }> };
-  assert.equal(list.tools.length, 10);
-  assert.ok(list.tools.every((tool) => tool.annotations.destructiveHint === false), 'nenhuma ferramenta MCP é destrutiva');
+  assert.equal(list.tools.length, 11);
+  assert.deepEqual(list.tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name), ['fluig_approve'], 'só a aprovação da pessoa escreve');
   assert.ok(list.tools.find((tool) => tool.name === 'fluig_context')?.annotations.readOnlyHint === true);
   assert.ok(list.tools.find((tool) => tool.name === 'fluig_check')?.annotations.readOnlyHint === true);
 
@@ -195,7 +195,7 @@ test('mcp CLI: stdio JSON-RPC real e "fluigctl mcp config"', (t) => {
   assert.equal(run.status, 0, run.stderr);
   const linhas = run.stdout.trim().split('\n').map((l) => JSON.parse(l) as { id: number | null; result?: unknown; error?: { code: number } });
   assert.equal(linhas.length, 3);
-  assert.equal(linhas[0]!.id, 1);
-  assert.equal(linhas[1]!.id, 2);
-  assert.equal(linhas[2]!.error?.code, -32700);
+  assert.ok(linhas.find((l) => l.id === 1)?.result);
+  assert.ok(linhas.find((l) => l.id === 2)?.result);
+  assert.equal(linhas.find((l) => l.id === null)?.error?.code, -32700);
 });

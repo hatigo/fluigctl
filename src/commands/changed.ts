@@ -69,7 +69,7 @@ export function camposDoHtml(html: string): Set<string> {
 /**
  * Campo novo exige nova versão do formulário: com --keep-version o servidor
  * recusa ("O formulário possui alterações na estrutura e precisa ter a versão
- * alterada", medido no HML da Cetenco) ou, em outras versões, o campo não grava.
+ * alterada", medido no HML da Exemplo) ou, em outras versões, o campo não grava.
  */
 function camposNovos(raiz: string, pasta: string, base: string): { campos: string[]; htmlNovo: boolean } {
   const principal = join(pasta, `${pasta.split('/').pop()}.html`);
@@ -93,7 +93,7 @@ function camposNovos(raiz: string, pasta: string, base: string): { campos: strin
  * (como no Studio); o `push process` recebe o id, que difere quando o processo foi
  * renomeado. Sem o `.process` ao lado, vale o próprio prefixo.
  */
-function idDoProcesso(raiz: string, prefixo: string): string {
+export function idDoProcesso(raiz: string, prefixo: string): string {
   const diagrama = join(raiz, 'workflow', 'diagrams', `${prefixo}.process`);
   if (!existsSync(diagrama)) return prefixo;
   return /<bpmn2:BpmnProcess id="([^"]*)"/.exec(readFileSync(diagrama, 'latin1'))?.[1] || prefixo;

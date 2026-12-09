@@ -27,7 +27,7 @@ import type { OperationHistoryOptions } from './operation-history.js';
 import { perguntasDaTela } from './perguntas.js';
 import { processosDaTela, processosDoProjeto, type ProcessosWebOptions } from './processos.js';
 import { PROJECT_LIMITS, ProjectError } from './project.js';
-import { propostasDaTela, type PropostasDeps } from './propostas.js';
+import { propostasDaTela } from './propostas.js';
 import { rmSentences, type RmSentenceOptions } from './rm-sentences.js';
 import { rmSettings, type RmServerOptions } from './rm-servers.js';
 import { rotasCooperacao, rotasCooperacaoGet } from './routes-cooperacao.js';
@@ -44,7 +44,7 @@ export interface LocalWebApp {
 }
 
 /** Code stays read-only; diagram editing is delegated to the existing scoped viewer. */
-export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; processos?: ProcessosWebOptions; mudancas?: MudancasOptions; propostas?: PropostasDeps; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions; apis?: ApiExplorerOptions; apisRm?: ApiExplorerOptions & Parameters<typeof apiExplorerRm>[1]; sim?: SimuladorWebOptions } = {}): Promise<LocalWebApp> {
+export async function startWebApp(root: string, options: { diagramStateDirectory?: string; sourceBackupDirectory?: string; servers?: ServerOptions; catalog?: CatalogOptions; exports?: ExportOptions; imports?: ImportOptions; artifacts?: ArtifactOptions; forms?: FormOptions; formPreview?: FormPreviewOptions; diagrams?: DiagramOptions; wcm?: WcmOptions; history?: OperationHistoryOptions; sqlHistory?: SqlHistoryOptions; diagnostico?: DiagnosticoOptions; acoes?: AcoesOptions; datasetWeb?: DatasetWebOptions; processos?: ProcessosWebOptions; mudancas?: MudancasOptions; rm?: { servers?: RmServerOptions; sentences?: RmSentenceOptions }; fluigSql?: FluigSqlOptions; apis?: ApiExplorerOptions; apisRm?: ApiExplorerOptions & Parameters<typeof apiExplorerRm>[1]; sim?: SimuladorWebOptions } = {}): Promise<LocalWebApp> {
   // Fail before listening if the installed package is missing its static assets.
   const assets = new Map(Object.entries(ASSETS).map(([path, [file, type]]) => [path, {
     body: readFileSync(new URL(`./assets/${file}`, import.meta.url)), type,
@@ -64,14 +64,14 @@ export async function startWebApp(root: string, options: { diagramStateDirectory
   const tarefasWeb = tarefasDaTela();
   const eventosWeb = eventosDaTela();
   const processosWeb = processosDaTela(settings, options.processos);
-  const propostasWeb = propostasDaTela({ executar: (project, body, opcoes) => mudancasWeb.executar(project, body, opcoes) }, { acao: (body) => acoesSolicitacao.acao(body) }, settings, options.propostas);
+  const propostasWeb = propostasDaTela();
   const datasetsWeb = datasetsNaTela(settings, options.datasetWeb);
   const mudancasWeb = mudancasDoProjeto(settings, { registrar: (entrada) => context.registrarHistorico(entrada), ...options.mudancas });
   const diag = diagnostico(settings, { ...(options.servers?.configFile ? { prazosFile: join(dirname(options.servers.configFile), 'prazos.json') } : {}), ...options.diagnostico });
   const simArea = simuladorWeb(settings, { embedderOrigin: () => origin, ...options.sim });
   const salvas = consultasSalvas();
   const context = workspaceContext(root, settings, () => origin, options, rmSent);
-  const cooperacaoDeps = { root, token, origin: () => origin, context, perguntasWeb, tarefasWeb, propostasWeb, eventosWeb };
+  const cooperacaoDeps = { token, origin: () => origin, context, perguntasWeb, tarefasWeb, propostasWeb, eventosWeb };
 
   /** Anota no histórico a execução que o servidor local acabou de fazer (o que bloqueou ou pediu instalação não executou). */
   async function registrarSql<T>(base: BaseSql, body: unknown, trabalho: () => Promise<T>): Promise<T> {

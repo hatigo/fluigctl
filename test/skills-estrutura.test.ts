@@ -48,8 +48,13 @@ test('a skill de suporte cobre os comandos de suporte e a regra de que escrever 
   const suporte = readFileSync(join(SKILLS_DIR, 'fluig-support', 'SKILL.md'), 'utf8');
   for (const comando of ['request stuck', 'request health', 'request find', 'request diagnose', 'request show', 'logs summary', 'request move', 'request cancel', '--rat', 'fluigctl activity']) assert.ok(suporte.includes(comando), `a skill de suporte menciona "${comando}"`);
   assert.match(suporte, /never in production/i);
-  // As duas skills ensinam o caminho de propor quando a política exige aprovação.
-  for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl propose/, `${nome} ensina a propor`);
+  // As duas skills ensinam o caminho de propor em produção e que a pessoa decide só no diálogo do fluig_approve.
+  for (const nome of ['fluig-support', 'fluig-deploy']) {
+    const texto = readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8');
+    assert.match(texto, /fluigctl propose/, `${nome} ensina a propor`);
+    assert.match(texto, /fluig_approve/, `${nome} ensina a levar a proposta ao diálogo`);
+    assert.doesNotMatch(texto, /aprovacao: todas|fluigctl policy|approve it in `fluigctl ui`|under \*\*Pendentes\*\*/, `${nome} não ensina outro caminho de aprovação`);
+  }
   for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl context --json/, `${nome} começa pelo contexto`);
   for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl ask/, `${nome} ensina a perguntar`);
   for (const nome of ['fluig-support', 'fluig-deploy']) assert.match(readFileSync(join(SKILLS_DIR, nome, 'SKILL.md'), 'utf8'), /fluigctl inbox/, `${nome} ensina a ler as mensagens da pessoa`);

@@ -1,43 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-
-import { configPath, loadConfig, resolveServer } from './config.js';
-import { ErroFluigctl } from './errors.js';
-import { gravarJsonAtomico } from './estado-local.js';
+import { loadConfig, resolveServer } from './config.js';
 import { loadRmConfig, resolveRm } from './rm/config.js';
 
 /**
- * A política da pessoa para o que um agente pode fazer sozinho, em `policy.json` ao lado do `servers.json`:
+ * A regra para o que um agente escreve sozinho é fixa: em servidor de produção um agente não escreve, propõe (`fluigctl propose` ou
+ * `fluig_propose`) e a pessoa decide no diálogo do cliente MCP (`fluig_approve`); nos outros servidores escreve normalmente. Não há
+ * política configurável: um `policy.json` antigo ao lado do `servers.json` é ignorado.
  *
- * - `aprovacao: "producao"` (o padrão): em servidor de produção um agente não escreve, propõe (`fluigctl propose`) e a pessoa aprova na tela
- *   com a senha digitada; nos outros servidores escreve como sempre.
- * - `aprovacao: "todas"`: um agente não escreve em nenhum servidor; propõe sempre.
- * - `aprovacao: "nenhuma"`: sem proposta; em produção o agente só recebe a recusa do portão (que exige a senha digitada).
- *
- * É um trilho para agentes que cooperam, não uma barreira de segurança: quem roda como o usuário pode editar este arquivo.
+ * É um trilho para agentes que cooperam, não uma barreira de segurança: quem roda como o usuário pode se declarar humano.
  */
-export type Aprovacao = 'nenhuma' | 'producao' | 'todas';
-export interface Politica { aprovacao: Aprovacao }
-
-export const POLITICA_PADRAO: Politica = { aprovacao: 'producao' };
-
-export const arquivoDaPolitica = (): string => join(dirname(configPath()), 'policy.json');
-
-export function lerPolitica(arquivo: string = arquivoDaPolitica()): Politica {
-  if (!existsSync(arquivo)) return POLITICA_PADRAO;
-  try {
-    const v = JSON.parse(readFileSync(arquivo, 'utf8')) as { aprovacao?: unknown };
-    return { aprovacao: v.aprovacao === 'todas' ? 'todas' : v.aprovacao === 'nenhuma' ? 'nenhuma' : 'producao' };
-  } catch {
-    // Arquivo estragado: o lado seguro é exigir aprovação, e não abrir mão dela.
-    return { aprovacao: 'todas' };
-  }
-}
-
-export function gravarPolitica(p: Politica, arquivo: string = arquivoDaPolitica()): void {
-  if (!['nenhuma', 'producao', 'todas'].includes(p.aprovacao)) throw new ErroFluigctl('aprovacao é "nenhuma", "producao" ou "todas"', 2);
-  gravarJsonAtomico(arquivo, { aprovacao: p.aprovacao });
-}
 
 /** O servidor Fluig ou o RM cadastrado com esse nome é de produção? (Um nome que não existe não é: o comando falha por conta própria.) */
 export function servidorEhProducao(nome: string | undefined): boolean {

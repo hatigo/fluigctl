@@ -1,17 +1,15 @@
 import { mkdirSync, watch, type FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dirname } from 'node:path';
 
 import { pastaDoDiario } from '../diario.js';
 import { pastaDasPerguntas } from '../perguntas.js';
-import { arquivoDaPolitica } from '../politica.js';
 import { pastaDasPropostas } from '../propostas.js';
 import { pastaDasTarefas } from '../tarefas.js';
 
-export type CanalDeEvento = 'pendentes' | 'atividade' | 'politica';
+export type CanalDeEvento = 'pendentes' | 'atividade';
 
 /**
- * Canal SSE (`/api/events`) para a UI local reagir na hora quando um agente propõe, pergunta, executa um comando ou quando a política muda.
+ * Canal SSE (`/api/events`) para a UI local reagir na hora quando um agente propõe, pergunta ou executa um comando.
  * Os watchers de disco só sobem enquanto há pelo menos um navegador conectado e são encerrados no `close()` (ou quando o último cliente sai).
  */
 export function eventosDaTela() {
@@ -34,13 +32,10 @@ export function eventosDaTela() {
     pendentes.set(canal, setTimeout(() => { pendentes.delete(canal); enviar(canal); }, 120));
   }
 
-  function observar(pasta: string, canal: CanalDeEvento, filtro?: (nome: string | null) => boolean): void {
+  function observar(pasta: string, canal: CanalDeEvento): void {
     try {
       mkdirSync(pasta, { recursive: true, mode: 0o700 });
-      const w = watch(pasta, (_evento, nome) => {
-        if (filtro && !filtro(nome ? String(nome) : null)) return;
-        agendar(canal);
-      });
+      const w = watch(pasta, () => agendar(canal));
       w.on('error', () => { /* fallback de polling da UI segue funcionando */ });
       w.unref();
       watchers.push(w);
@@ -53,7 +48,6 @@ export function eventosDaTela() {
     observar(pastaDasPerguntas(), 'pendentes');
     observar(pastaDasTarefas(), 'pendentes');
     observar(pastaDoDiario(), 'atividade');
-    observar(dirname(arquivoDaPolitica()), 'politica', (n) => !n || n.startsWith('policy.json'));
     heartbeat = setInterval(() => {
       for (const res of [...clientes]) {
         try { res.write(': ping\n\n'); } catch { clientes.delete(res); }

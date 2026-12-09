@@ -26,9 +26,11 @@ function porta(chamadas: string[], estado: { status: number }): PortaSolicitacao
       throw new Error(nome);
     },
     async iniciar() { throw new Error('não deveria iniciar'); },
+    async iniciarSemEnviar() { throw new Error('não deveria iniciar'); },
     async mover(id, corpo) { chamadas.push(`mover ${id} ${JSON.stringify(corpo)}`); },
     async assumir(id, thread) { chamadas.push(`assumir ${id} ${thread}`); },
     async cancelar(id, motivo) { chamadas.push(`cancelar ${id} ${motivo}`); estado.status = 1; },
+    async dispararJob(corpo) { chamadas.push(`fireJob ${JSON.stringify(corpo)}`); },
     async campos() { return {}; },
   };
 }
@@ -93,6 +95,22 @@ test('mover: simular não escreve; executar em hml escreve (assumindo a tarefa d
   const rodando = await h.post('/api/diag/acao', { ...base, numero: 88, simular: false }, ctx);
   assert.equal(rodando.status, 409);
   assert.match((await rodando.json()).error, /service task 7 "Envia ao RM", que o job do servidor ainda vai rodar/);
+  const comoGestor = await (await h.post('/api/diag/acao', { ...base, numero: 88, simular: true, gestor: true }, ctx)).json();
+  assert.deepEqual([comoGestor.de.estado, comoGestor.de.responsavel, comoGestor.pulouServiceTask], [7, 'System:Auto', true]);
+  assert.equal((await h.post('/api/diag/acao', { ...base, numero: 88, simular: true, gestor: 'sim' }, ctx)).status, 400);
+  assert.equal((await h.post('/api/diag/acao', { ...base, acao: 'cancelar', simular: true, gestor: true }, ctx)).status, 400);
+  // fire-job: só na service task; simular não escreve, executar manda o corpo do fireJob.
+  const fj = { server: 'hml', revision: lista.revision, numero: 88, acao: 'disparar' };
+  const simJob = await (await h.post('/api/diag/acao', { ...fj, simular: true }, ctx)).json();
+  assert.deepEqual([simJob.acao, simJob.de.estado, simJob.de.nome], ['disparar', 7, 'Envia ao RM']);
+  assert.deepEqual(h.chamadas, []);
+  const execJob = await (await h.post('/api/diag/acao', { ...fj, simular: false }, ctx)).json();
+  assert.equal(execJob.executado, true);
+  assert.deepEqual(h.chamadas, [`fireJob ${JSON.stringify({ processInstanceId: 88, stateSequenceId: 7, processId: 'p', processVersion: 5, threadSequence: 0, userId: 'u' })}`]);
+  h.chamadas.length = 0;
+  const foraDeServiceTask = await h.post('/api/diag/acao', { ...fj, numero: 77, simular: true }, ctx);
+  assert.equal(foraDeServiceTask.status, 409);
+  assert.match((await foraDeServiceTask.json()).error, /não está numa service task/);
   const naoExiste = await h.post('/api/diag/acao', { ...base, numero: 5, simular: true }, ctx);
   assert.equal(naoExiste.status, 404);
   assert.deepEqual(h.chamadas, [], 'nada foi escrito nos casos recusados');

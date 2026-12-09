@@ -6,7 +6,7 @@
  * (`lastServerName`) e o arquivo principal. É o único lugar do repositório que
  * diz em QUAL formulário do servidor a pasta foi publicada — o nome da pasta não
  * diz: `forms/formReembolso` é o documentId 902 ("formSolicitacaoReembolso") no
- * HML da Cetenco, e o 676 ("formReembolso") é outro formulário.
+ * HML da Exemplo, e o 676 ("formReembolso") é outro formulário.
  *
  * O decodificador cobre só o que esse arquivo usa (objeto, descritor de classe,
  * string, referência, nulo, bloco de dados, campos primitivos). Qualquer coisa

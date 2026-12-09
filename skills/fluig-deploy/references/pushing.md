@@ -35,7 +35,7 @@ it; `--new-version` prints the new fields.
 The target form is resolved by `--document-id`, then the folder's numeric
 prefix, then the Fluig Studio `.metadata` in the folder (the documentId of each
 past export, checked against the server), then the folder name. The folder name
-lies — `forms/formReembolso` is document 902 on the Cetenco HML, and the form
+lies — `forms/formReembolso` is document 902 on the Exemplo HML, and the form
 named `formReembolso` (676) is a different one. Read every `aviso:` line of the
 dry-run, and if the target is not the form the process uses, stop and pass
 `--document-id`.
@@ -133,6 +133,97 @@ fluigctl push form forms/formNovo --server <servidor> --create \
 A new process links to it by name: `fluigctl diagram new <processId> --name
 "<nome>" --form formNovo`; `push diagram --create` resolves the name to the
 form's documentId on the target server.
+
+### New feature in production (proposal with creation flags)
+
+An agent never pushes to production; it proposes, and the human approves in the
+`fluig_approve` dialog (an Approve/Decline card; Decline returns `recusada`:
+ask in the chat what to change before proposing again). That includes creating artifacts that do not exist on
+the server yet: `fluigctl propose push` accepts the same creation and version
+flags as the direct push, stores them in the proposal, shows them in
+`fluigctl proposals show` and in the dialog ("CRIAR formulário formX na pasta
+1297906, dataset dsformX, persistência list"), and the approval simulates with
+`--dry-run` and then runs exactly that:
+
+```sh
+# one proposal per artifact (flags apply to the single path)
+fluigctl propose push dataset datasets/dsFoo.js --server <prod> --create --description "Foo"
+fluigctl propose push form forms/formFoo --server <prod> --create --parent-id 1297906 [--dataset-name dsformFoo]
+fluigctl propose push mechanism mechanisms/mecFoo.js --server <prod> --create --name "Foo"
+fluigctl propose push diagram workflow/diagrams/Foo.process --server <prod> --create
+# an existing form: version and documentId
+fluigctl propose push form forms/formFoo --server <prod> [--document-id 902] --keep-version|--new-version
+
+# or the whole feature in one proposal: each flag applies to the path right before it,
+# and the approval runs dataset -> form -> diagram (the diagram finds the form by name)
+fluigctl propose push datasets/dsFoo.js --create --description "Foo" \
+  forms/formFoo --create --parent-id 1297906 \
+  workflow/diagrams/Foo.process --create --server <prod> --motivo "..."
+```
+
+Then call `fluig_approve` with the id. The MCP tool `fluig_propose` takes the
+same options as fields: `criar`, `pastaPai`, `nomeDataset`, `persistencia`,
+`semTabela`, `documentId`, `versao` (`manter`|`nova`), `descricao`, `nome`; with
+several `alvos`, put them in `opcoesPorAlvo` keyed by the path. The safety rules
+of the direct push hold: `--persistence-type form` is refused without
+`--sem-tabela` (do not add it on your own), `--keep-version`/`--new-version` and
+`--document-id` do not combine with `--create`, `--parent-id`, `--dataset-name`,
+`--persistence-type` and `--sem-tabela` need `--create`, and after a real form
+creation the `metaListId` is checked (0 fails the proposal). Without version
+flags, an existing form's version is decided by the simulation (a new field
+means a new version). A new form proposed without `--create` shows in the
+simulation that it has to be proposed again with `--create`. The diagram's
+simulation converts offline: whether the process already exists and whether its
+form is on the server is only checked at execution. Changing a proposed file
+afterwards still makes the approval refuse: propose again.
+
+### Form records to production (copy proposal)
+
+Form records (cards: catalogs, parameter tables) are data, not files, so they do
+not go by `push`. Create or fix them on a non-production server, check them with
+`form records show <form> <cardId> --server <hml> --json`, then copy:
+
+```sh
+# direct, on a non-production target (or by the human in a terminal)
+fluigctl form records copy --from <hml> --from-form 999503 --to <hml2> --to-form 2217848 [--where status=S]... [--key codigo] [--dry-run] [--json]
+# production: the agent proposes, the human approves in fluig_approve
+fluigctl propose form records copy --from <hml> --from-form 999503 --to <prod> --to-form 2217848 --key codigo --motivo "..."
+```
+
+- What is copied: every parent field and every parent-child row, **without the
+  system fields** (`companyid`, `masterid`, `documentid`, `cardid`, `version`,
+  `tableid`, `rowId`, `anonymization_*`, `metadata#*`). The target form must have
+  every field name (checked before writing; the same form, same version).
+- `--where campo=valor` filters the source (repeat for "and"). `--key campo`
+  skips, and lists, the records whose value of that field already exists on the
+  target, so running or proposing again does not duplicate. Every source record
+  needs a value there, and it must be unique in the source.
+- `--dry-run` lists what would be created: each record (key, name-like fields)
+  and its row count per table, plus the skipped keys. Nothing is sent.
+- The proposal reads the source **when proposing** and stores the records (and a
+  sha256 fingerprint of them) in the proposal file: the human approves exactly
+  that, even if the source changes later; a tampered proposal file is refused.
+  `fluig_approve` simulates on the target (field names, skipped keys) and shows N
+  records with their row counts in the dialog; on Approve it creates them one by
+  one, each read back (fields and rows), and reads all of them again at the end
+  (row count per record and table). MCP `fluig_propose`: `acao:
+  "form_records_copy"`, `servidor` (target), `origem`, `formOrigem`,
+  `formDestino`, `where` (array), `chave`.
+- A direct `form records copy` (or `create`/`update`/`delete`) by an agent
+  against production exits 5; for the copy the error prints the exact propose
+  command. Form events (displayFields, validateForm) do not run on this path.
+- How the rows are written: in the same REST v2 `POST
+  /ecm-forms/api/v2/cardindex/<form>/cards` body as the parent, as
+  `tableid___N` + `campo___N` (N numbered across the whole record). If the server
+  creates the card without them, they go in a `PUT` right after (the same body
+  format that keeps rows on update), and the record only counts as created when
+  `/childrens` reads back the rows as sent. A copy that stops halfway says which
+  cards were already created; with `--key`, running it again skips them.
+
+`form records create`/`update` also write rows, from `--fields-file`: `{"campo":
+"v", "tabela": [{"campoDaLinha": "v"}, ...]}` (a list is a table) or the output
+of `form records show --json` as is. On `update`, a table given replaces that
+table's rows; other tables are kept.
 
 A process push publishes only the scripts in `workflow/scripts/` into a process
 that already exists on the server. Like Studio, the script prefix is the name of
@@ -274,3 +365,29 @@ push refuses (exit 6). On update, `name`, `description`, `controlClass`,
 file — `--name` and `--description` are the only overrides. The server compiles a
 global event on write, and a syntax error comes back with the event name and the
 line.
+
+## RM records (DataServer)
+
+A record in the RM (an employee, a financial entry, a movement) is written through
+the DataServer, never by SQL: `SaveRecord` runs the RM business layer (formulas,
+consistency checks, numbering, apportionment). Same RM registration as the
+sentences (`fluigctl rm add`), no Fluig in between:
+
+```sh
+fluigctl rm dataserver schema <DataServer> --rm <rm> [--sistema P]       # the contract: tables, fields, required
+fluigctl rm dataserver read <DataServer> --rm <rm> --key "1;00123" > reg.xml   # or --filter "PFUNC.CHAPA='00123'"
+fluigctl rm dataserver save <DataServer> --rm <rm> --xml reg.xml --dry-run
+```
+
+- **Start from a real record**: `read` it, edit only what must change, `save --dry-run`, show the human the
+  dry-run, then save. Never build the XML from memory.
+- `save` checks the XML against `GetSchema` first and refuses a table or field the DataServer does not have
+  (the RM would drop it silently and answer success). A missing required field is only a warning.
+- The context defaults to `CODCOLIGADA=1;CODSISTEMA=G;CODUSUARIO=<registered user>`. Use the DataServer's
+  system (`P` for payroll, `F` for Fluxus, `T` for stock...) with `--sistema`, or `--context` for the whole string.
+- Success is the saved key (`1;00123`). An RM error comes back as text with a .NET stack trace (exit 7, the
+  message without the stack). An answer that is neither also exits 7: `read` the record before re-sending,
+  or you may duplicate it.
+- Decimal separators follow the RM server culture: compare with a value you read before writing one back.
+- A production RM asks for the typed password; without a terminal the save is refused (exit 5). It is the
+  human's write.

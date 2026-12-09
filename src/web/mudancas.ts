@@ -16,6 +16,7 @@ import type { PromptSenha } from '../guard.js';
 import type { OperationHistoryEntry } from './operation-history.js';
 import { ProjectError, type openProject } from './project.js';
 import { lerPastaFluig, listarPastasFluig, type PastaFluig } from './pastas-fluig.js';
+import { validarOpcoesDePublicacao, type OpcoesDePublicacao } from '../propostas.js';
 import type { serverSettings } from './servers.js';
 
 /**
@@ -47,7 +48,7 @@ export interface ItemDeMudanca { id: string; tipo: string; rotulo: string; detal
 /** `pasta`: formulário novo, falta escolher a pasta de destino no servidor. */
 export interface ResultadoDoItem { id: string; rotulo: string; estado: 'ok' | 'erro' | 'nao-executado' | 'pasta'; resumo: string }
 
-/** O que se escolhe ao criar um formulário novo, além da pasta. */
+/** O que se escolhe ao criar um formulário novo na tela, além da pasta. */
 interface OpcoesDoNovo { dataset?: string; persistencia?: 'form' | 'list' }
 
 /** Formulário novo: a pasta de destino nunca é adivinhada, a pessoa escolhe. */
@@ -132,7 +133,7 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
 
     /** Simula (não escreve) ou publica os itens escolhidos, na ordem. A publicação em produção exige a senha digitada. */
     async executar(project: Projeto, body: unknown, opcoes: { permitirCommitados?: boolean } = {}) {
-      const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha', 'pastas', 'novos']);
+      const b = so(body, ['server', 'revision', 'desde', 'itens', 'simular', 'senha', 'pastas', 'novos', 'opcoes']);
       if (typeof b['simular'] !== 'boolean') return fail(400, 'Diga se é só simulação.');
       const simular = b['simular'];
       const permitirCommitados = opcoes.permitirCommitados === true;
@@ -159,6 +160,17 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
           if (dataset !== undefined && (typeof dataset !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(dataset))) return fail(400, 'Nome de dataset inválido: use letras, números e _, sem espaço.');
           if (persistencia !== undefined && persistencia !== 'form' && persistencia !== 'list') return fail(400, 'Tipo inválido: formulário ou lista.');
           opcoesDoNovo.set(item, { ...(dataset === undefined ? {} : { dataset }), ...(persistencia === undefined ? {} : { persistencia }) });
+        }
+      }
+      // Opções de uma proposta (as flags do push direto: criar, pasta, versão...), item -> opções, conferidas com as mesmas regras.
+      const opcoesDosItens = new Map<string, OpcoesDePublicacao>();
+      if (b['opcoes'] !== undefined) {
+        const o = b['opcoes'];
+        if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).length > 100) return fail(400, 'Opções dos itens inválidas.');
+        for (const [item, v] of Object.entries(o)) {
+          if (item.length > 500 || !escolhidos.has(item)) return fail(400, 'Opções dos itens inválidas.');
+          try { opcoesDosItens.set(item, validarOpcoesDePublicacao(item, v)); }
+          catch (erro) { return fail(400, erro instanceof ErroFluigctl ? erro.message : 'Opções dos itens inválidas.'); }
         }
       }
       if (b['senha'] !== undefined && (typeof b['senha'] !== 'string' || b['senha'].length > 4096)) return fail(400, 'Senha inválida.');
@@ -198,7 +210,7 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
         let parou = false;
         const alvoDoHistorico = `${String(b['server'])}${servidor.prod ? ' (produção)' : ''}`;
         for (const { a, item } of itens.filter((x) => escolhidos.has(x.item.id))) {
-          const contexto: Contexto = { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root, pasta: pastasEscolhidas.get(item.id), novo: opcoesDoNovo.get(item.id) ?? {}, pastas: options.pastas ?? {}, conferido: false };
+          const contexto: Contexto = { servidor, nomeServidor: String(b['server']), senha: acesso.password, prompt, simular, raiz, projeto: project.root, pasta: pastasEscolhidas.get(item.id), novo: opcoesDoNovo.get(item.id) ?? {}, opcoes: opcoesDosItens.get(item.id) ?? {}, pastas: options.pastas ?? {}, conferido: false };
           if (parou) { resultados.push({ id: item.id, rotulo: item.rotulo, estado: 'nao-executado', resumo: 'Não executado: um item anterior falhou.' }); continue; }
           try {
             const resumo = await publicarUm(a, contexto, options.push ?? {});
@@ -224,7 +236,14 @@ export function mudancasDoProjeto(settings: ReturnType<typeof serverSettings>, o
   };
 }
 
-interface Contexto { servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string; pasta: number | undefined; novo: OpcoesDoNovo; pastas: PastasDeps; conferido: boolean }
+interface Contexto {
+  servidor: Server; nomeServidor: string; senha: string; prompt: PromptSenha; simular: boolean; raiz: string; projeto: string;
+  /** Formulário novo pela tela: a pasta escolhida e o dataset/persistência. */
+  pasta: number | undefined; novo: OpcoesDoNovo;
+  /** Opções da proposta para este item (as flags do push direto); vazias = o padrão. */
+  opcoes: OpcoesDePublicacao;
+  pastas: PastasDeps; conferido: boolean;
+}
 
 /** Resolve um item `tipo:caminho` já commitado no disco (usado quando uma proposta inclui artefatos fora do working tree). */
 function artefatoDoDiscoPorId(raiz: string, id: string, base: string): Artefato | undefined {
@@ -250,13 +269,14 @@ function artefatoDoDiscoPorId(raiz: string, id: string, base: string): Artefato 
 async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<string> {
   const seria = c.simular ? 'seria ' : '';
   const base = { server: c.servidor, senha: c.senha, dryRun: c.simular, prompt: c.prompt };
+  const o = c.opcoes;
   if (a.tipo === 'dataset') {
-    const r: ResultadoPushDataset = await (deps.dataset ?? pushDataset)({ ...base, arquivo: join(c.raiz, a.arquivo) });
+    const r: ResultadoPushDataset = await (deps.dataset ?? pushDataset)({ ...base, arquivo: join(c.raiz, a.arquivo), ...(o.criar ? { create: true } : {}), ...(o.descricao === undefined ? {} : { description: o.descricao }) });
     c.conferido = !!r.conferido && !c.simular;
     return `${seria}${r.acao === 'create' ? 'criado' : 'atualizado'}${r.jaIgual ? ' (já era igual ao do servidor)' : ''} · ${r.bytes} bytes${r.backup ? ` · cópia do anterior: ${r.backup}` : ''}${r.conferido ? ' · conferido no servidor' : ''}`;
   }
   if (a.tipo === 'mechanism') {
-    const r: ResultadoPushMecanismo = await (deps.mechanism ?? pushMechanism)({ ...base, arquivo: join(c.raiz, a.arquivo) });
+    const r: ResultadoPushMecanismo = await (deps.mechanism ?? pushMechanism)({ ...base, arquivo: join(c.raiz, a.arquivo), ...(o.criar ? { criar: true } : {}), ...(o.nome === undefined ? {} : { nome: o.nome }), ...(o.descricao === undefined ? {} : { descricao: o.descricao }) });
     return `${seria}${r.acao === 'create' ? 'criado' : 'atualizado'}${r.jaIgual ? ' (já era igual ao do servidor)' : ''} · ${r.bytes} bytes`;
   }
   if (a.tipo === 'event') {
@@ -268,25 +288,40 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
     return `${seria}publicado: ${r.alterados.length} script(s) alterado(s)${r.alterados.length ? ` (${r.alterados.join(', ')})` : ''}, ${r.iguais.length} igual(is)${r.semScriptLocal.length ? `, ${r.semScriptLocal.length} sem script local` : ''}`;
   }
   if (a.tipo === 'diagram') {
-    const r: ResultadoPushDiagram = await (deps.diagram ?? pushDiagram)({ server: c.servidor, nomeServidor: c.nomeServidor, arquivo: join(c.raiz, a.arquivo), dryRun: c.simular, senha: c.senha, prompt: c.prompt, liberar: true });
+    const r: ResultadoPushDiagram = await (deps.diagram ?? pushDiagram)({ server: c.servidor, nomeServidor: c.nomeServidor, arquivo: join(c.raiz, a.arquivo), dryRun: c.simular, senha: c.senha, prompt: c.prompt, liberar: true, ...(o.criar ? { criar: true } : {}) });
+    if (c.simular && o.criar) return `seria CRIADO como processo novo e liberado (a simulação converte o .process sem abrir sessão: que o processo ainda não existe e o formulário, procurado pelo nome, só se conferem na execução)${r.avisos.length ? ` · aviso: ${r.avisos.join('; ')}` : ''}`;
     return c.simular ? 'seria publicado como nova versão do processo e liberado' : `publicado${r.criado ? ' (processo criado)' : ' como nova versão'}${r.liberado ? ' e liberado' : ''}${r.mensagemLiberacao ? ` · ${String(r.mensagemLiberacao).slice(0, 160)}` : ''}`;
   }
   if (a.tipo === 'form') {
     const pasta = join(c.raiz, a.pasta);
     const push = deps.form ?? pushForm;
-    // A simulação decide: campo novo (coluna nova) exige versão nova; sem campo novo, mantém a versão ativa.
+    if (o.criar) return criarFormulario(pasta, push, base, c);
+    // A versão pedida na proposta (--keep-version/--new-version) vale como está; sem ela, a simulação decide: campo novo (coluna nova)
+    // exige versão nova; sem campo novo, mantém a versão ativa.
+    const pedida = o.versao === 'nova' ? '2' as const : o.versao === 'manter' ? '0' as const : undefined;
+    const doItem = { ...(o.documentId === undefined ? {} : { documentId: o.documentId }), ...(o.descricao === undefined ? {} : { description: o.descricao }) };
     let previa: ResultadoPushForm | undefined;
-    try { previa = await push({ ...base, dryRun: true, pasta }); }
+    try { previa = await push({ ...base, ...doItem, dryRun: true, pasta, ...(pedida ? { versionOption: pedida } : {}) }); }
     catch (erro) {
       // Só "não existe neste servidor" leva à criação; qualquer outra recusa segue como erro.
       if (!(erro instanceof ErroFluigctl && erro.codigo === 6 && /não existe neste servidor/.test(erro.message))) throw erro;
     }
-    if (!previa) return criarFormulario(pasta, push, base, c);
-    if (previa.camposNovos === undefined) throw new ErroFluigctl('não deu para ler o formulário publicado e saber se há campo novo; escolha a versão pelo terminal (--keep-version ou --new-version)', 2);
+    if (!previa) {
+      if (Object.keys(o).length) throw new ErroFluigctl(`o formulário ${a.pasta} não existe neste servidor: para criá-lo, proponha de novo com --create (e --parent-id <pasta> se os formulários do servidor estiverem em mais de uma pasta)`, 6);
+      return criarFormulario(pasta, push, base, c);
+    }
+    if (pedida) {
+      const versao = pedida === '2' ? 'versão nova (pedida com --new-version)' : 'mantendo a versão ativa (pedido com --keep-version)';
+      const campos = previa.camposNovos?.length ? ` · campo novo: ${previa.camposNovos.join(', ')}` : '';
+      if (c.simular) return `seria atualizado, ${versao} · documentId ${previa.documentId}${campos} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · aviso: ${previa.avisos.join('; ')}` : ''}`;
+      await push({ ...base, ...doItem, dryRun: false, pasta, versionOption: pedida });
+      return `atualizado, ${versao} · documentId ${previa.documentId}`;
+    }
+    if (previa.camposNovos === undefined) throw new ErroFluigctl('não deu para ler o formulário publicado e saber se há campo novo; escolha a versão com --keep-version ou --new-version (no terminal ou na proposta)', 2);
     const nova = previa.camposNovos.length > 0;
     const versao = nova ? `versão nova (campo novo: ${previa.camposNovos.join(', ')})` : 'mantendo a versão ativa (sem campo novo)';
     if (c.simular) return `seria atualizado, ${versao} · documentId ${previa.documentId} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · aviso: ${previa.avisos.join('; ')}` : ''}`;
-    await push({ ...base, dryRun: false, pasta, versionOption: nova ? '2' : '0' });
+    await push({ ...base, ...doItem, dryRun: false, pasta, versionOption: nova ? '2' : '0' });
     return `atualizado, ${versao} · documentId ${previa.documentId}`;
   }
   if (a.tipo === 'widget' || a.tipo === 'layout') {
@@ -299,24 +334,30 @@ async function publicarUm(a: Artefato, c: Contexto, deps: PushDeps): Promise<str
 }
 
 /**
- * Formulário que ainda não existe no servidor. Criar não se corrige por atualização (pasta e persistência), então a pasta de destino é
- * sempre escolhida por quem publica; o dataset (ds<nome>) e a persistência (formulário, a do Studio) seguem o padrão do `push form` e a
- * simulação os mostra.
+ * Formulário que ainda não existe no servidor. Criar não se corrige por atualização (pasta e persistência). Pela tela, a pasta de destino
+ * é sempre escolhida por quem publica, e escolher "form" é a confirmação de criar sem tabela. Pela proposta, valem as flags guardadas
+ * (`--create`, `--parent-id`, `--dataset-name`, `--persistence-type`, `--sem-tabela`, `--description`) com as regras do `push form`:
+ * sem `--parent-id`, a pasta é a dos formulários do servidor (se forem todos numa só). A simulação mostra pasta, dataset e persistência.
  */
 async function criarFormulario(pasta: string, push: typeof pushForm, base: { server: Server; senha: string; prompt: PromptSenha }, c: Contexto): Promise<string> {
-  if (c.pasta === undefined) throw new PedePasta();
-  const destino = await (c.pastas.ler ?? lerPastaFluig)(c.servidor, c.senha, c.pasta);
-  if (!destino) throw new ErroFluigctl(`a pasta ${c.pasta} não existe neste servidor ou não é uma pasta: escolha outra`, 6);
-  const opcoes = { ...base, pasta, create: true, parentId: destino.id, ...(c.novo.dataset ? { datasetName: c.novo.dataset } : {}), ...(c.novo.persistencia ? { persistenceType: c.novo.persistencia } : {}), ...(c.novo.persistencia === 'form' ? { semTabela: true } : {}) };
+  const daProposta = c.opcoes.criar === true;
+  const pai = daProposta ? c.opcoes.pastaPai : c.pasta;
+  if (pai === undefined && !daProposta) throw new PedePasta();
+  const destino = pai === undefined ? undefined : await (c.pastas.ler ?? lerPastaFluig)(c.servidor, c.senha, pai);
+  if (pai !== undefined && !destino) throw new ErroFluigctl(`a pasta ${pai} não existe neste servidor ou não é uma pasta: escolha outra`, 6);
+  const dataset = daProposta ? c.opcoes.nomeDataset : c.novo.dataset;
+  const persistencia = daProposta ? c.opcoes.persistencia : c.novo.persistencia;
+  const semTabela = daProposta ? c.opcoes.semTabela === true : c.novo.persistencia === 'form';
+  const opcoes = { ...base, pasta, create: true, ...(destino ? { parentId: destino.id } : {}), ...(dataset ? { datasetName: dataset } : {}), ...(persistencia ? { persistenceType: persistencia } : {}), ...(semTabela ? { semTabela: true } : {}), ...(daProposta && c.opcoes.descricao ? { description: c.opcoes.descricao } : {}) };
   const previa = await push({ ...opcoes, dryRun: true });
-  const onde = `pasta "${destino.nome}" (${destino.id})${previa.criacao ? `, dataset ${previa.criacao.dataset}, persistência ${previa.criacao.persistencia}` : ''}`;
-  // A escolha de "form" na tela é a confirmação explícita de criar sem tabela (--sem-tabela); o padrão é lista, com tabela no banco.
+  const onde = `${destino ? `pasta "${destino.nome}" (${destino.id})` : `pasta ${previa.criacao?.pasta ?? '?'} (a dos formulários do servidor)`}${previa.criacao ? `, dataset ${previa.criacao.dataset}, persistência ${previa.criacao.persistencia}` : ''}`;
   const aviso = previa.criacao?.persistencia === 'list'
     ? ' · atenção: o tipo lista ainda não foi testado num servidor real; depois de criar, o fluigctl confere que o formulário ficou com tabela e falha se não ficou'
     : previa.criacao?.persistencia === 'form' ? ' · atenção: formulário SEM tabela no banco: consulta por documentid e tablename não funciona e não se corrige depois por atualização' : '';
   if (c.simular) return `seria CRIADO (formulário novo; pasta, dataset e tipo não se corrigem depois por atualização): ${onde} · ${previa.anexos} anexo(s), ${previa.eventos} evento(s)${previa.avisos.length ? ` · ${previa.avisos.join('; ')}` : ''}${aviso}`;
-  await push({ ...opcoes, dryRun: false });
-  return `criado: ${onde}`;
+  const r = await push({ ...opcoes, dryRun: false });
+  const tabela = r.tabela?.conferido ? ` · conferido no servidor: tem tabela (metaListId ${r.tabela.metaListId})` : r.tabela && r.criacao?.persistencia === 'list' && r.avisos.length ? ` · aviso: ${r.avisos.at(-1)}` : '';
+  return `criado${r.documentId === undefined ? '' : ` com documentId ${r.documentId}`}: ${onde}${tabela}`;
 }
 
 /** As pastas de documentos do servidor, uma pasta por vez, com o caminho até ela. `pai` ausente = a raiz. */
