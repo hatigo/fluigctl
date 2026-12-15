@@ -23,6 +23,9 @@ export const USO_JOB = `  fluigctl job ls --server <nome> [--dataset <id>] [--js
   fluigctl job run <jobId> | --dataset <id> --server <nome> [--dry-run]
       dispara o job agora, sem esperar o cron. Com --dataset, o único job de sincronização dele
 
+  fluigctl job reschedule [jobId] --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D] [--dry-run] [--json]
+      cria e confere o novo agendamento antes de apagar o anterior. Se houver vários, informe o ID.
+
   fluigctl job add --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D] [--dry-run]
       agenda a sincronização do dataset (jobType 23); a expressão tem 6 ou 7 campos, ex.: "0 00 02 1/1 * ? *" (02:00 todo dia).
       Sem "Sincronizar com o servidor" ligado no dataset o job é criado e não sincroniza nada: o comando avisa (veja dataset info)
@@ -109,6 +112,51 @@ export async function criarJob(
   return { job: novo, avisos };
 }
 
+// getJobs não devolve o cron antigo. Só retire o job depois de conferir o substituto.
+export async function reagendarJob(
+  o: OpcoesAdmin,
+  j: { datasetId: string; cron: string; descricao?: string | undefined; jobId?: string | undefined },
+  dryRun = false,
+) {
+  const cron = conferirCron(j.cron);
+  const s = await abrirSessao(o);
+  const { datasetId } = j;
+  const { dataset } = await lerDatasetAdmin(s, datasetId);
+  if (!dataset?.serverOffline) throw new ErroFluigctl(`Confira o dataset "${datasetId}" e ligue a sincronização com dataset sync-enable.`, 6);
+  const antes = await listarJobs(s, datasetId);
+  if (!j.jobId && antes.length > 1) throw new ErroFluigctl('Há vários jobs. Informe o ID exato depois de job reschedule.', 6);
+  const atual = j.jobId ? antes.find(x => x.jobId === j.jobId) : antes[0];
+  if (!atual) throw new ErroFluigctl(`Nenhum job correspondente em "${datasetId}". Confira com job ls.`, 3);
+  const descricao = j.descricao || atual.description || `Sincronização de ${datasetId}`;
+  const plano = { datasetId, cron, descricao, anterior: atual.jobId, dryRun };
+  if (dryRun) return { ...plano, novo: null };
+  await confirmProduction(o.server, o.senha, `substituir o job ${atual.jobId} por ${cron}`, o.prompt);
+  const conferir = `Confira com job ls --dataset "${datasetId}" antes de repetir.`;
+  let depois: Job[];
+  try {
+    await adicionarJob(s, { datasetId, cron, descricao });
+    depois = await listarJobs(s, datasetId);
+  } catch (e) {
+    throw new ErroFluigctl(`Não removi o job anterior. ${conferir} ${String(e)}`, 7);
+  }
+  const novos = depois.filter(x => !antes.some(a => a.jobId === x.jobId));
+  const novo = novos[0];
+  if (novos.length !== 1 || !novo?.nextExecution?.trim() || novo.nextExecution.trim() === '-' ||
+      novo.description !== descricao || !depois.some(x => x.jobId === atual.jobId)) {
+    throw new ErroFluigctl(`Troca não confirmada. Não removi nenhum job. ${conferir}`, 7);
+  }
+  try {
+    await apagarJob(s, atual);
+    const fim = await listarJobs(s, datasetId);
+    if (fim.some(x => x.jobId === atual.jobId) || !fim.some(x => x.jobId === novo.jobId)) {
+      throw new Error('A lista final não confirmou a troca.');
+    }
+  } catch (e) {
+    throw new ErroFluigctl(`Novo job "${novo.jobId}" criado. O anterior "${atual.jobId}" pode continuar ativo. ${conferir} ${String(e)}`, 7);
+  }
+  return { ...plano, novo };
+}
+
 export async function excluirJob(
   o: OpcoesAdmin,
   alvo: { jobId?: string | undefined; datasetId?: string | undefined },
@@ -139,7 +187,7 @@ export async function comandoJob(argv: string[]): Promise<void> {
       'dry-run': { type: 'boolean', default: false },
     },
   });
-  if (!values.server || !['ls', 'run', 'add', 'delete'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
+  if (!values.server || !['ls', 'run', 'add', 'reschedule', 'delete'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
   const servidor = resolveServer(loadConfig(), values.server);
   const o: OpcoesAdmin = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword };
   const alvo = `${values.server} (${serverUrl(servidor)})`;
@@ -156,6 +204,16 @@ export async function comandoJob(argv: string[]): Promise<void> {
     const montar = (cs: string[]) => cs.map((c, i) => c.padEnd(larguras[i]!)).join('  ').trimEnd();
     console.log([montar(cabeca), montar(larguras.map((n) => '-'.repeat(n))), ...linhas.map(montar)].join('\n'));
     console.log(`\n${jobs.length} job(s)`);
+    return;
+  }
+
+  if (sub === 'reschedule') {
+    if (positionals.length > 1 || !values.dataset || !values.cron || positionals[0] === '') throw new ErroFluigctl(uso, 2);
+    const r = await reagendarJob(o, { datasetId: values.dataset, cron: values.cron, descricao: values.description, jobId: positionals[0] }, dry);
+    if (saidaJson()) return emitirJson(r);
+    console.log(t(r.novo
+      ? `Job "${r.anterior}" substituído por "${r.novo.jobId}" em ${alvo}. Próxima execução ${r.novo.nextExecution}.`
+      : `[dry-run] Criaria "${r.descricao}" com "${r.cron}" em ${alvo} e apagaria "${r.anterior}" após conferir o novo job.`));
     return;
   }
 

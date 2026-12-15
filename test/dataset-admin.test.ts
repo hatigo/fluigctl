@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fakeFluig, type Requisicao, type RotaResposta } from './helpers/fake-fluig.js';
 import {
   apagarDataset,
+  sincronizarDataset,
   conferirRascunho,
   estruturaDoDataset,
   historicoDoDataset,
@@ -16,7 +17,7 @@ import {
   restaurarDataset,
   type OpcoesAdmin,
 } from '../src/commands/dataset-admin.js';
-import { conferirCron, criarJob, dispararJob, excluirJob, listarJobsDoServidor } from '../src/commands/job.js';
+import { conferirCron, reagendarJob, criarJob, dispararJob, excluirJob, listarJobsDoServidor } from '../src/commands/job.js';
 import { pushDataset } from '../src/commands/push-dataset.js';
 import { efeitoDoComando } from '../src/diario.js';
 import type { Server } from '../src/config.js';
@@ -70,6 +71,17 @@ async function ambiente(t: test.TestContext, extra: Partial<Server> = {}) {
   const q = (req: Requisicao) => new URL(req.url, 'http://x').searchParams;
   const rotas: Record<string, RotaResposta | ((req: Requisicao) => RotaResposta)> = {
     '/portal/api/servlet/login.do': { headers: { 'set-cookie': 'JSESSIONID=abc; Path=/' } },
+    '/api/public/ecm/dataset/editable': comFalha('editable', req => {
+      const datasetId = q(req).get('datasetIds')!;
+      return json({ content: [{ datasetId, serverOffline: e.datasets.get(datasetId)?.serverOffline, datasetImpl: 'script' }] });
+    }),
+    '/ecm/api/rest/ecm/dataset/updateServerSync': comFalha('updateServerSync', req => {
+      const d = JSON.parse(req.body);
+      e.datasets.get(d.datasetId)!.serverOffline = d.serverOffline;
+      return json({ content: true });
+    }),
+    '/ecm/api/rest/ecm/dataset/datasetSync': comFalha('datasetSync', () => json({ content: true })),
+    '/ecm/api/rest/ecm/dataset/resetCache': json({ content: true }),
     '/dataset/api/v1/datasets': (req) => {
       const p = q(req);
       const tipos = p.getAll('type');
@@ -298,7 +310,7 @@ test('job run e delete: o jobType vem da listagem; pelo dataset só quando há u
   assert.equal((await dispararJob(a.o, { datasetId: 'ds_sync' }, true)).jobTypeInt, 23);
   assert.equal(a.escritas().length, 0);
   await dispararJob(a.o, { jobId: 'CleanAllNotifications_1' });
-  assert.deepEqual(JSON.parse(a.escritas()[0]!.body), { jobId: 'CleanAllNotifications_1', jobType: 20 });
+  assert.deepEqual(JSON.parse(a.escritas()[0]!.body), ['CleanAllNotifications_1']);
   a.e.jobs.push({ ...a.e.jobs[1]!, jobId: 'datasetId:ds_syncFri Oct 30 10:00:00 BOT 2026' });
   await assert.rejects(dispararJob(a.o, { datasetId: 'ds_sync' }), (e: Error) => codigo(6)(e) && /2 jobs/.test(e.message));
   a.e.jobs.pop();
@@ -338,6 +350,64 @@ test('push dataset avisa quando há rascunho no servidor, e um Fluig sem a rota 
 });
 
 test('diário: as escritas novas contam como escrita no servidor, as leituras não', () => {
-  for (const c of ['dataset restore', 'dataset enable', 'dataset disable', 'dataset delete', 'job run', 'job add', 'job delete']) assert.equal(efeitoDoComando(c), 'servidor', c);
+  for (const c of ['dataset sync', 'dataset sync-enable', 'dataset sync-disable', 'dataset sync-reset', 'dataset restore', 'dataset enable', 'dataset disable', 'dataset delete', 'job run', 'job reschedule', 'job add', 'job delete']) assert.equal(efeitoDoComando(c), 'servidor', c);
   for (const c of ['dataset ls', 'dataset structure', 'dataset info', 'dataset history', 'dataset draft-check', 'job ls']) assert.equal(efeitoDoComando(c), 'leitura', c);
+});
+
+test('sync usa o cadastro exato, preserva o script e exige confirmação para limpar', async t => {
+  const a = await ambiente(t);
+  const id = 'ds_sync';
+  await sincronizarDataset(a.o, id, 'sync', true, false);
+  await assert.rejects(sincronizarDataset(a.o, id, 'sync-reset', false, false), codigo(2));
+  await assert.rejects(sincronizarDataset(a.o, id, 'sync-disable', false, false), codigo(2));
+  await sincronizarDataset(a.o, id, 'sync-enable', false, false);
+  assert.equal(a.escritas().length, 0);
+  await sincronizarDataset(a.o, id, 'sync', false, false);
+  await sincronizarDataset(a.o, id, 'sync-reset', false, true);
+  await sincronizarDataset(a.o, id, 'sync-disable', false, true);
+  await assert.rejects(sincronizarDataset(a.o, id, 'sync', false, false), codigo(6));
+  await sincronizarDataset(a.o, id, 'sync-enable', false, false);
+  const d = { datasetId: id, serverOffline: true, datasetImpl: 'script' };
+  assert.deepEqual(a.escritas().map(r => JSON.parse(r.body)), [{ datasetId: id }, d, { ...d, serverOffline: false }, d]);
+  a.e.falhas.set('datasetSync', json({ content: 'ERROR' }));
+  await assert.rejects(sincronizarDataset(a.o, id, 'sync', false, false), codigo(7));
+  a.e.falhas.set('editable', json({ content: [{ ...d, datasetId: 'outro' }] }));
+  await assert.rejects(sincronizarDataset(a.o, id, 'sync', false, false), codigo(7));
+});
+
+test('sync em produção recusa senha incorreta antes de escrever', async t => {
+  const a = await ambiente(t, { prod: true });
+  await assert.rejects(sincronizarDataset({ ...a.o, prompt: async () => 'errada' }, 'ds_sync', 'sync', false, false), /senha/i);
+  assert.equal(a.escritas().length, 0);
+});
+
+test('reschedule mantém o cache, troca só o job escolhido e preserva a descrição', async t => {
+  const a = await ambiente(t);
+  const j = { datasetId: 'ds_sync', cron: '0 0 2 * * ?' };
+  const atual = a.e.jobs[1]!;
+  await reagendarJob(a.o, j, true);
+  await assert.rejects(reagendarJob(a.o, { ...j, cron: 'invalid' }), codigo(2));
+  await assert.rejects(reagendarJob(a.o, { ...j, jobId: a.e.jobs[0]!.jobId }), codigo(3));
+  a.e.jobs.push({ ...atual, jobId: 'ds_sync' });
+  await assert.rejects(reagendarJob(a.o, j), codigo(6));
+  assert.equal(a.escritas().length, 0);
+  const r = await reagendarJob(a.o, { ...j, jobId: atual.jobId });
+  assert.equal(r.novo?.description, atual.description);
+  assert.deepEqual(a.escritas().map(x => x.method), ['POST', 'DELETE']);
+  assert.equal(JSON.parse(a.escritas()[0]!.body).expression, j.cron);
+  assert.deepEqual(a.e.jobs.slice(1).map(x => x.jobId), ['ds_sync', r.novo?.jobId]);
+});
+
+test('reschedule preserva o anterior se a criação falhar e avisa sobre duplicação se a exclusão falhar', async t => {
+  const a = await ambiente(t);
+  const j = { datasetId: 'ds_sync', cron: '0 0 2 * * ?' };
+  a.e.falhas.set('addJob', json({ content: 'ERROR' }));
+  await assert.rejects(reagendarJob(a.o, j), /Não removi/);
+  a.e.falhas.set('addJob', json({ content: 'OK' }));
+  await assert.rejects(reagendarJob(a.o, j), /Não removi/);
+  assert.equal(a.escritas().length, 2);
+  a.e.falhas.delete('addJob');
+  a.e.falhas.set('deleteJob', json({ content: 'ERROR' }));
+  await assert.rejects(reagendarJob(a.o, j), /pode continuar ativo/);
+  assert.equal(a.e.jobs.length, 3);
 });

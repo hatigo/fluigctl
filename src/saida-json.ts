@@ -11,7 +11,8 @@ export const COMANDOS_COM_JSON_GERAL = new Set([
   'push dataset', 'push form', 'push process', 'push diagram', 'push event', 'push mechanism', 'push widget', 'push layout',
   'pull dataset', 'pull form', 'pull process', 'pull diagram', 'pull widget', 'pull event', 'pull mechanism',
   'user ls', 'user show', 'user groups', 'user roles', 'role ls', 'role show', 'role users', 'replacement ls', 'replacement show',
-  'dataset ls', 'dataset structure', 'dataset info', 'dataset history', 'dataset draft-check', 'job ls',
+  'dataset sync', 'dataset sync-enable', 'dataset sync-disable', 'dataset sync-reset',
+  'dataset ls', 'dataset structure', 'dataset info', 'dataset history', 'dataset draft-check', 'job ls', 'job reschedule',
 ]);
 
 export const saidaJson = (): boolean => estado.json;

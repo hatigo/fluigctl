@@ -106,7 +106,7 @@ O relatório completo, com tarefas, defeitos, método e limitações, está em
 | `process states` / `withdraw` / `delete-version` / `convert-requests` / `error-log` / `deadline` (quem recebe cada etapa, retirar e apagar versão, converter solicitações abertas de versão, log de erro do motor e prazo em horário útil) | pronto; leitura conferida no homolog do Sebrae AM (`states`, `deadline` e o plano do `convert-requests`); as escritas só contra o Fluig de mentira |
 | `dataset run` (roda um dataset no servidor e mostra as linhas; o fluigctl só consulta, mas o script do dataset roda) | pronto |
 | `form fields` e `form records ls` / `show` / `create` / `update` / `delete` / `copy` (registros de formulário sem BPM, com linhas pai-filho; `request show --form` mostra as tabelas pai-filho; `propose form records copy` leva a produção) | pronto; leitura conferida no homolog do Sebrae AM (formulário 118989, tabela `dadosrateio`) e no da Doisa (999503, tabela `opcoes`); as escritas só contra o Fluig de mentira dos testes |
-| `dataset ls` / `structure` / `info` / `history` / `draft-check` / `restore` / `enable` / `disable` / `delete` e `job ls` / `run` / `add` / `delete` (a tela Datasets e o Agendador de Tarefas pelo terminal) | pronto; as leituras conferidas no homolog do Sebrae AM, as escritas só contra o Fluig de mentira dos testes |
+| `dataset ls` / `structure` / `info` / `history` / `draft-check` / `restore` / `enable` / `disable` / `delete` / `sync` / `sync-enable` / `sync-disable` / `sync-reset` e `job ls` / `run` / `add` / `reschedule` / `delete` (a tela Datasets e o Agendador de Tarefas pelo terminal) | pronto; as leituras conferidas no homolog do Sebrae AM, as escritas só contra o Fluig de mentira dos testes |
 | `request start` / `show` / `move` / `cancel` (solicitações sem a tela do Fluig) | pronto, conferido no localdev com a contratação: recuperação, laço de aprovação e reprovação |
 | `request start --to/--assignee/--no-send`, `move --assignee` e `request clone` (cópia de uma solicitação, com as linhas pai-filho, na etapa e com o responsável que se quer) | pronto; o clone conferido no homolog do Sebrae AM (37320 → 37356 na etapa 22 com `Pool:Group:UCOF`, depois cancelada). O `--no-send` (SOAP `startProcess` com `completeTask=false`) só nos testes |
 | `request attachments` / `observations` / `observe` (anexos e observações sem a tela) | pronto; `observe` (SOAP `setTasksComments`) e `observations` conferidos no homolog do Sebrae AM; download só nos testes |
@@ -347,14 +347,27 @@ fluigctl job add --dataset dsSincronizaRM --cron "0 00 02 1/1 * ? *" --server hm
 fluigctl job run --dataset dsSincronizaRM --server hml
 ```
 
-O que a tela Datasets e o Agendador de Tarefas do painel fazem, pelas mesmas rotas internas que elas usam (não documentadas pela
-TOTVS; vieram do fluig-mcp). As escritas (`restore`, `enable`, `disable`, `delete`, `job run|add|delete`) têm `--dry-run`, passam pelo
-porteiro de produção e são conferidas relendo o servidor. O que já se aprendeu apanhando está no código:
+### Trocar o horário da sincronização
 
-- **Agendar um dataset são duas coisas:** "Sincronizar com o servidor" (`serverOffline`) ligado no dataset **e** um job de
-  sincronização (tipo 23) no Quartz. `dataset info` mostra as duas e avisa quando só uma existe; `job add` cria só o job e avisa se
-  falta a outra (ela se liga na tela `/portal/p/1/datasetsync?datasetId=<id>`).
-- **`job run` e `job delete` pegam o tipo do job da listagem.** Sem o tipo o servidor responde `NullPointerException`. O id de um
+```sh
+fluigctl job ls --dataset dsSincronizaRM --server hml
+fluigctl job reschedule --dataset dsSincronizaRM --cron "0 0 2 * * ?" --server hml --dry-run
+fluigctl dataset info dsSincronizaRM --server hml
+```
+
+O exemplo simula uma execução diária às 2h no relógio do servidor. Remova `--dry-run` para aplicar.
+Se houver vários jobs, passe o ID entre aspas depois de `reschedule`. A descrição é mantida por padrão.
+O Fluig não informa a expressão antiga. O comando cria o novo job, confere a próxima execução e só então exclui o anterior.
+Por alguns instantes os dois podem rodar. Evite trocar perto do horário de execução. Se houver erro, confira `job ls` antes de repetir.
+
+- `dataset sync-enable` liga o cache. Use `job add` para o primeiro agendamento.
+- `dataset sync` pede uma execução imediata. Confira o resultado com `dataset info`.
+- `job delete --dataset <id>` remove só o agendamento. O cache permanece.
+- `dataset sync-reset` e `dataset sync-disable` apagam o cache e exigem `--clear-cache`. O segundo também desliga a sincronização.
+  Os comandos de sincronização aceitam `<id> --server <nome> --dry-run --json`. Em produção a escrita exige senha no terminal.
+- O painel usa rotas internas. Confira `fluigctl api show dataset-sync` e a [API antiga da TOTVS](https://api.fluig.com/old/resource_DatasetServiceRest.html).
+  A API pública recomenda `POST /api/public/ecm/dataset/{datasetId}/synchronize` no lugar de `synchronizeDataset`.
+- `job run` envia uma lista de IDs. `job delete` inclui o tipo obtido na listagem. O ID de um
   job tem espaços (`"datasetId:dsXThu Oct 29 15:58:15 BOT 2026"`): ponha entre aspas, ou use `--dataset <id>` quando há um só.
 - **O filtro por dataset é do fluigctl.** O da rota acha só o id `datasetId:<id><data>`; no homolog do AM há job de sincronização
   cujo id é só o nome do dataset.

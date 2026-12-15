@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig, resolvePassword, resolveServer, serverUrl, type Server } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import {
+  ACOES_SYNC, cadastroSync, enviarSync, type AcaoSync,
   lerDatasetAdmin,
   lerEstrutura,
   lerHistorico,
@@ -34,7 +35,7 @@ import { gravaBackup } from './push-dataset.js';
  * porteiro de produção e são conferidas relendo o servidor.
  */
 
-export const SUBCOMANDOS_DATASET_ADMIN = ['ls', 'structure', 'info', 'history', 'draft-check', 'restore', 'enable', 'disable', 'delete'];
+export const SUBCOMANDOS_DATASET_ADMIN = [...ACOES_SYNC, 'ls', 'structure', 'info', 'history', 'draft-check', 'restore', 'enable', 'disable', 'delete'];
 
 export const USO_DATASET_ADMIN = `  fluigctl dataset ls --server <nome> [--search texto] [--type custom|generated|builtin] [--json]
       os datasets do servidor como a tela Datasets mostra: id, tipo, ativo, sincronização no servidor e descrição.
@@ -58,6 +59,11 @@ export const USO_DATASET_ADMIN = `  fluigctl dataset ls --server <nome> [--searc
   fluigctl dataset restore <id> --version N --server <nome> [--discard-draft] [--dry-run]
       volta o código para a versão N do histórico; a atual continua no histórico e ganha cópia local antes. Recusa se houver
       rascunho, a não ser com --discard-draft
+
+  fluigctl dataset sync|sync-enable <id> --server <nome> [--dry-run]
+      sync pede uma execução agora. sync-enable liga o cache no servidor sem criar um job.
+  fluigctl dataset sync-disable|sync-reset <id> --server <nome> --clear-cache [--dry-run]
+      ambos apagam o cache. sync-disable também desliga a sincronização.
 
   fluigctl dataset enable|disable <id> --server <nome> [--dry-run]
       ativa ou desativa (lógico: o dataset fica, com active=false). Não mexe no agendamento
@@ -380,6 +386,22 @@ function tabela(cabeca: string[], linhas: string[][]): string {
 
 const t = (v: unknown) => semControle(String(v ?? ''));
 
+export async function sincronizarDataset(o: OpcoesAdmin, id: string, acao: AcaoSync, dryRun: boolean, limpar: boolean) {
+  const apaga = acao === 'sync-reset' || acao === 'sync-disable';
+  if (apaga && !dryRun && !limpar) throw new ErroFluigctl('Esta ação apaga o cache do servidor. Confirme com --clear-cache.', 2);
+  const s = await abrirSessao(o);
+  const d = await cadastroSync(s, id);
+  if ((acao === 'sync' || acao === 'sync-reset') && !d.serverOffline) {
+    throw new ErroFluigctl('Sincronização desligada. Use dataset sync-enable primeiro.', 6);
+  }
+  const igual = (acao === 'sync-enable' && d.serverOffline) || (acao === 'sync-disable' && !d.serverOffline);
+  if (!dryRun && !igual) {
+    await confirmProduction(o.server, o.senha, `${acao} ${id}${apaga ? ' e APAGAR o cache' : ''}`, o.prompt);
+    await enviarSync(s, d, acao);
+  }
+  return { id, acao, dryRun, enviado: !dryRun && !igual, semMudanca: igual, apagaCache: apaga && !igual };
+}
+
 export async function comandoDatasetAdmin(argv: string[]): Promise<void> {
   const sub = argv[0]!;
   const { values, positionals } = parseArgs({
@@ -393,6 +415,7 @@ export async function comandoDatasetAdmin(argv: string[]): Promise<void> {
       version: { type: 'string' },
       source: { type: 'boolean', default: false },
       'allow-run': { type: 'boolean', default: false },
+      'clear-cache': { type: 'boolean', default: false },
       'discard-draft': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
     },
@@ -411,6 +434,14 @@ export async function comandoDatasetAdmin(argv: string[]): Promise<void> {
   const alvo = `${values.server} (${serverUrl(servidor)})`;
   const dry = values['dry-run'];
 
+  const acao = ACOES_SYNC.find(a => a === sub);
+  if (acao) {
+    const r = await sincronizarDataset(o, id!, acao, dry, values['clear-cache']);
+    if (saidaJson()) return emitirJson(r);
+    const estado = r.semMudanca ? 'sem mudança' : dry ? 'simulação' : 'pedido enviado';
+    console.log(t(`${acao} ${id} em ${alvo}: ${estado}${r.apagaCache ? ' (apaga o cache)' : ''}`));
+    return;
+  }
   if (sub === 'ls') {
     let tipo: TipoDataset | undefined;
     if (values.type !== undefined) {
