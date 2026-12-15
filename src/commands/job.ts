@@ -24,6 +24,9 @@ export const USO_JOB = `  fluigctl job ls --server <nome> [--dataset <id>] [--js
   fluigctl job run <jobId> | --dataset <id> --server <nome> [--dry-run]
       dispara o job agora, sem esperar o cron. Com --dataset, o único job de sincronização dele
 
+  fluigctl job reschedule-batch <arquivo.json> --server <nome> [--dry-run]
+      troca jobs pelo ID exato com uma confirmação. Informe datasetId, jobId, hora e intervaloMin por item.
+
   fluigctl job reschedule [jobId] --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D] [--dry-run] [--json]
       cria e confere o novo agendamento antes de apagar o anterior. Se houver vários, informe o ID.
 
@@ -135,6 +138,15 @@ export async function reagendarJob(
   const plano = { datasetId, cron, descricao, anterior: atual.jobId, dryRun };
   if (dryRun) return { ...plano, novo: null };
   await confirmProduction(o.server, o.senha, `substituir o job ${atual.jobId} por ${cron}`, o.prompt);
+  const novo = await substituirJob(s, antes, atual, { datasetId, cron, descricao });
+  return { ...plano, novo };
+}
+
+async function substituirJob(
+  s: Sessao, antes: Job[], atual: Job,
+  { datasetId, cron, descricao }: { datasetId: string; cron: string; descricao: string },
+  troca?: Troca,
+) {
   const conferir = `Confira com job ls --dataset "${datasetId}" antes de repetir.`;
   let depois: Job[];
   try {
@@ -146,19 +158,91 @@ export async function reagendarJob(
   const novos = depois.filter(x => !antes.some(a => a.jobId === x.jobId));
   const novo = novos[0];
   if (novos.length !== 1 || !novo?.nextExecution?.trim() || novo.nextExecution.trim() === '-' ||
+      (troca && (!horarioCompativel(novo, troca) || depois.length !== 2)) ||
       novo.description !== descricao || !depois.some(x => x.jobId === atual.jobId)) {
     throw new ErroFluigctl(`Troca não confirmada. Não removi nenhum job. ${conferir}`, 7);
   }
   try {
     await apagarJob(s, atual);
     const fim = await listarJobs(s, datasetId);
-    if (fim.some(x => x.jobId === atual.jobId) || !fim.some(x => x.jobId === novo.jobId)) {
+    if ((troca && fim.length !== 1) || fim.some(x => x.jobId === atual.jobId) || !fim.some(x => x.jobId === novo.jobId)) {
       throw new Error('A lista final não confirmou a troca.');
     }
   } catch (e) {
     throw new ErroFluigctl(`Novo job "${novo.jobId}" criado. O anterior "${atual.jobId}" pode continuar ativo. ${conferir} ${String(e)}`, 7);
   }
-  return { ...plano, novo };
+  return novo;
+}
+
+interface Troca {
+  datasetId: string;
+  jobId: string;
+  hora: string;
+  intervaloMin: number;
+}
+
+function minutos(hora: string) {
+  return Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3));
+}
+
+function horarioCompativel(j: Job, p: Troca) {
+  const h = j.nextExecution?.trim().match(/(?:^|\s)([01]\d:[0-5]\d|2[0-3]:[0-5]\d)(?::00)?$/)?.[1];
+  return !!h && minutos(h) % p.intervaloMin === minutos(p.hora);
+}
+
+function lerTrocas(texto: string) {
+  let itens: unknown;
+  try { itens = JSON.parse(texto); } catch { throw new ErroFluigctl('Arquivo de trocas com JSON inválido.', 2); }
+  if (!Array.isArray(itens) || !itens.length) throw new ErroFluigctl('Informe uma lista de trocas.', 2);
+  const ids = new Set<string>();
+  return itens.map((p: Troca, n) => {
+    if (!p || typeof p.datasetId !== 'string' || !/^[\w.-]+$/.test(p.datasetId) ||
+        typeof p.jobId !== 'string' || !p.jobId.trim() || typeof p.hora !== 'string' ||
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(p.hora) || !Number.isInteger(p.intervaloMin) ||
+        p.intervaloMin < 1 || minutos(p.hora) >= p.intervaloMin ||
+        (60 % p.intervaloMin !== 0 && (p.intervaloMin % 60 !== 0 || 1440 % p.intervaloMin !== 0)) ||
+        ids.has(p.datasetId)) throw new ErroFluigctl(`Troca inválida ou repetida na posição ${n + 1}.`, 2);
+    ids.add(p.datasetId);
+    const minuto = minutos(p.hora) % 60;
+    const h = Math.floor(minutos(p.hora) / 60);
+    const cron = p.intervaloMin < 60 ? `0 ${minuto}/${p.intervaloMin} * * * ?`
+      : p.intervaloMin === 1440 ? `0 ${minuto} ${h} * * ?` : `0 ${minuto} ${h}/${p.intervaloMin / 60} * * ?`;
+    return { ...p, cron };
+  });
+}
+
+export async function reagendarLote(o: OpcoesAdmin, texto: string, dryRun: boolean) {
+  const plano = lerTrocas(texto);
+  const s = await abrirSessao(o);
+  const jobs = await listarJobs(s);
+  const ativos = new Set((await listarDatasetsAdmin(s)).filter(d => d.active && d.serverOffline).map(d => d.datasetId));
+  const pendentes = plano.filter(p => {
+    const candidatos = jobs.filter(j => jobDoDataset(j, p.datasetId));
+    const atual = candidatos[0];
+    if (!ativos.has(p.datasetId) || candidatos.length !== 1 || !atual) {
+      throw new ErroFluigctl(`Confira a sincronização e o job único de ${p.datasetId}.`, 6);
+    }
+    if (atual.jobId === p.jobId) return true;
+    if (horarioCompativel(atual, p)) return false;
+    throw new ErroFluigctl(`Job de ${p.datasetId} mudou desde a montagem do lote.`, 6);
+  });
+  const resumo = pendentes.map(p => `${p.datasetId} → ${p.hora} ${p.intervaloMin === 1440 ? 'diariamente' : 'a cada ' + p.intervaloMin + ' min'}`).join('\n');
+  const pulados = plano.length - pendentes.length;
+  if (dryRun || !pendentes.length) return { resumo, pulados, trocados: 0 };
+  await confirmProduction(o.server, o.senha, `substituir ${pendentes.length} agendamentos, excluindo os jobs anteriores\n${resumo}`, o.prompt);
+  let trocados = 0;
+  for (const p of pendentes) {
+    const antes = await listarJobs(s, p.datasetId);
+    const atual = antes[0];
+    if (antes.length !== 1 || !atual || atual.jobId !== p.jobId) {
+      throw new ErroFluigctl(`Job de ${p.datasetId} mudou durante o lote. Confira job ls.`, 6);
+    }
+    const descricao = atual.description || `Sincronização de ${p.datasetId}`;
+    const novo = await substituirJob(s, antes, atual, { datasetId: p.datasetId, cron: p.cron, descricao }, p);
+    trocados++;
+    console.log(semControle(`${trocados}/${pendentes.length} ${p.datasetId} · próxima ${novo.nextExecution}`));
+  }
+  return { resumo, pulados, trocados };
 }
 
 export async function excluirJob(
@@ -243,18 +327,25 @@ export async function comandoJob(argv: string[]): Promise<void> {
       'dry-run': { type: 'boolean', default: false },
     },
   });
-  if (!values.server || !['ls', 'run', 'add', 'add-batch', 'reschedule', 'delete'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
+  if (!values.server || !['ls', 'run', 'add', 'add-batch', 'reschedule-batch', 'reschedule', 'delete'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
   const servidor = resolveServer(loadConfig(), values.server);
   const o: OpcoesAdmin = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword };
   const alvo = `${values.server} (${serverUrl(servidor)})`;
   const dry = values['dry-run'];
   const t = (v: unknown) => semControle(String(v ?? ''));
 
-  if (sub === 'add-batch') {
+  if (sub === 'add-batch' || sub === 'reschedule-batch') {
     if (positionals.length !== 1 || values.dataset !== undefined || values.cron !== undefined || values.description !== undefined) {
       throw new ErroFluigctl(uso, 2);
     }
-    const lote = await criarJobsDiarios(o, readFileSync(positionals[0]!, 'utf8'), dry);
+    const texto = readFileSync(positionals[0]!, 'utf8');
+    if (sub === 'reschedule-batch') {
+      const r = await reagendarLote(o, texto, dry);
+      if (dry) console.log(`[dry-run] Trocas pendentes em ${alvo}\n${r.resumo || 'Nenhuma'}`);
+      console.log(`Trocados: ${r.trocados}. Preservados com outro ID e horário compatível: ${r.pulados}.`);
+      return;
+    }
+    const lote = await criarJobsDiarios(o, texto, dry);
     if (dry) console.log(`[dry-run] Jobs diários pendentes em ${alvo}\n${lote.resumo || 'Nenhum'}`);
     console.log(`Criados: ${lote.criados}. Já existentes: ${lote.existentes}.`);
     return;

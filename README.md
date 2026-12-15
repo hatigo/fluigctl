@@ -354,6 +354,21 @@ Confira com `fluigctl job add-batch horarios.txt --server hml --dry-run`. Para a
 Em produção, o terminal mostra os horários pendentes e pede a senha uma vez para aquele lote.
 O comando preserva jobs existentes, mesmo com horários diferentes. Se falhar, confira `job ls` e repita o lote para criar os que faltam.
 
+### Trocar vários agendamentos
+
+Use `fluigctl job reschedule-batch horarios.json --server hml --dry-run`. O arquivo é uma lista JSON como esta.
+
+```json
+[
+  {"datasetId":"dsExemplo","jobId":"dsExemplo","hora":"00:01","intervaloMin":3}
+]
+```
+
+Copie o ID exato de `job ls`. Use 1440 para uma execução diária. Para repetições, informe o primeiro horário do dia.
+O exemplo dispara nos minutos 01, 04, 07 e assim por diante. Use intervalos que dividam a hora ou horas inteiras que dividam o dia.
+Sem `--dry-run`, uma confirmação autoriza o lote em produção. Cada troca confere o próximo horário antes de excluir o job anterior.
+Se a troca parar, confira `job ls`. Dois jobs podem estar ativos. Ao repetir, o comando preserva um job com ID diferente e próximo horário compatível. A listagem não confirma a regra completa.
+
 ### Trocar o horário da sincronização
 
 ```sh
