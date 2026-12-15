@@ -17,7 +17,7 @@ import {
   restaurarDataset,
   type OpcoesAdmin,
 } from '../src/commands/dataset-admin.js';
-import { conferirCron, reagendarJob, criarJob, dispararJob, excluirJob, listarJobsDoServidor } from '../src/commands/job.js';
+import { conferirCron, criarJobsDiarios, reagendarJob, criarJob, dispararJob, excluirJob, listarJobsDoServidor } from '../src/commands/job.js';
 import { pushDataset } from '../src/commands/push-dataset.js';
 import { efeitoDoComando } from '../src/diario.js';
 import type { Server } from '../src/config.js';
@@ -350,7 +350,7 @@ test('push dataset avisa quando há rascunho no servidor, e um Fluig sem a rota 
 });
 
 test('diário: as escritas novas contam como escrita no servidor, as leituras não', () => {
-  for (const c of ['dataset sync', 'dataset sync-enable', 'dataset sync-disable', 'dataset sync-reset', 'dataset restore', 'dataset enable', 'dataset disable', 'dataset delete', 'job run', 'job reschedule', 'job add', 'job delete']) assert.equal(efeitoDoComando(c), 'servidor', c);
+  for (const c of ['dataset sync', 'dataset sync-enable', 'dataset sync-disable', 'dataset sync-reset', 'dataset restore', 'dataset enable', 'dataset disable', 'dataset delete', 'job run', 'job add-batch', 'job reschedule', 'job add', 'job delete']) assert.equal(efeitoDoComando(c), 'servidor', c);
   for (const c of ['dataset ls', 'dataset structure', 'dataset info', 'dataset history', 'dataset draft-check', 'job ls']) assert.equal(efeitoDoComando(c), 'leitura', c);
 });
 
@@ -410,4 +410,32 @@ test('reschedule preserva o anterior se a criação falhar e avisa sobre duplica
   a.e.falhas.set('deleteJob', json({ content: 'ERROR' }));
   await assert.rejects(reagendarJob(a.o, j), /pode continuar ativo/);
   assert.equal(a.e.jobs.length, 3);
+});
+
+test('job add-batch confirma apenas os pendentes uma vez e pode ser retomado', async t => {
+  const a = await ambiente(t, { prod: true });
+  for (const id of ['dsA', 'dsB']) a.e.datasets.set(id, { ...a.e.datasets.get('ds_sync')! });
+  const plano = '02:00 dsA\n03:00 ds_sync\n02:00 dsB';
+  const prompts: string[] = [];
+  const o = { ...a.o, prompt: async (msg: string) => { prompts.push(msg); return 'senha'; } };
+  await criarJobsDiarios(o, plano, true);
+  assert.equal(prompts.length, 0);
+  assert.equal(a.escritas().length, 0);
+  const r = await criarJobsDiarios(o, plano, false);
+  assert.equal(r.criados, 2);
+  assert.equal(r.existentes, 1);
+  assert.match(prompts[0]!, /02:00 dsA\n02:00 dsB/);
+  assert.doesNotMatch(prompts[0]!, /ds_sync/);
+  assert.equal((await criarJobsDiarios(o, plano, false)).existentes, 3);
+  assert.equal(prompts.length, 1);
+  assert.equal(a.escritas().length, 2);
+});
+
+test('job add-batch valida o lote inteiro e exige senha correta antes de escrever', async t => {
+  const a = await ambiente(t, { prod: true });
+  a.e.datasets.set('dsA', { ...a.e.datasets.get('ds_sync')! });
+  for (const plano of ['', '24:00 dsA', '02:00 dsA\n03:00 dsA']) await assert.rejects(criarJobsDiarios(a.o, plano, false), codigo(2));
+  await assert.rejects(criarJobsDiarios(a.o, '02:00 dsA\n03:00 ds_tpSol', false), codigo(6));
+  await assert.rejects(criarJobsDiarios({ ...a.o, prompt: async () => 'errada' }, '02:00 dsA', false), codigo(5));
+  assert.equal(a.escritas().length, 0);
 });

@@ -347,6 +347,13 @@ fluigctl job add --dataset dsSincronizaRM --cron "0 00 02 1/1 * ? *" --server hm
 fluigctl job run --dataset dsSincronizaRM --server hml
 ```
 
+### Criar agendamentos diários em lote
+
+Use um arquivo de texto com uma linha por dataset, por exemplo `02:15 dsExemplo`.
+Confira com `fluigctl job add-batch horarios.txt --server hml --dry-run`. Para aplicar, remova `--dry-run`.
+Em produção, o terminal mostra os horários pendentes e pede a senha uma vez para aquele lote.
+O comando preserva jobs existentes, mesmo com horários diferentes. Se falhar, confira `job ls` e repita o lote para criar os que faltam.
+
 ### Trocar o horário da sincronização
 
 ```sh

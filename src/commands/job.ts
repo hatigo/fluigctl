@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 import { loadConfig, resolvePassword, resolveServer, serverUrl } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
-import { adicionarJob, apagarJob, JOB_SINCRONIZACAO_DE_DATASET, lerDatasetAdmin, listarJobs, rodarJob, type Job, type Sessao } from '../fluig/dataset-admin-rest.js';
+import { adicionarJob, apagarJob, JOB_SINCRONIZACAO_DE_DATASET, jobDoDataset, listarDatasetsAdmin, lerDatasetAdmin, listarJobs, rodarJob, type Job, type Sessao } from '../fluig/dataset-admin-rest.js';
 import { login } from '../fluig/session.js';
 import { confirmProduction } from '../guard.js';
 import { promptPassword } from '../prompt.js';
@@ -25,6 +26,9 @@ export const USO_JOB = `  fluigctl job ls --server <nome> [--dataset <id>] [--js
 
   fluigctl job reschedule [jobId] --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D] [--dry-run] [--json]
       cria e confere o novo agendamento antes de apagar o anterior. Se houver vários, informe o ID.
+
+  fluigctl job add-batch <arquivo> --server <nome> [--dry-run]
+      um horário diário e um dataset por linha (02:15 dsExemplo). Pula jobs existentes e confirma o lote uma vez.
 
   fluigctl job add --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D] [--dry-run]
       agenda a sincronização do dataset (jobType 23); a expressão tem 6 ou 7 campos, ex.: "0 00 02 1/1 * ? *" (02:00 todo dia).
@@ -173,6 +177,58 @@ export async function excluirJob(
   return { job, apagado: true, aindaListado };
 }
 
+function planoDiario(texto: string) {
+  const ids = new Set<string>();
+  const plano = [];
+  for (const [n, linha] of texto.split(/\r?\n/).entries()) {
+    if (!linha.trim()) continue;
+    const m = /^([01]\d|2[0-3]):([0-5]\d)[ \t]+([\w.-]+)$/.exec(linha.trim());
+    if (!m) throw new ErroFluigctl(`Linha ${n + 1} inválida. Use HH:mm datasetId.`, 2);
+    const datasetId = m[3]!;
+    if (ids.has(datasetId)) throw new ErroFluigctl(`Dataset repetido no lote: ${datasetId}`, 2);
+    ids.add(datasetId);
+    plano.push({ datasetId, hora: `${m[1]}:${m[2]}`, cron: `0 ${Number(m[2])} ${Number(m[1])} * * ?` });
+  }
+  if (!plano.length) throw new ErroFluigctl('O lote está vazio.', 2);
+  return plano;
+}
+
+export async function criarJobsDiarios(o: OpcoesAdmin, texto: string, dryRun: boolean) {
+  const plano = planoDiario(texto);
+  const s = await abrirSessao(o);
+  const jobs = await listarJobs(s);
+  const pendentes = plano.filter(p => !jobs.some(j => jobDoDataset(j, p.datasetId)));
+  const existentes = plano.length - pendentes.length;
+  const resumo = pendentes.map(p => `${p.hora} ${p.datasetId}`).join('\n');
+  if (!pendentes.length) return { existentes, criados: 0, resumo };
+  const ativos = new Set((await listarDatasetsAdmin(s)).filter(d => d.active && d.serverOffline).map(d => d.datasetId));
+  for (const p of pendentes) {
+    if (!ativos.has(p.datasetId)) throw new ErroFluigctl(`Dataset ausente, inativo ou sem sincronização: ${p.datasetId}`, 6);
+  }
+  if (dryRun) return { existentes, criados: 0, resumo };
+  await confirmProduction(o.server, o.senha, `criar até ${pendentes.length} jobs diários\n${resumo}`, o.prompt);
+  let criados = 0;
+  let pulados = 0;
+  for (const { datasetId, hora, cron } of pendentes) {
+    try {
+      // Outra pessoa pode ter criado o job enquanto o lote aguardava confirmação.
+      if ((await listarJobs(s, datasetId)).length) {
+        pulados++;
+        continue;
+      }
+      await adicionarJob(s, { datasetId, cron, descricao: `Sincronização de ${datasetId}` });
+      const depois = await listarJobs(s, datasetId);
+      const proxima = depois[0]?.nextExecution?.trim().match(/(?:^|\s)(\d{2}:\d{2})(?::\d{2})?$/)?.[1];
+      if (depois.length !== 1 || proxima !== hora) throw new Error(`Próxima execução às ${hora} não confirmada.`);
+      criados++;
+      console.log(`Confirmado: ${hora} ${datasetId}`);
+    } catch (erro) {
+      throw new ErroFluigctl(`Lote interrompido em ${datasetId} após ${criados} confirmações. Confira job ls antes de repetir. ${semControle(String(erro))}`, 7);
+    }
+  }
+  return { existentes: existentes + pulados, criados, resumo };
+}
+
 export async function comandoJob(argv: string[]): Promise<void> {
   const sub = argv[0];
   const uso = `uso:\n${USO_JOB}`;
@@ -187,12 +243,22 @@ export async function comandoJob(argv: string[]): Promise<void> {
       'dry-run': { type: 'boolean', default: false },
     },
   });
-  if (!values.server || !['ls', 'run', 'add', 'reschedule', 'delete'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
+  if (!values.server || !['ls', 'run', 'add', 'add-batch', 'reschedule', 'delete'].includes(sub ?? '')) throw new ErroFluigctl(uso, 2);
   const servidor = resolveServer(loadConfig(), values.server);
   const o: OpcoesAdmin = { server: servidor, senha: resolvePassword(servidor), prompt: promptPassword };
   const alvo = `${values.server} (${serverUrl(servidor)})`;
   const dry = values['dry-run'];
   const t = (v: unknown) => semControle(String(v ?? ''));
+
+  if (sub === 'add-batch') {
+    if (positionals.length !== 1 || values.dataset !== undefined || values.cron !== undefined || values.description !== undefined) {
+      throw new ErroFluigctl(uso, 2);
+    }
+    const lote = await criarJobsDiarios(o, readFileSync(positionals[0]!, 'utf8'), dry);
+    if (dry) console.log(`[dry-run] Jobs diários pendentes em ${alvo}\n${lote.resumo || 'Nenhum'}`);
+    console.log(`Criados: ${lote.criados}. Já existentes: ${lote.existentes}.`);
+    return;
+  }
 
   if (sub === 'ls') {
     if (positionals.length) throw new ErroFluigctl(uso, 2);
