@@ -47,5 +47,16 @@ fluigctl job delete <jobId> | --dataset <id> --server <servidor> [--dry-run]
   for deletion. It saves a copy of the code and lists sync jobs left orphaned:
   delete those with `job delete` too.
 - Every write here changes the server: ask the human first, even on a
-  disposable server. Production goes through the same guard as pushes. These
-  commands have no `propose` form: in production the human runs them.
+  disposable server. Production goes through the same guard as pushes.
+- **In production, scheduling and deleting a job are proposals.** An agent's
+  `job add` or `job delete` there is refused with exit 5 and the exact
+  command to propose:
+  `fluigctl propose job add --dataset <id> --cron "<Quartz>" --server <prod> [--description D] [--motivo "..."]`
+  or `fluigctl propose job delete <jobId> | --dataset <id> --server <prod>`
+  (MCP `fluig_propose` with `acao: job_add` and `dataset`, `cron`,
+  `descricao`, or `acao: job_delete` and `jobId` or `dataset`). Then call
+  `fluig_approve` with the id: the card shows what `--dry-run` shows and,
+  for `job add`, warns when the dataset already has a sync job (approving
+  would duplicate it) or has "Sincronizar com o servidor" off. `job run` and
+  the `dataset restore|enable|disable|delete` writes have no `propose` form:
+  in production the human runs them.

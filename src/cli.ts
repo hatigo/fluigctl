@@ -419,6 +419,22 @@ function comandoDeProposta(comando: string, argv: readonly string[]): string | u
     }
     return `fluigctl propose ${limpos.map(citar).join(' ')}`;
   }
+  if (comando === 'job add' || comando === 'job delete') {
+    const comValor = comando === 'job add' ? ['--server', '-s', '--dataset', '--cron', '--description'] : ['--server', '-s', '--dataset'];
+    const limpos: string[] = [];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (comValor.includes(a)) {
+        if (argv[i + 1] === undefined) return undefined;
+        limpos.push(a, argv[++i]!);
+        continue;
+      }
+      if (comValor.some((f) => f.startsWith('--') && a.startsWith(`${f}=`)) || a === '--json') { limpos.push(a); continue; }
+      if (a.startsWith('-')) return undefined;
+      limpos.push(a);
+    }
+    return `fluigctl propose ${limpos.map(citar).join(' ')}`;
+  }
   if (comando === 'group add' || comando === 'group add-member' || comando === 'process release') {
     const limpos: string[] = [];
     for (let i = 0; i < argv.length; i++) {

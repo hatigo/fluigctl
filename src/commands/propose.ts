@@ -6,12 +6,13 @@ import { loadConfig, resolvePassword, resolveServer } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { detectarAtor } from '../diario.js';
 import { promptPassword } from '../prompt.js';
-import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDeJob, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { lerTarefa, marcarLida } from '../tarefas.js';
 import { itemDe } from '../web/mudancas.js';
 import { changedArtifacts, classificar, raizDoRepositorio, type Artefato } from './changed.js';
 import { digitalDaCopia, lerParaCopia, type OpcoesDe } from './form-records-copy.js';
 import { resolverFormulario } from './form-records.js';
+import { conferirCron } from './job.js';
 
 export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagram|event|mechanism|widget|layout>] <caminho|processId>... --server <nome> [--desde <ref>] [--motivo "por quê"]
       [opções do artefato, as mesmas do push direto, guardadas na proposta e executadas como estão:]
@@ -28,6 +29,11 @@ export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagr
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
   fluigctl propose group add-member <grupo> <login> --server <nome> [--motivo "por quê"]
   fluigctl propose process release <processId> --server <nome> [--motivo "por quê"]
+  fluigctl propose job add --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D] [--motivo "por quê"]
+      agenda a sincronização do dataset (jobType 23). A simulação do fluig_approve mostra o que o job add --dry-run mostra e avisa
+      se o dataset já tem job de sincronização (outro duplica) ou está com "Sincronizar com o servidor" desligado
+  fluigctl propose job delete <jobId> | --dataset <id> --server <nome> [--motivo "por quê"]
+      apaga o job pelo id exato ou o único job de sincronização do dataset; a simulação mostra qual job sairia
   fluigctl propose form records copy --from <servidor> --from-form <id|nome> --to <destino> --to-form <id|nome> [--where campo=valor]...
                               [--key campo] [--motivo "por quê"]   (--server <destino> vale como --to)
       lê AGORA os registros da origem (com as linhas pai-filho, sem campos de sistema) e os guarda na proposta com uma impressão
@@ -246,13 +252,44 @@ function proporProcesso(argv: string[], cwd: string): Proposta {
   return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'versao', titulo: `Liberar versão em edição de ${processId} em ${values.server}`, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
 }
 
+const DATASET_ID = /^[\w.-]{1,100}$/;
+
+function proporJob(argv: string[], cwd: string): Proposta {
+  const acao = argv[0];
+  if (acao !== 'add' && acao !== 'delete') throw new ErroFluigctl('uso: fluigctl propose job add|delete ...', 2);
+  const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, dataset: { type: 'string' }, cron: { type: 'string' }, description: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  if (!values.server) throw new ErroFluigctl(`uso: fluigctl propose job ${acao} ... --server <nome>`, 2);
+  if (values.dataset !== undefined && !DATASET_ID.test(values.dataset)) throw new ErroFluigctl(`--dataset "${values.dataset}": use o id do dataset (letras, números, _ . -)`, 2);
+  resolveServer(loadConfig(), values.server);
+  const motivo = validarMotivo(values.motivo);
+  let projeto = cwd;
+  try { projeto = raizDoRepositorio(cwd); } catch { /* fora de git */ }
+  let pedido: PedidoDeJob, titulo: string;
+  if (acao === 'add') {
+    if (positionals.length || !values.dataset || !values.cron) throw new ErroFluigctl('uso: fluigctl propose job add --dataset <id> --cron "<expressão Quartz>" --server <nome> [--description D]', 2);
+    const descricao = values.description?.trim();
+    if (descricao && (descricao.length > 200 || /[\x00-\x1f\x7f]/.test(descricao))) throw new ErroFluigctl('--description tem até 200 caracteres, numa linha', 2);
+    pedido = { acao: 'criar', datasetId: values.dataset, cron: conferirCron(values.cron), ...(descricao ? { descricao } : {}) };
+    titulo = `Agendar a sincronização do dataset ${values.dataset} (${pedido.cron}) em ${values.server}`;
+  } else {
+    const jobId = positionals[0];
+    if (values.cron !== undefined || values.description !== undefined) throw new ErroFluigctl('job delete não leva --cron nem --description', 2);
+    if (positionals.length > 1 || (jobId === undefined) === (values.dataset === undefined)) throw new ErroFluigctl('uso: fluigctl propose job delete <jobId> | --dataset <id> --server <nome> (o id tem espaços: ponha entre aspas)', 2);
+    if (jobId !== undefined && (!jobId.trim() || jobId.length > 200 || /[\x00-\x1f\x7f]/.test(jobId))) throw new ErroFluigctl('o id do job tem até 200 caracteres, numa linha', 2);
+    pedido = jobId === undefined ? { acao: 'apagar', datasetId: values.dataset! } : { acao: 'apagar', jobId };
+    titulo = jobId === undefined ? `Apagar o job de sincronização do dataset ${values.dataset} em ${values.server}` : `Apagar o job "${jobId}" em ${values.server}`;
+  }
+  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'job', titulo, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
+}
+
 export function proporViaArgs(argv: string[], cwd: string = process.cwd()): Proposta {
   if (argv[0] === 'push') return proporPublicacao(argv.slice(1), cwd);
   if (argv[0] === 'request') return proporSolicitacao(argv.slice(1), cwd);
   if (argv[0] === 'group') return proporGrupo(argv.slice(1), cwd);
   if (argv[0] === 'process') return proporProcesso(argv.slice(1), cwd);
+  if (argv[0] === 'job') return proporJob(argv.slice(1), cwd);
   if (argv[0] === 'form') throw new ErroFluigctl('propose form records copy lê a origem: use propor() (assíncrono)', 2);
-  throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process|form records copy ...\n\n${USO_PROPOSE}`, 2);
+  throw new ErroFluigctl(`uso: fluigctl propose push|request|group|process|job|form records copy ...\n\n${USO_PROPOSE}`, 2);
 }
 
 export interface DepsDePropor {

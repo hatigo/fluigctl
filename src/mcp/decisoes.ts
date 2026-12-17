@@ -3,11 +3,13 @@ import { resolve } from 'node:path';
 import { raizDoRepositorio } from '../commands/changed.js';
 import { descreverPlano, digitalDaCopia, executarCopia, planejarCopia, type OpcoesDe } from '../commands/form-records-copy.js';
 import { adicionarMembro, criarGrupo } from '../commands/group.js';
+import { criarJob, excluirJob } from '../commands/job.js';
 import { liberarVersao } from '../commands/process-versions.js';
 import { registrar as registrarNoDiario, type Ator } from '../diario.js';
 import { ErroFluigctl } from '../errors.js';
+import { JOB_SINCRONIZACAO_DE_DATASET } from '../fluig/dataset-admin-rest.js';
 import type { PromptSenha } from '../guard.js';
-import { decidirProposta, digitalDoItem, lerProposta, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { decidirProposta, digitalDoItem, lerProposta, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDeJob, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { ProjectError, type openProject } from '../web/project.js';
 import type { serverSettings } from '../web/servers.js';
 
@@ -26,6 +28,8 @@ export interface DecisoesDeps {
   criarGrupo?: typeof criarGrupo;
   adicionarMembro?: typeof adicionarMembro;
   liberarVersao?: typeof liberarVersao;
+  criarJob?: typeof criarJob;
+  excluirJob?: typeof excluirJob;
   /** Quem decide no diário: a pessoa, no diálogo do cliente MCP. */
   ator?: Ator;
   /** Para testes: como falar com o servidor de destino de uma cópia de registros. */
@@ -41,6 +45,23 @@ export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, 
     if (!p) throw new ErroFluigctl(`não achei a proposta ${id}`, 3);
     if (p.estado !== 'pendente') throw new ErroFluigctl(`a proposta ${id} já foi decidida (${p.estado})`, 6);
     return p;
+  };
+  /** Simular é o `job add|delete --dry-run`: lê o dataset e o agendador, e os avisos (job duplicado, sincronização desligada) vão para o cartão. */
+  const executarJob = async (o: Parameters<typeof criarJob>[0], p: Proposta, pedido: PedidoDeJob, simular: boolean, producao: boolean): Promise<Record<string, unknown>> => {
+    if (pedido.acao === 'criar') {
+      const res = await (deps.criarJob ?? criarJob)(o, { datasetId: pedido.datasetId, cron: pedido.cron, descricao: pedido.descricao }, simular);
+      const duplicado = res.existentes.length > 0;
+      const avisos = res.avisos.length ? ` Avisos: ${res.avisos.join(' | ')}` : '';
+      const resumo = simular
+        ? `${duplicado ? 'ATENÇÃO, JÁ EXISTE job de sincronização deste dataset: aprovar cria outro. ' : ''}Criaria em ${p.servidor} o job de sincronização (tipo ${JOB_SINCRONIZACAO_DE_DATASET}) de ${pedido.datasetId} com "${pedido.cron}"${pedido.descricao ? `, descrição "${pedido.descricao}"` : ''}.${avisos}`
+        : `Job "${res.job!.jobId}" criado em ${p.servidor}, próxima execução ${res.job!.nextExecution ?? '-'} (conferido no agendador).${avisos}`;
+      return { simulado: simular, producao, acao: 'criar-job', datasetId: pedido.datasetId, cron: pedido.cron, duplicado, avisos: res.avisos, ...(res.job ? { job: res.job } : {}), resumo };
+    }
+    const res = await (deps.excluirJob ?? excluirJob)(o, { jobId: pedido.jobId, datasetId: pedido.datasetId }, simular);
+    const resumo = simular
+      ? `Apagaria o job "${res.job.jobId}" (${res.job.jobType ?? `tipo ${res.job.jobTypeInt}`}${res.job.nextExecution ? `, próxima execução ${res.job.nextExecution}` : ''}) de ${p.servidor}.`
+      : `Job "${res.job.jobId}" apagado de ${p.servidor}.${res.aindaListado ? ' Aviso: o agendador ainda lista o job (a lista já foi vista atrasada depois de apagar); confira com fluigctl job ls em instantes.' : ''}`;
+    return { simulado: simular, producao, acao: 'apagar-job', job: res.job, aindaListado: res.aindaListado, resumo };
   };
   const diario = (p: Proposta, acao: string, estado: 'ok' | 'erro', mensagem: string): void => registrarNoDiario({ ator: deps.ator ?? 'humano', comando: `Proposta · ${acao}`, efeito: 'leitura', simulacao: false, servidor: p.servidor, projeto: p.projeto, args: p.id, estado, mensagem });
 
@@ -122,6 +143,8 @@ export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, 
                 const resumo = res.jaEstava ? `${pedido.login} (${res.colleagueId}) já está no grupo ${pedido.grupo}.` : simular ? `${pedido.login} (${res.colleagueId}) entraria no grupo ${pedido.grupo} em ${p.servidor}.` : `${pedido.login} (${res.colleagueId}) entrou no grupo ${pedido.grupo} (conferido no servidor).`;
                 r = { simulado: simular, producao: !!acesso.server.prod, acao: 'adicionar-membro', grupo: pedido.grupo, login: pedido.login, colleagueId: res.colleagueId, jaEstava: res.jaEstava, resumo };
               }
+            } else if (p.tipo === 'job') {
+              r = await executarJob(o, p, p.pedido as PedidoDeJob, simular, !!acesso.server.prod);
             } else {
               const pedido = p.pedido as PedidoDeVersao;
               const res = await (deps.liberarVersao ?? liberarVersao)(o, pedido.processId, simular);

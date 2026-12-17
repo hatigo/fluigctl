@@ -127,6 +127,40 @@ test('fluigctl propose request: mover e cancelar com as mesmas regras da tela', 
   assert.equal(lerPropostasDoDisco().length, 4);
 });
 
+test('fluigctl propose job: add (sincronização de dataset) e delete guardam o pedido; job add/delete em produção apontam a proposta', (t) => {
+  const { rodar, lerPropostasDoDisco } = projetoGit(t);
+  const add = rodar(['propose', 'job', 'add', '--dataset', 'dsTransfereTarefasParadas', '--cron', '0 0/10 * * * ? *', '--description', 'tarefas', '--server', 'producao', '--motivo', 'agendar', '--json']);
+  assert.equal(add.status, 0, add.stderr);
+  const pa = JSON.parse(add.stdout) as { tipo: string; pedido: unknown; titulo: string; motivo: string };
+  assert.deepEqual([pa.tipo, pa.pedido, pa.titulo, pa.motivo], ['job', { acao: 'criar', datasetId: 'dsTransfereTarefasParadas', cron: '0 0/10 * * * ? *', descricao: 'tarefas' }, 'Agendar a sincronização do dataset dsTransfereTarefasParadas (0 0/10 * * * ? *) em producao', 'agendar']);
+  const show = rodar(['proposals', 'show', (pa as unknown as { id: string }).id]);
+  assert.match(show.stdout, /como: agendar a sincronização \(jobType 23\) de dsTransfereTarefasParadas com o cron "0 0\/10 \* \* \* \? \*", descrição "tarefas"/);
+  const porId = rodar(['propose', 'job', 'delete', 'dsX 123', '--server', 'producao', '--json']);
+  assert.equal(porId.status, 0, porId.stderr);
+  assert.deepEqual((JSON.parse(porId.stdout) as { pedido: unknown }).pedido, { acao: 'apagar', jobId: 'dsX 123' });
+  const porDataset = rodar(['propose', 'job', 'delete', '--dataset', 'dsX', '--server', 'producao', '--json']);
+  assert.deepEqual((JSON.parse(porDataset.stdout) as { pedido: unknown; titulo: string }).titulo, 'Apagar o job de sincronização do dataset dsX em producao');
+  for (const [args, porque] of [
+    [['propose', 'job', 'add', '--dataset', 'dsX', '--server', 'producao'], 'sem --cron'],
+    [['propose', 'job', 'add', '--dataset', 'dsX', '--cron', '0 0 2 * *', '--server', 'producao'], 'cron com 5 campos'],
+    [['propose', 'job', 'add', '--dataset', 'dsX', '--cron', '0 0 2 * * 1', '--server', 'producao'], 'cron sem ?'],
+    [['propose', 'job', 'add', '--dataset', 'ds X', '--cron', '0 0 2 * * ?', '--server', 'producao'], 'dataset com espaço'],
+    [['propose', 'job', 'delete', 'id', '--dataset', 'dsX', '--server', 'producao'], 'id e --dataset'],
+    [['propose', 'job', 'delete', '--server', 'producao'], 'nem id nem --dataset'],
+    [['propose', 'job', 'run', '--dataset', 'dsX', '--server', 'producao'], 'run não tem proposta'],
+  ] as const) assert.equal(rodar([...args]).status, 2, porque);
+  assert.equal(lerPropostasDoDisco().length, 3);
+
+  const barrado = rodar(['job', 'add', '--dataset', 'dsTransfereTarefasParadas', '--cron', '0 0/10 * * * ? *', '--description', 'tarefas', '--server', 'producao']);
+  assert.equal(barrado.status, 5);
+  assert.match(barrado.stderr, /um agente não a executa, propõe\. Proponha com: fluigctl propose job add --dataset dsTransfereTarefasParadas --cron '0 0\/10 \* \* \* \? \*' --description tarefas --server producao /);
+  assert.doesNotMatch(barrado.stderr, /não tem proposta/);
+  const apagar = rodar(['job', 'delete', 'dsX 123', '--server', 'producao']);
+  assert.equal(apagar.status, 5);
+  assert.match(apagar.stderr, /Proponha com: fluigctl propose job delete 'dsX 123' --server producao /);
+  assert.match(rodar(['job', 'run', '--dataset', 'dsX', '--server', 'producao']).stderr, /não tem proposta no fluigctl propose/, 'job run segue sem proposta');
+});
+
 test('regra fixa: o agente propõe em produção e escreve normalmente nos outros; humano, simulação e leitura seguem livres', (t) => {
   const { rodar, lerPropostasDoDisco, estado } = projetoGit(t);
   // Em produção um agente é barrado (código 5) e orientado a propor e levar a proposta ao diálogo do fluig_approve.

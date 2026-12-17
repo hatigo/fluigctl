@@ -53,6 +53,18 @@ function ambiente(t: test.TestContext, opcoes: { falhaNoDataset?: boolean } = {}
       propostas: {
         criarGrupo: (async (o: { prompt: () => Promise<string> }, grupo: string, _d: string, dry: boolean) => { chamadas.push(`grupo ${grupo} ${dry ? 'dry' : 'real'}`); if (!dry) senhasDoPorteiro.push(await o.prompt()); return { criado: !dry, jaExistia: false }; }) as never,
         liberarVersao: (async (_o: unknown, processId: string, dry: boolean) => { chamadas.push(`liberar ${processId} ${dry ? 'dry' : 'real'}`); return { versao: 4, liberada: !dry, mensagem: 'OK' }; }) as never,
+        criarJob: (async (o: { prompt: () => Promise<string> }, j: { datasetId: string; cron: string; descricao?: string }, dry: boolean) => {
+          chamadas.push(`jobAdd ${j.datasetId} "${j.cron}" ${j.descricao ?? '-'} ${dry ? 'dry' : 'real'}`);
+          if (!dry) senhasDoPorteiro.push(await o.prompt());
+          const existentes = j.datasetId === 'dsDup' ? [{ jobId: 'dsDup_1', jobTypeInt: 23 }] : [];
+          const avisos = existentes.length ? ['"dsDup" já tem 1 job(s): "dsDup_1"; outro duplica a sincronização'] : [];
+          return { existentes, avisos, ...(dry ? {} : { job: { jobId: `${j.datasetId}_novo`, jobTypeInt: 23, nextExecution: '17/12/2026 10:10' } }) };
+        }) as never,
+        excluirJob: (async (o: { prompt: () => Promise<string> }, alvo: { jobId?: string; datasetId?: string }, dry: boolean) => {
+          chamadas.push(`jobDelete ${alvo.jobId ?? `--dataset ${alvo.datasetId}`} ${dry ? 'dry' : 'real'}`);
+          if (!dry) senhasDoPorteiro.push(await o.prompt());
+          return { job: { jobId: alvo.jobId ?? `${alvo.datasetId}_1`, jobType: 'Sincronização de dataset', jobTypeInt: 23, nextExecution: '17/12/2026 10:10' }, apagado: !dry, aindaListado: false };
+        }) as never,
       },
       acoes: {
         mover: (async (o: { prompt: () => Promise<string> }, numero: number, para: number, _c: unknown, _m: unknown, simular: boolean, _de: unknown, _r: unknown, gestor?: boolean) => {
@@ -135,6 +147,66 @@ test('fluig_approve: fire-job simula, avisa que o script roda de novo e redispar
   assert.deepEqual(h.senhasDoPorteiro, ['senha-do-cadastro']);
   assert.match(c.pedidos[0]!.message, /^Simulação: está na service task 349 "Consulta Certidões" \(System:Auto\); o job seria redisparado e o script dela roda de novo/m);
   assert.equal(lerProposta(p.id)!.estado, 'executada');
+});
+
+test('fluig_propose job_add + fluig_approve: a simulação é a do job add --dry-run e avisa quando o dataset já tem job', async (t) => {
+  const h = ambiente(t);
+  const c = cliente(h.deps, () => ({ action: 'accept', content: {} }));
+  const lidar = criarManipuladorMcp(h.deps);
+  await lidar({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } });
+  const propor = async (args: Record<string, unknown>) => {
+    const r = await lidar({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'fluig_propose', arguments: args } });
+    const res = r?.result as { isError?: boolean; content: Array<{ text: string }> };
+    return { isError: !!res.isError, dados: JSON.parse(res.content[0]!.text) as Record<string, unknown> };
+  };
+  const criada = await propor({ acao: 'job_add', servidor: 'prod', dataset: 'dsDup', cron: '0 0/10  * * * ? *', descricao: 'tarefas', motivo: 'sincronizar' });
+  assert.equal(criada.isError, false, JSON.stringify(criada.dados));
+  const p = criada.dados['proposta'] as { id: string; tipo: string; pedido: unknown; titulo: string };
+  assert.deepEqual([p.tipo, p.pedido, p.titulo], ['job', { acao: 'criar', datasetId: 'dsDup', cron: '0 0/10 * * * ? *', descricao: 'tarefas' }, 'Agendar a sincronização do dataset dsDup (0 0/10 * * * ? *) em prod']);
+
+  const r = await c.aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.deepEqual(h.chamadas, ['jobAdd dsDup "0 0/10 * * * ? *" tarefas dry', 'jobAdd dsDup "0 0/10 * * * ? *" tarefas real']);
+  assert.deepEqual(h.senhasDoPorteiro, ['senha-do-cadastro']);
+  const msg = c.pedidos[0]!.message;
+  assert.match(msg, /^\[PRODUÇÃO\] Agendar a sincronização do dataset dsDup/);
+  assert.match(msg, /^Como: agendar a sincronização \(jobType 23\) de dsDup com o cron "0 0\/10 \* \* \* \? \*", descrição "tarefas"$/m);
+  assert.match(msg, /^Simulação: ATENÇÃO, JÁ EXISTE job de sincronização deste dataset: aprovar cria outro\. Criaria em prod o job de sincronização \(tipo 23\) de dsDup/m);
+  assert.match(msg, /outro duplica a sincronização/);
+  assert.equal(lerProposta(p.id)!.estado, 'executada');
+  assert.match(lerProposta(p.id)!.resultado!, /^Job "dsDup_novo" criado em prod, próxima execução 17\/12\/2026 10:10 \(conferido no agendador\)/);
+
+  // Sem job antes, o cartão não fala em duplicar; cron inválido nem vira proposta.
+  const limpo = (await propor({ acao: 'job_add', servidor: 'prod', dataset: 'dsNovo', cron: '0 0 2 * * ?' })).dados['proposta'] as { id: string };
+  const c2 = cliente(h.deps, () => ({ action: 'decline' }));
+  await c2.aprovar(limpo.id);
+  assert.doesNotMatch(c2.pedidos[0]!.message, /JÁ EXISTE|duplica/);
+  assert.match(c2.pedidos[0]!.message, /^Simulação: Criaria em prod o job de sincronização \(tipo 23\) de dsNovo com "0 0 2 \* \* \?"\.$/m);
+  assert.equal(lerProposta(limpo.id)!.estado, 'recusada');
+  const ruim = await propor({ acao: 'job_add', servidor: 'prod', dataset: 'dsNovo', cron: '0 0 2 * *' });
+  assert.equal(ruim.isError, true);
+  assert.match(JSON.stringify(ruim.dados), /6 ou 7 campos/);
+});
+
+test('fluig_propose job_delete + fluig_approve: mostra qual job sai e apaga ao aprovar', async (t) => {
+  const h = ambiente(t);
+  const lidar = criarManipuladorMcp(h.deps);
+  await lidar({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } });
+  const propor = async (args: Record<string, unknown>) => {
+    const r = await lidar({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'fluig_propose', arguments: args } });
+    const res = r?.result as { isError?: boolean; content: Array<{ text: string }> };
+    return { isError: !!res.isError, dados: JSON.parse(res.content[0]!.text) as Record<string, unknown> };
+  };
+  assert.equal((await propor({ acao: 'job_delete', servidor: 'prod' })).isError, true, 'exige jobId ou dataset');
+  assert.equal((await propor({ acao: 'job_delete', servidor: 'prod', jobId: 'x', dataset: 'y' })).isError, true, 'não os dois');
+  const p = (await propor({ acao: 'job_delete', servidor: 'prod', dataset: 'dsVelho' })).dados['proposta'] as { id: string; pedido: unknown };
+  assert.deepEqual(p.pedido, { acao: 'apagar', datasetId: 'dsVelho' });
+  const c = cliente(h.deps, () => ({ action: 'accept' }));
+  const r = await c.aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.deepEqual(h.chamadas, ['jobDelete --dataset dsVelho dry', 'jobDelete --dataset dsVelho real']);
+  assert.match(c.pedidos[0]!.message, /^Simulação: Apagaria o job "dsVelho_1" \(Sincronização de dataset, próxima execução 17\/12\/2026 10:10\) de prod\.$/m);
+  assert.equal(lerProposta(p.id)!.resultado, 'Job "dsVelho_1" apagado de prod.');
 });
 
 test('fluig_approve: o diálogo é um cartão Aprovar/Recusar, sem campos (o T3 Code recusa sozinho formulário com campo obrigatório)', async (t) => {

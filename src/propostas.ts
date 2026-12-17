@@ -15,7 +15,7 @@ import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, pre
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/propostas/<id>.json` (arquivo 0600, pasta 0700). É um trilho para agentes que cooperam, não uma
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
  */
-export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao' | 'registros';
+export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao' | 'registros' | 'job';
 /**
  * `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. Só versões antigas do
  * diálogo gravavam esse estado (o diálogo de hoje só aprova ou recusa); continua aqui para as propostas antigas guardadas.
@@ -45,6 +45,13 @@ export interface PedidoDeSolicitacao { /** `disparar` é o fire-job: redispara o
 export interface PedidoDeGrupo { acao: 'criar' | 'adicionar-membro'; grupo: string; descricao?: string; login?: string }
 export interface PedidoDeVersao { acao: 'liberar'; processId: string }
 /**
+ * O Agendador de Tarefas: `criar` agenda a sincronização de um dataset (jobType 23) e `apagar` tira um job, pelo id exato ou pelo único
+ * job de sincronização do dataset. O job a apagar é resolvido de novo na simulação e na execução: o servidor é a fonte, não a proposta.
+ */
+export type PedidoDeJob =
+  | { acao: 'criar'; datasetId: string; cron: string; descricao?: string }
+  | { acao: 'apagar'; jobId?: string; datasetId?: string };
+/**
  * Copiar registros de formulário para o servidor da proposta. `registros` é o instantâneo lido na origem ao propor (campos sem os de
  * sistema e as linhas pai-filho por tabela): é isso que se escreve, e a impressão digital dele fica em `digitais.registros`.
  */
@@ -58,7 +65,7 @@ export interface PedidoDeCopiaDeRegistros {
   lidoEm: string;
   registros: Array<{ origem: number; campos: Record<string, string>; tabelas: Array<{ tableId: string; linhas: Array<Record<string, string>> }> }>;
 }
-export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao | PedidoDeCopiaDeRegistros;
+export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao | PedidoDeCopiaDeRegistros | PedidoDeJob;
 
 export const MAX_MOTIVO = 500;
 
@@ -98,7 +105,7 @@ function gravar(p: Proposta): void {
   gravarJsonAtomico(caminhoDe(p.id), p, { fsync: true, pastaSegura: 'das propostas' });
 }
 
-const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao', 'registros'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
+const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao', 'registros', 'job'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
 
 export function lerProposta(id: string): Proposta | undefined {
   if (!ID.test(id)) return undefined;
@@ -272,6 +279,11 @@ export function comoPublicar(p: Proposta): string[] {
     return [
       `copiar ${c.registros.length} registro(s) com ${linhas} linha(s) pai-filho do formulário ${c.formOrigem} de ${c.origem} (lidos em ${c.lidoEm}${c.where.length ? `, filtro ${c.where.join(' e ')}` : ''}) para o formulário ${c.formDestino}${c.chave ? `, pulando os de ${c.chave} que já existe no destino` : ''}`,
     ];
+  }
+  if (p.tipo === 'job') {
+    const j = p.pedido as PedidoDeJob;
+    if (j.acao === 'criar') return [`agendar a sincronização (jobType 23) de ${j.datasetId} com o cron "${j.cron}"${j.descricao ? `, descrição "${j.descricao}"` : ''}`];
+    return [`apagar ${j.jobId === undefined ? `o único job de sincronização de ${j.datasetId}` : `o job "${j.jobId}"`}`];
   }
   if (p.tipo !== 'publicar') return [];
   const pedido = p.pedido as PedidoDePublicacao;

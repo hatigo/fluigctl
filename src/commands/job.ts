@@ -28,7 +28,10 @@ export const USO_JOB = `  fluigctl job ls --server <nome> [--dataset <id>] [--js
       Sem "Sincronizar com o servidor" ligado no dataset o job é criado e não sincroniza nada: o comando avisa (veja dataset info)
 
   fluigctl job delete <jobId> | --dataset <id> --server <nome> [--dry-run]
-      apaga o job. O tipo do job, que o servidor exige (sem ele, NullPointerException), vem da listagem`;
+      apaga o job. O tipo do job, que o servidor exige (sem ele, NullPointerException), vem da listagem
+
+  Em produção, um agente não roda job add nem job delete: propõe com fluigctl propose job add|delete (mesmas flags, sem --dry-run)
+  e a pessoa aprova no diálogo do fluig_approve`;
 
 async function abrirSessao(o: OpcoesAdmin): Promise<Sessao> {
   const url = serverUrl(o.server);
@@ -80,6 +83,8 @@ export function conferirCron(cron: string): string {
 export interface ResultadoJobAdd {
   /** O job criado (depois de enviar). */
   job?: Job;
+  /** Os jobs de sincronização que o dataset já tinha antes: com algum, outro duplica a sincronização. */
+  existentes: Job[];
   avisos: string[];
 }
 
@@ -101,12 +106,12 @@ export async function criarJob(
     avisos.push(`"${j.datasetId}" está com "Sincronizar com o servidor" (serverOffline) desligado: o job vai disparar e as linhas não ficam guardadas no servidor. Para sincronizar, ligue em /portal/p/1/datasetsync?datasetId=${j.datasetId}`);
   }
   if (antes.length) avisos.push(`"${j.datasetId}" já tem ${antes.length} job(s): ${antes.map((x) => `"${x.jobId}"`).join(', ')}; outro duplica a sincronização`);
-  if (dryRun) return { avisos };
+  if (dryRun) return { existentes: antes, avisos };
   await confirmProduction(o.server, o.senha, `agendar a sincronização de ${j.datasetId} (${cron})`, o.prompt);
   await adicionarJob(s, { descricao: j.descricao || `Sincronização de ${j.datasetId}`, cron, datasetId: j.datasetId });
   const novo = (await listarJobs(s, j.datasetId)).find((x) => !antes.some((a) => a.jobId === x.jobId));
   if (!novo) throw new ErroFluigctl(`o servidor aceitou, mas nenhum job novo de "${j.datasetId}" apareceu no agendador`, 7);
-  return { job: novo, avisos };
+  return { job: novo, existentes: antes, avisos };
 }
 
 export async function excluirJob(
