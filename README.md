@@ -362,6 +362,11 @@ porteiro de produção e são conferidas relendo o servidor. O que já se aprend
   só quem, quando e o tamanho, a não ser com `--source`). Senha que já esteve num dataset continua legível ali.
 - **`restore` volta o código e a versão atual continua no histórico.** Antes, guarda cópia em
   `~/.local/state/fluigctl/backups/<host>/datasets/`, como o push; recusa se houver rascunho, a não ser com `--discard-draft`.
+- **Em produção, `job add` e `job delete` de um agente viram proposta.** `fluigctl propose job add --dataset <id> --cron "<Quartz>"
+  --server <prod> [--description D]` ou `fluigctl propose job delete <jobId> | --dataset <id> --server <prod>` (no MCP, `fluig_propose` com
+  `acao: "job_add"` e `dataset`, `cron`, `descricao`, ou `acao: "job_delete"` e `jobId` ou `dataset`). O cartão do `fluig_approve` mostra
+  o que o `--dry-run` mostra e, no `job add`, avisa quando o dataset já tem job de sincronização (aprovar duplica) ou está com a
+  sincronização desligada. `job run` e as escritas de `dataset` não têm proposta: em produção, quem roda é você.
 - **`disable` é lógico** (o dataset fica, com `active=false`) e não mexe no agendamento. **`delete` é físico** e só aceita CUSTOM:
   os de formulário (GENERATED) e os internos (BUILTIN) são recusados com código 2. Guarda cópia do código antes e lembra dos jobs que
   ficam órfãos no agendador.
@@ -2011,13 +2016,14 @@ fluigctl propose push dataset datasets/dsFoo.js --server exemplo-prod
 fluigctl propose push form forms/formNovo --server exemplo-prod --create --parent-id 1297906   # criar em produção também é proposta
 fluigctl propose request move 14693 --to 143 --server exemplo-prod --comment "refaturar"
 fluigctl propose request cancel 14693 --comment "duplicada" --server exemplo-prod
+fluigctl propose job add --dataset dsSincronizaRM --cron "0 0/10 * * * ? *" --description sincroniza --server exemplo-prod
 fluigctl propose form records copy --from exemplo-hml --from-form 999503 --to exemplo-prod --to-form 2217848 --key codigo
 fluigctl proposals                     # pendentes primeiro; show <id> detalha; wait <id> espera sua decisão
 ```
 
 - **O que se propõe:** publicar (dataset, form, process, diagram, event, mechanism, widget, layout; só o que mudou no git), mover ou cancelar
-  uma solicitação, criar grupo ou pôr alguém nele, liberar a versão de um processo e copiar registros de formulário (com as linhas
-  pai-filho) de outro servidor. Nada vai ao servidor ao propor (a cópia só lê a origem, e guarda o que leu na proposta). Um agente que tenta `push`,
+  uma solicitação, criar grupo ou pôr alguém nele, liberar a versão de um processo, agendar a sincronização de um dataset ou apagar um job
+  do agendador (`propose job add|delete`) e copiar registros de formulário (com as linhas pai-filho) de outro servidor. Nada vai ao servidor ao propor (a cópia só lê a origem, e guarda o que leu na proposta). Um agente que tenta `push`,
   `request move` e afins em produção recebe o exit 5 com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres, em
   produção também.
 - **Criar em produção também é proposta:** o `propose push` aceita as mesmas flags de criação e versão do `push` direto e as guarda na

@@ -357,14 +357,14 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_propose',
-    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, redisparar o job de uma service task parada (request_fire_job), criar grupo/adicionar membro, liberar versão de processo e COPIAR registros de formulário (com as linhas pai-filho) de outro servidor para o servidor da proposta (acao=form_records_copy: origem, formOrigem, formDestino, where, chave; os registros são lidos da origem ao propor e guardados na proposta, e é isso que se cria). É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
+    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, redisparar o job de uma service task parada (request_fire_job), criar grupo/adicionar membro, liberar versão de processo, agendar a sincronização de um dataset (acao=job_add: dataset, cron, descricao; a simulação avisa se o dataset já tem job, para não duplicar) ou apagar um job do agendador (acao=job_delete: jobId ou dataset) e COPIAR registros de formulário (com as linhas pai-filho) de outro servidor para o servidor da proposta (acao=form_records_copy: origem, formOrigem, formDestino, where, chave; os registros são lidos da origem ao propor e guardados na proposta, e é isso que se cria). É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
     inputSchema: {
       type: 'object',
       required: ['acao', 'servidor'],
       properties: {
         acao: {
           type: 'string',
-          enum: ['push', 'request_move', 'request_cancel', 'request_fire_job', 'group_add', 'group_add_member', 'process_release', 'form_records_copy'],
+          enum: ['push', 'request_move', 'request_cancel', 'request_fire_job', 'group_add', 'group_add_member', 'process_release', 'job_add', 'job_delete', 'form_records_copy'],
           description: 'Operação proposta.',
         },
         servidor: { type: 'string', description: 'Alias do servidor alvo (na form_records_copy, o destino, onde os registros serão criados).' },
@@ -393,9 +393,12 @@ const TOOLS: ToolDef[] = [
         gestor: { type: 'boolean', description: 'Para request_move: move como gestor, para tirar a solicitação de uma service task (System:Auto) que o job não rodou; o script dela não roda (opcional).' },
         comentario: { type: 'string', description: 'Para request_move/request_cancel: comentário (obrigatório em cancel).' },
         grupo: { type: 'string', description: 'Para group_add/group_add_member: id do grupo.' },
-        descricao: { type: 'string', description: 'Para group_add: descrição do grupo. Para push: descrição do dataset ou do mecanismo (--description), ou o nome do formulário no servidor.' },
+        descricao: { type: 'string', description: 'Para group_add: descrição do grupo. Para job_add: descrição do job (padrão: "Sincronização de <dataset>"). Para push: descrição do dataset ou do mecanismo (--description), ou o nome do formulário no servidor.' },
         login: { type: 'string', description: 'Para group_add_member: login do usuário.' },
         processId: { type: 'string', description: 'Para process_release: id do processo.' },
+        dataset: { type: 'string', description: 'Para job_add: id do dataset a sincronizar (jobType 23). Para job_delete: apaga o único job de sincronização dele (ou use jobId).' },
+        cron: { type: 'string', description: 'Para job_add: expressão Quartz de 6 ou 7 campos (segundo minuto hora dia mês dia-da-semana [ano]), ex.: "0 0/10 * * * ? *" (a cada 10 minutos) ou "0 00 02 1/1 * ? *" (02:00 todo dia).' },
+        jobId: { type: 'string', description: 'Para job_delete: id exato do job (veja fluigctl job ls); alternativa a "dataset".' },
         origem: { type: 'string', description: 'Para form_records_copy: alias do servidor de onde os registros são lidos (ex.: o homolog).' },
         formOrigem: { type: 'string', description: 'Para form_records_copy: documentId (ex.: "999503") ou nome/dataset do formulário na origem.' },
         formDestino: { type: 'string', description: 'Para form_records_copy: documentId (ex.: "2217848") ou nome/dataset do formulário no destino (servidor).' },
@@ -467,6 +470,15 @@ const TOOLS: ToolDef[] = [
       } else if (acao === 'process_release') {
         const processId = str(args['processId'], 'processId');
         argv.push('process', 'release', processId, '--server', servidor);
+      } else if (acao === 'job_add') {
+        argv.push('job', 'add', '--dataset', str(args['dataset'], 'dataset'), '--cron', str(args['cron'], 'cron'), '--server', servidor);
+        const descricao = optStr(args['descricao'], 'descricao');
+        if (descricao) argv.push('--description', descricao);
+      } else if (acao === 'job_delete') {
+        const jobId = optStr(args['jobId'], 'jobId');
+        const dataset = optStr(args['dataset'], 'dataset');
+        if ((jobId === undefined) === (dataset === undefined)) throw new ErroFluigctl('job_delete exige "jobId" ou "dataset" (um dos dois)', 2);
+        argv.push('job', 'delete', ...(jobId === undefined ? ['--dataset', dataset!] : [jobId]), '--server', servidor);
       } else if (acao === 'form_records_copy') {
         const form = (v: unknown, campo: string): string => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? String(v) : str(v, campo));
         argv.push('form', 'records', 'copy', '--from', str(args['origem'], 'origem'), '--from-form', form(args['formOrigem'], 'formOrigem'), '--to', servidor, '--to-form', form(args['formDestino'], 'formDestino'));
