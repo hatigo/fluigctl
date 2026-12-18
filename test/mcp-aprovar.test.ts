@@ -374,3 +374,107 @@ test('fluig_approve: falha ao publicar fecha como "falhou" com o motivo; cancela
   assert.match(lerProposta(c.id)!.resultado!, /^Cancelada/);
   assert.deepEqual(h.chamadas, ['dataset dry', 'dataset real', 'cancelar 77 dry', 'cancelar 77 real']);
 });
+
+/** Um Fluig de mentira para o lote: cada número numa situação do caso real (pool do suporte, outra etapa, fechada, com uma pessoa). */
+function moverDoLote(h: ReturnType<typeof ambiente>, falhaNoEnvio: number[] = []) {
+  const etapa = (estado: number, nome: string, responsavel: string) => ({ sequencia: 2, estado, nomeEstado: nome, ativo: true, thread: 0, quando: '', tarefas: [{ responsavel, status: 0, observacao: '' }] });
+  const situacao: Record<number, { processId: string; de: ReturnType<typeof etapa> } | string> = {
+    101: { processId: 'cadastro-fornecedor', de: etapa(78, 'Erro integração', 'Pool:Group:SUPORTE PROCESSOS') },
+    102: { processId: 'pagamento-cartao', de: etapa(348, 'Erro RM', 'Pool:Group:SUPORTE PROCESSOS') },
+    103: 'a solicitação 103 não tem tarefa aberta no estado 25: está em 32 "Integrar RM"',
+    104: 'a solicitação 104 não está aberta (finalizada)',
+    105: { processId: 'recebimento-nf', de: etapa(192, 'Erro NF', 'joao.silva') },
+    106: { processId: 'edital-fiart', de: etapa(97, 'Erro', 'Pool:Group:SUPORTE PROCESSOS') },
+  };
+  h.deps.aprovacao!.acoes!.mover = (async (o: { prompt: () => Promise<string> }, numero: number, para: number, _c: unknown, _m: unknown, simular: boolean, de?: number) => {
+    h.chamadas.push(`mover ${numero}:${String(de)}→${para} ${simular ? 'dry' : 'real'}`);
+    const s = situacao[numero];
+    if (typeof s === 'string' || s === undefined) throw new ErroFluigctl(s ?? 'não achei', 6);
+    if (!simular) {
+      h.senhasDoPorteiro.push(await o.prompt());
+      if (falhaNoEnvio.includes(numero)) throw new Error('ECONNRESET');
+    }
+    return { de: s.de, processId: s.processId, assumida: s.de.tarefas[0]!.responsavel.startsWith('Pool:') };
+  }) as never;
+}
+
+test('fluig_propose request_move_batch + fluig_approve: um cartão com a lista inteira, avisos por item e execução item por item', async (t) => {
+  const h = ambiente(t);
+  moverDoLote(h, [106]);
+  const c = cliente(h.deps, () => ({ action: 'accept', content: {} }));
+  const lidar = criarManipuladorMcp(h.deps);
+  await lidar({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } });
+  const itens = [
+    { numero: 101, de: 78, para: 48, processo: 'cadastro-fornecedor' },
+    { numero: 102, de: 348, para: 347 },
+    { numero: 103, de: 25, para: 32 },
+    { numero: 104, de: 192, para: 140 },
+    { numero: 105, de: 192, para: 140 },
+    { numero: 106, de: 97, para: 95, processo: 'solicitar-viagem' },
+  ];
+  const resp = await lidar({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'fluig_propose', arguments: { acao: 'request_move_batch', servidor: 'prod', itens, comentario: 'volta para a service task', motivo: 'erros no pool do suporte' } } });
+  const res = resp?.result as { isError?: boolean; content: Array<{ text: string }> };
+  assert.equal(!!res.isError, false, res.content[0]!.text);
+  const p = (JSON.parse(res.content[0]!.text) as { proposta: { id: string; tipo: string; pedido: unknown; titulo: string } }).proposta;
+  assert.equal(p.tipo, 'solicitacoes');
+  assert.deepEqual(p.pedido, { acao: 'mover', itens, comentario: 'volta para a service task' });
+  assert.match(p.titulo, /^Mover 6 solicitação\(ões\) em prod: 101 \(78->48\), 102 \(348->347\)/);
+
+  const r = await c.aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.equal(c.pedidos.length, 1, 'uma aprovação para o lote inteiro');
+  const msg = c.pedidos[0]!.message;
+  assert.match(msg, /^\[PRODUÇÃO\] Mover 6 solicitação/);
+  assert.match(msg, /^Simulação: 6 solicitação\(ões\): 3 pronta\(s\) para mover \(1 com aviso\), 3 não vai\(ão\) mover/m);
+  assert.match(msg, /^- 101 cadastro-fornecedor: 78 "Erro integração" -> 48, hoje com Pool:Group:SUPORTE PROCESSOS$/m);
+  assert.match(msg, /^- 102 pagamento-cartao: 348 "Erro RM" -> 347, hoje com Pool:Group:SUPORTE PROCESSOS$/m);
+  assert.match(msg, /^- 103: NÃO MOVE \(esperada na 25, iria para a 32\): a solicitação 103 não tem tarefa aberta no estado 25: está em 32 "Integrar RM"$/m);
+  assert.match(msg, /^- 104: NÃO MOVE .*não está aberta \(finalizada\)$/m);
+  assert.match(msg, /^- 105 recebimento-nf: 192 "Erro NF" -> 140, hoje com joao\.silva\. AVISO: a tarefa está com joao\.silva, não num pool/m);
+  assert.match(msg, /^- 106 solicitar-viagem: NÃO MOVE .*é de edital-fiart, não de solicitar-viagem$/m);
+  assert.match(msg, /^Motivo: erros no pool do suporte$/m);
+
+  // Execução: um erro não para os outros; quem não bate não é enviado; 106 é relida e pulada (processo errado).
+  assert.deepEqual(h.chamadas.filter((x) => x.endsWith('real')), ['mover 101:78→48 real', 'mover 102:348→347 real', 'mover 105:192→140 real']);
+  assert.equal(h.senhasDoPorteiro.length, 3);
+  const porNumero = Object.fromEntries((r.dados['itens'] as Array<{ numero: number; estado: string; texto: string }>).map((x) => [x.numero, x]));
+  assert.deepEqual(Object.fromEntries(Object.entries(porNumero).map(([k, v]) => [k, v.estado])), { 101: 'movida', 102: 'movida', 103: 'nao-movida', 104: 'nao-movida', 105: 'movida', 106: 'nao-movida' });
+  assert.match(porNumero[101]!.texto, /^Conferida: a etapa de origem saiu de cena/);
+  assert.match(porNumero[106]!.texto, /é de edital-fiart, não de solicitar-viagem; não foi movida/);
+  const fechada = lerProposta(p.id)!;
+  assert.equal(fechada.estado, 'falhou', 'lote parcial não fica como executada');
+  assert.match(fechada.resultado!, /^3 de 6 movida\(s\) e conferida\(s\), 3 não movida\(s\)\. - 103 \(25 -> 32\): NÃO movida/);
+});
+
+test('fluig_approve request_move_batch: falha de rede num item vira incerta e não para os outros; tudo certo fecha como executada', async (t) => {
+  const h = ambiente(t);
+  moverDoLote(h, [101]);
+  const p = criarProposta({ ator: 'agente', projeto: h.proj, servidor: 'prod', tipo: 'solicitacoes', titulo: 'Mover 3', pedido: { acao: 'mover', itens: [{ numero: 101, de: 78, para: 48 }, { numero: 102, de: 348, para: 347 }, { numero: 106, de: 97, para: 95 }] }, digitais: {} });
+  const r = await cliente(h.deps, () => ({ action: 'accept', content: {} })).aprovar(p.id);
+  assert.equal(r.isError, false, JSON.stringify(r.dados));
+  assert.deepEqual((r.dados['itens'] as Array<{ estado: string }>).map((x) => x.estado), ['incerta', 'movida', 'movida']);
+  assert.match(lerProposta(p.id)!.resultado!, /^2 de 3 movida\(s\) e conferida\(s\), 1 incerta\(s\) \(confira antes de repetir\)\. - 101 \(78 -> 48\): INCERTA, confira/);
+
+  const h2 = ambiente(t);
+  moverDoLote(h2);
+  const ok = criarProposta({ ator: 'agente', projeto: h2.proj, servidor: 'prod', tipo: 'solicitacoes', titulo: 'Mover 2', pedido: { acao: 'mover', itens: [{ numero: 101, de: 78, para: 48 }, { numero: 102, de: 348, para: 347 }] }, digitais: {} });
+  const r2 = await cliente(h2.deps, () => ({ action: 'accept', content: {} })).aprovar(ok.id);
+  assert.equal(r2.isError, false, JSON.stringify(r2.dados));
+  assert.equal(lerProposta(ok.id)!.estado, 'executada');
+  assert.match(lerProposta(ok.id)!.resultado!, /^2 de 2 movida\(s\) e conferida\(s\)\./);
+});
+
+test('fluig_approve request_move_batch: recusar não envia nada; proposta mexida no disco (item duplicado) é recusada antes do diálogo', async (t) => {
+  const h = ambiente(t);
+  moverDoLote(h);
+  const p = criarProposta({ ator: 'agente', projeto: h.proj, servidor: 'prod', tipo: 'solicitacoes', titulo: 'Mover 2', pedido: { acao: 'mover', itens: [{ numero: 101, de: 78, para: 48 }, { numero: 102, de: 348, para: 347 }] }, digitais: {} });
+  await cliente(h.deps, () => ({ action: 'decline' })).aprovar(p.id);
+  assert.equal(h.chamadas.some((x) => x.endsWith('real')), false);
+  assert.equal(lerProposta(p.id)!.estado, 'recusada');
+  const ruim = criarProposta({ ator: 'agente', projeto: h.proj, servidor: 'prod', tipo: 'solicitacoes', titulo: 'x', pedido: { acao: 'mover', itens: [{ numero: 101, de: 78, para: 48 }, { numero: 101, de: 78, para: 48 }] }, digitais: {} });
+  const c = cliente(h.deps, () => ({ action: 'accept', content: {} }));
+  const r = await c.aprovar(ruim.id);
+  assert.equal(r.isError, true);
+  assert.equal(c.pedidos.length, 0);
+  assert.equal(lerProposta(ruim.id)!.estado, 'pendente');
+});

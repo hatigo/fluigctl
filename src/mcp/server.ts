@@ -357,14 +357,14 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'fluig_propose',
-    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, redisparar o job de uma service task parada (request_fire_job), criar grupo/adicionar membro, liberar versão de processo, agendar a sincronização de um dataset (acao=job_add: dataset, cron, descricao; a simulação avisa se o dataset já tem job, para não duplicar) ou apagar um job do agendador (acao=job_delete: jobId ou dataset) e COPIAR registros de formulário (com as linhas pai-filho) de outro servidor para o servidor da proposta (acao=form_records_copy: origem, formOrigem, formDestino, where, chave; os registros são lidos da origem ao propor e guardados na proposta, e é isso que se cria). É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
+    description: 'Cria uma PROPOSTA para a pessoa revisar e aprovar (nunca escreve no servidor diretamente). Depois de propor, chame fluig_approve com o id para a pessoa decidir num diálogo do cliente. Suporta publicar artefatos (inclusive múltiplos tipos e --commitado), CRIAR artefatos que ainda não existem no servidor (criar + pastaPai/nomeDataset/persistencia para formulário, descricao para dataset, nome/descricao para mecanismo, criar para diagrama/processo novo), escolher a versão de um formulário existente (versao, documentId), mover/cancelar solicitação, mover VÁRIAS solicitações numa proposta só, com um cartão de aprovação (acao=request_move_batch: itens [{numero, de, para, processo?}], cada uma com etapas e processo próprios; a simulação lista todas e marca as que não batem, e a execução segue item por item mesmo quando uma falha), redisparar o job de uma service task parada (request_fire_job), criar grupo/adicionar membro, liberar versão de processo, agendar a sincronização de um dataset (acao=job_add: dataset, cron, descricao; a simulação avisa se o dataset já tem job, para não duplicar) ou apagar um job do agendador (acao=job_delete: jobId ou dataset) e COPIAR registros de formulário (com as linhas pai-filho) de outro servidor para o servidor da proposta (acao=form_records_copy: origem, formOrigem, formDestino, where, chave; os registros são lidos da origem ao propor e guardados na proposta, e é isso que se cria). É o caminho para levar uma funcionalidade nova à produção: dataset, formulário e diagrama numa proposta só (opcoesPorAlvo) ou em propostas separadas aprovadas nessa ordem.',
     inputSchema: {
       type: 'object',
       required: ['acao', 'servidor'],
       properties: {
         acao: {
           type: 'string',
-          enum: ['push', 'request_move', 'request_cancel', 'request_fire_job', 'group_add', 'group_add_member', 'process_release', 'job_add', 'job_delete', 'form_records_copy'],
+          enum: ['push', 'request_move', 'request_move_batch', 'request_cancel', 'request_fire_job', 'group_add', 'group_add_member', 'process_release', 'job_add', 'job_delete', 'form_records_copy'],
           description: 'Operação proposta.',
         },
         servidor: { type: 'string', description: 'Alias do servidor alvo (na form_records_copy, o destino, onde os registros serão criados).' },
@@ -389,9 +389,19 @@ const TOOLS: ToolDef[] = [
         },
         numero: { type: 'integer', description: 'Para request_move/request_cancel/request_fire_job: número da solicitação.' },
         para: { type: 'integer', description: 'Para request_move: número da etapa de destino.' },
+        itens: {
+          type: 'array',
+          description: 'Para request_move_batch: as solicitações a mover (1 a 200), cada uma com a etapa de origem esperada (de) e a de destino (para); processo é opcional e, se vier, também tem de bater. Ex.: [{"numero": 10234, "de": 78, "para": 48, "processo": "cadastro-fornecedor"}, {"numero": 10301, "de": 348, "para": 347}]. Prefira isto a várias request_move: é um cartão só para a pessoa.',
+          items: {
+            type: 'object',
+            required: ['numero', 'de', 'para'],
+            properties: { numero: { type: 'integer' }, de: { type: 'integer' }, para: { type: 'integer' }, processo: { type: 'string' } },
+            additionalProperties: false,
+          },
+        },
         de: { type: 'integer', description: 'Para request_move: etapa de origem esperada; para request_fire_job: qual service task redisparar, quando há mais de uma (opcional).' },
         gestor: { type: 'boolean', description: 'Para request_move: move como gestor, para tirar a solicitação de uma service task (System:Auto) que o job não rodou; o script dela não roda (opcional).' },
-        comentario: { type: 'string', description: 'Para request_move/request_cancel: comentário (obrigatório em cancel).' },
+        comentario: { type: 'string', description: 'Para request_move/request_move_batch/request_cancel: comentário (obrigatório em cancel; no lote, vale para todas).' },
         grupo: { type: 'string', description: 'Para group_add/group_add_member: id do grupo.' },
         descricao: { type: 'string', description: 'Para group_add: descrição do grupo. Para job_add: descrição do job (padrão: "Sincronização de <dataset>"). Para push: descrição do dataset ou do mecanismo (--description), ou o nome do formulário no servidor.' },
         login: { type: 'string', description: 'Para group_add_member: login do usuário.' },
@@ -445,6 +455,24 @@ const TOOLS: ToolDef[] = [
         const de = optInt(args['de'], 'de', 1);
         if (de !== undefined) argv.push('--from', String(de));
         if (optBool(args['gestor'], 'gestor')) argv.push('--as-manager');
+        const comentario = optStr(args['comentario'], 'comentario');
+        if (comentario) argv.push('--comment', comentario);
+      } else if (acao === 'request_move_batch') {
+        const itens = args['itens'];
+        if (!Array.isArray(itens) || itens.length === 0) throw new ErroFluigctl('request_move_batch exige "itens": [{numero, de, para, processo?}, ...]', 2);
+        argv.push('request', 'move-batch');
+        itens.forEach((v, i) => {
+          if (!v || typeof v !== 'object' || Array.isArray(v)) throw new ErroFluigctl(`itens[${i}] deve ser um objeto {numero, de, para}`, 2);
+          const o = v as Record<string, unknown>;
+          const desconhecido = Object.keys(o).find((k) => !['numero', 'de', 'para', 'processo'].includes(k));
+          if (desconhecido) throw new ErroFluigctl(`itens[${i}] tem "${desconhecido}"; use numero, de, para e processo`, 2);
+          const numero = optInt(o['numero'], `itens[${i}].numero`, 1), de = optInt(o['de'], `itens[${i}].de`, 1), para = optInt(o['para'], `itens[${i}].para`, 1);
+          if (numero === undefined || de === undefined || para === undefined) throw new ErroFluigctl(`itens[${i}] exige numero, de e para`, 2);
+          const processo = optStr(o['processo'], `itens[${i}].processo`);
+          if (processo !== undefined && !/^[\w.-]{1,100}$/.test(processo)) throw new ErroFluigctl(`itens[${i}].processo inválido`, 2);
+          argv.push(`${processo ? `${processo}/` : ''}${numero}:${de}:${para}`);
+        });
+        argv.push('--server', servidor);
         const comentario = optStr(args['comentario'], 'comentario');
         if (comentario) argv.push('--comment', comentario);
       } else if (acao === 'request_fire_job') {

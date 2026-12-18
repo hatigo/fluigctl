@@ -6,7 +6,7 @@ import { loadConfig, resolvePassword, resolveServer } from '../config.js';
 import { ErroFluigctl } from '../errors.js';
 import { detectarAtor } from '../diario.js';
 import { promptPassword } from '../prompt.js';
-import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDeJob, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { comoPublicar, criarProposta, descreverOpcoes, digitalDoItem, lerProposta, limparEspera, listarPropostas, MAX_MOTIVO, registrarEspera, validarOpcoesDePublicacao, type OpcoesDePublicacao, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDeJob, type PedidoDeMoveEmLote, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta, validarItensDeMove, type ItemDeMove } from '../propostas.js';
 import { lerTarefa, marcarLida } from '../tarefas.js';
 import { itemDe } from '../web/mudancas.js';
 import { changedArtifacts, classificar, raizDoRepositorio, type Artefato } from './changed.js';
@@ -24,6 +24,12 @@ export const USO_PROPOSE = `  fluigctl propose push [<dataset|form|process|diagr
       com vários caminhos, cada opção vale para o caminho que vem antes dela: propose push datasets/dsX.js --create --description X
       forms/formX --create --parent-id 1297906 workflow/diagrams/P.process --create --server prod (executa na ordem dataset, form, diagram)
   fluigctl propose request move <número> --to <estado> --server <nome> [--from <estado>] [--as-manager] [--comment C] [--motivo "por quê"]
+  fluigctl propose request move-batch <item>... --server <nome> [--from <estado> --to <estado>] [--process <processId>] [--comment C] [--motivo "por quê"]
+      várias solicitações numa aprovação só. item: <número>:<de>:<para>, <processo>/<número>:<de>:<para>, ou <número> sozinho com
+      --from e --to (vírgula separa vários: 101,102,103). Cada uma pode ter etapas e processo diferentes. A simulação do fluig_approve
+      lista todas (processo, etapa atual -> destino, responsável) e marca a que não vai mover (saiu da etapa de origem, fechou, é de outro
+      processo) e a que está com uma pessoa em vez do pool. Aprovada, move uma por vez como o request move (assume o pool, confere a
+      etapa nova); uma falha não para as outras e o resultado diz item por item. Até 200 por proposta
   fluigctl propose request cancel <número> --comment <motivo> --server <nome> [--motivo "por quê"]
   fluigctl propose request fire-job <número> --server <nome> [--from <estado>] [--motivo "por quê"]
   fluigctl propose group add <grupo> --server <nome> [--description D] [--motivo "por quê"]
@@ -192,9 +198,47 @@ function proporPublicacao(argv: string[], cwd: string): Proposta {
   return criarProposta({ ator: detectarAtor(), projeto: raiz, servidor: values.server, tipo: 'publicar', titulo, ...(motivo ? { motivo } : {}), pedido, digitais });
 }
 
+const USO_MOVE_BATCH = 'uso: fluigctl propose request move-batch <item>... --server <nome> [--from <estado> --to <estado>] [--process <processId>] [--comment C] [--motivo "por quê"]\n' +
+  '  item: <número>:<de>:<para> (ou <processo>/<número>:<de>:<para>); <número> sozinho usa --from e --to; vírgula separa vários num argumento';
+
+/**
+ * Os itens do `move-batch`: `10234:78:48`, `cadastro-fornecedor/10234:78:48` ou `10234` (com --from/--to). Aceita `10234:78->48` entre aspas
+ * (sem aspas o shell trata o `>` como redirecionamento). --process vale para os itens que não dizem o processo.
+ */
+function itensDoMoveBatch(argumentos: string[], de: number | undefined, para: number | undefined, processo: string | undefined): ItemDeMove[] {
+  const itens: unknown[] = [];
+  for (const texto of argumentos.flatMap((a) => a.split(',')).map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(?:([\w.-]{1,100})\/)?(\d+)(?::(\d+)(?::|->)(\d+))?$/.exec(texto);
+    if (!m) throw new ErroFluigctl(`item "${texto}" do lote: use <número>:<de>:<para>, <processo>/<número>:<de>:<para> ou só <número> com --from e --to`, 2);
+    const itemDe = m[3] === undefined ? de : Number(m[3]), itemPara = m[4] === undefined ? para : Number(m[4]);
+    if (itemDe === undefined || itemPara === undefined) throw new ErroFluigctl(`item "${texto}" do lote: sem etapa de origem e destino; use ${texto}:<de>:<para> ou passe --from e --to`, 2);
+    const proc = m[1] ?? processo;
+    itens.push({ numero: Number(m[2]), de: itemDe, para: itemPara, ...(proc ? { processo: proc } : {}) });
+  }
+  return validarItensDeMove(itens);
+}
+
+function proporMoveEmLote(argv: string[], cwd: string): Proposta {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, process: { type: 'string' }, comment: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
+  if (!values.server || positionals.length === 0) throw new ErroFluigctl(USO_MOVE_BATCH, 2);
+  resolveServer(loadConfig(), values.server);
+  if (values.process !== undefined && !/^[\w.-]{1,100}$/.test(values.process)) throw new ErroFluigctl('--process: id de processo inválido', 2);
+  const itens = itensDoMoveBatch(positionals, inteiro(values.from, '--from'), inteiro(values.to, '--to'), values.process);
+  const comentario = values.comment?.trim();
+  if (comentario && comentario.length > 500) throw new ErroFluigctl('--comment tem até 500 caracteres', 2);
+  const motivo = validarMotivo(values.motivo);
+  let projeto = cwd;
+  try { projeto = raizDoRepositorio(cwd); } catch { /* fora de git: fica cwd */ }
+  const pedido: PedidoDeMoveEmLote = { acao: 'mover', itens, ...(comentario ? { comentario } : {}) };
+  const processo = itens.every((i) => i.processo && i.processo === itens[0]!.processo) ? itens[0]!.processo : undefined;
+  const titulo = `Mover ${itens.length} solicitação(ões)${processo ? ` de ${processo}` : ''} em ${values.server}: ${itens.slice(0, 6).map((i) => `${i.numero} (${i.de}->${i.para})`).join(', ')}${itens.length > 6 ? `, +${itens.length - 6}` : ''}`;
+  return criarProposta({ ator: detectarAtor(), projeto, servidor: values.server, tipo: 'solicitacoes', titulo, ...(motivo ? { motivo } : {}), pedido, digitais: {} });
+}
+
 function proporSolicitacao(argv: string[], cwd: string): Proposta {
   const acao = argv[0];
-  if (acao !== 'move' && acao !== 'cancel' && acao !== 'fire-job') throw new ErroFluigctl('uso: fluigctl propose request move|cancel|fire-job <número> ...', 2);
+  if (acao === 'move-batch') return proporMoveEmLote(argv.slice(1), cwd);
+  if (acao !== 'move' && acao !== 'cancel' && acao !== 'fire-job') throw new ErroFluigctl('uso: fluigctl propose request move|move-batch|cancel|fire-job <número> ...', 2);
   const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, options: { server: { type: 'string', short: 's' }, to: { type: 'string' }, from: { type: 'string' }, 'as-manager': { type: 'boolean', default: false }, comment: { type: 'string' }, motivo: { type: 'string' }, json: { type: 'boolean', default: false } } });
   const numero = inteiro(positionals[0], 'o número da solicitação');
   if (numero === undefined || positionals.length > 1 || !values.server) throw new ErroFluigctl(`uso: fluigctl propose request ${acao} <número> --server <nome> ...`, 2);

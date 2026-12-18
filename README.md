@@ -398,6 +398,17 @@ exemplo o Join do gateway paralelo, quando o outro ramo já terminou). Em produ�
 `fluigctl propose request fire-job <n> [--from <estado>]` (ou `request_fire_job` no `fluig_propose`) e
 `fluigctl propose request move <n> --to <estado> --as-manager` (ou `gestor: true`); o diálogo de aprovação diz se o script roda de novo
 ou é pulado.
+- **Várias solicitações de uma vez em produção** (o caso comum: um lote parado em tarefas de erro no pool do suporte, cada uma voltando
+  para a service task que falhou): **uma proposta, um cartão só**, com `fluigctl propose request move-batch`. Cada item tem a etapa de
+  origem esperada e a de destino, e pode ser de outro processo:
+  `fluigctl propose request move-batch 101:78:48 102:78:48 pagamento-cartao/201:348:347 --server prod --comment "volta para a service task"`,
+  ou, todas na mesma etapa, `fluigctl propose request move-batch 101,102,103 --process cadastro-fornecedor --from 78 --to 48 --server prod`
+  (`>` sem aspas é redirecionamento no shell, por isso o separador é `:`; `101:78->48` entre aspas também vale). No MCP é
+  `fluig_propose` com `acao: request_move_batch` e `itens: [{numero, de, para, processo?}]`. A simulação do `fluig_approve` lista todas
+  (processo, etapa atual -> destino, responsável) e marca por item o que não bate: saiu da etapa de origem, está fechada, é de outro
+  processo (NÃO MOVE) ou a tarefa está com uma pessoa em vez do pool (AVISO). Aprovada, move uma por vez como o `request move` (assume o
+  pool, confere a etapa nova); um erro não para as outras e o resultado diz item por item: movida e conferida, incerta (confira antes de
+  repetir) ou não movida. Lote parcial fecha a proposta como `falhou` com a lista; proponha de novo só o que faltou. Até 200 por proposta.
 
 - **`show`:** cada movimento com o estado, quem tinha a tarefa e a observação.
   É na observação que o Fluig grava a mensagem de falha da service task, então
@@ -2015,6 +2026,7 @@ servidores (hml) ele escreve como sempre. A regra é fixa: não há política pa
 fluigctl propose push dataset datasets/dsFoo.js --server exemplo-prod
 fluigctl propose push form forms/formNovo --server exemplo-prod --create --parent-id 1297906   # criar em produção também é proposta
 fluigctl propose request move 14693 --to 143 --server exemplo-prod --comment "refaturar"
+fluigctl propose request move-batch 14693:78:48 14701:78:48 pagamento-cartao/14720:348:347 --server exemplo-prod   # várias, um cartão
 fluigctl propose request cancel 14693 --comment "duplicada" --server exemplo-prod
 fluigctl propose job add --dataset dsSincronizaRM --cron "0 0/10 * * * ? *" --description sincroniza --server exemplo-prod
 fluigctl propose form records copy --from exemplo-hml --from-form 999503 --to exemplo-prod --to-form 2217848 --key codigo
@@ -2022,7 +2034,7 @@ fluigctl proposals                     # pendentes primeiro; show <id> detalha; 
 ```
 
 - **O que se propõe:** publicar (dataset, form, process, diagram, event, mechanism, widget, layout; só o que mudou no git), mover ou cancelar
-  uma solicitação, criar grupo ou pôr alguém nele, liberar a versão de um processo, agendar a sincronização de um dataset ou apagar um job
+  uma solicitação (ou várias numa proposta só, `propose request move-batch`), criar grupo ou pôr alguém nele, liberar a versão de um processo, agendar a sincronização de um dataset ou apagar um job
   do agendador (`propose job add|delete`) e copiar registros de formulário (com as linhas pai-filho) de outro servidor. Nada vai ao servidor ao propor (a cópia só lê a origem, e guarda o que leu na proposta). Um agente que tenta `push`,
   `request move` e afins em produção recebe o exit 5 com o comando exato para propor. Simulação (`--dry-run`) e leitura continuam livres, em
   produção também.

@@ -137,6 +137,18 @@ test('mcp: executa context, check, usages, propose, proposals, ask, inbox, resou
   const propGrp = await chamar('fluig_propose', { acao: 'group_add', servidor: 'prod', grupo: 'suporte_proc', descricao: 'Suporte' });
   assert.equal(propGrp.isError, false);
 
+  // request_move_batch: itens malformados são recusados antes de virar proposta
+  for (const [itens, porque] of [
+    [[], 'lista vazia'],
+    [[{ numero: 1, para: 2 }], 'sem de'],
+    [[{ numero: 1, de: 2, para: 3, extra: true }], 'campo desconhecido'],
+    [[{ numero: 1, de: 2, para: 3, processo: 'a b' }], 'processo inválido'],
+    [[{ numero: 1, de: 2, para: 3 }, { numero: 1, de: 2, para: 3 }], 'número repetido'],
+  ] as const) assert.equal((await chamar('fluig_propose', { acao: 'request_move_batch', servidor: 'prod', itens })).isError, true, porque);
+  const propLote = await chamar('fluig_propose', { acao: 'request_move_batch', servidor: 'prod', itens: [{ numero: 7, de: 78, para: 48, processo: 'cadastro-fornecedor' }, { numero: 8, de: 25, para: 32 }] });
+  assert.equal(propLote.isError, false, JSON.stringify(propLote.dados));
+  assert.deepEqual((propLote.dados['proposta'] as { pedido: unknown }).pedido, { acao: 'mover', itens: [{ numero: 7, de: 78, para: 48, processo: 'cadastro-fornecedor' }, { numero: 8, de: 25, para: 32 }] });
+
   const propGet = await chamar('fluig_proposals', { id: propostaCriada.id });
   assert.equal(propGet.isError, false);
   assert.equal(propGet.dados['id'], propostaCriada.id);
@@ -160,7 +172,7 @@ test('mcp: executa context, check, usages, propose, proposals, ask, inbox, resou
   // resources/read devolve fluig://pendentes com as propostas e pergunta
   const pendRes = (await lidar({ jsonrpc: '2.0', id: 20, method: 'resources/read', params: { uri: 'fluig://pendentes' } }))?.result as { contents: Array<{ text: string }> };
   const pendJson = JSON.parse(pendRes.contents[0]!.text) as { propostas: unknown[]; perguntas: unknown[] };
-  assert.equal(pendJson.propostas.length, 2);
+  assert.equal(pendJson.propostas.length, 3);
   assert.equal(pendJson.perguntas.length, 1);
 
   // Erro de domínio vira isError: true estruturado

@@ -127,6 +127,41 @@ test('fluigctl propose request: mover e cancelar com as mesmas regras da tela', 
   assert.equal(lerPropostasDoDisco().length, 4);
 });
 
+test('fluigctl propose request move-batch: vários itens numa proposta, etapas e processos diferentes por item', (t) => {
+  const { rodar, lerPropostasDoDisco } = projetoGit(t);
+  const lote = rodar(['propose', 'request', 'move-batch', '101:78:48,102:78:48', 'pagamento-cartao/201:348:347', '202:25->32', '301', '--from', '192', '--to', '140', '--comment', 'volta para a service task', '--motivo', 'erros no pool', '--server', 'producao', '--json']);
+  assert.equal(lote.status, 0, lote.stderr);
+  const p = JSON.parse(lote.stdout) as { id: string; tipo: string; pedido: unknown; titulo: string; motivo: string };
+  assert.equal(p.tipo, 'solicitacoes');
+  assert.deepEqual(p.pedido, { acao: 'mover', comentario: 'volta para a service task', itens: [
+    { numero: 101, de: 78, para: 48 }, { numero: 102, de: 78, para: 48 }, { numero: 201, de: 348, para: 347, processo: 'pagamento-cartao' },
+    { numero: 202, de: 25, para: 32 }, { numero: 301, de: 192, para: 140 },
+  ] });
+  assert.equal(p.titulo, 'Mover 5 solicitação(ões) em producao: 101 (78->48), 102 (78->48), 201 (348->347), 202 (25->32), 301 (192->140)');
+  assert.match(rodar(['proposals', 'show', p.id]).stdout, /como: mover 5 solicitação\(ões\), uma por vez, cada uma só se ainda estiver na etapa de origem; tarefa de pool é assumida antes; uma falha não para as outras; comentário "volta para a service task"/);
+  const mesmo = rodar(['propose', 'request', 'move-batch', '1,2,3', '--process', 'cadastro-fornecedor', '--from', '78', '--to', '48', '--server', 'producao', '--json']);
+  const pm = JSON.parse(mesmo.stdout) as { pedido: { itens: unknown[] }; titulo: string };
+  assert.deepEqual(pm.pedido.itens, [1, 2, 3].map((numero) => ({ numero, de: 78, para: 48, processo: 'cadastro-fornecedor' })));
+  assert.match(pm.titulo, /^Mover 3 solicitação\(ões\) de cadastro-fornecedor em producao/);
+  for (const [args, porque] of [
+    [['101', '--server', 'producao'], 'número sem etapas e sem --from/--to'],
+    [['101:78', '--server', 'producao'], 'sem destino'],
+    [['101:78:48', '101:78:48', '--server', 'producao'], 'número repetido'],
+    [['101:0:48', '--server', 'producao'], 'etapa zero'],
+    [['abc', '--server', 'producao'], 'item ilegível'],
+    [['101:78:48'], 'sem --server'],
+    [['--server', 'producao'], 'sem itens'],
+    [['101:78:48', '--process', 'a b', '--server', 'producao'], 'processo inválido'],
+    [[Array.from({ length: 201 }, (_, i) => `${i + 1}:1:2`).join(','), '--server', 'producao'], 'mais de 200'],
+  ] as const) assert.equal(rodar(['propose', 'request', 'move-batch', ...args]).status, 2, porque);
+  assert.equal(lerPropostasDoDisco().length, 2);
+  const barrado = rodar(['request', 'move', '5', '--to', '7', '--from', '8', '--server', 'producao']);
+  assert.equal(barrado.status, 5);
+  assert.match(barrado.stderr, /Proponha com: fluigctl propose request move 5 --to 7 --from 8 --server producao/);
+  assert.match(barrado.stderr, /Várias solicitações para mover: UMA proposta \(um cartão só\) com fluigctl propose request move-batch <número>:<de>:<para> \.\.\. --server producao \(no MCP, fluig_propose acao=request_move_batch/);
+  assert.doesNotMatch(rodar(['request', 'cancel', '5', '--comment', 'x', '--server', 'producao']).stderr, /move-batch/, 'só o move aponta o lote');
+});
+
 test('fluigctl propose job: add (sincronização de dataset) e delete guardam o pedido; job add/delete em produção apontam a proposta', (t) => {
   const { rodar, lerPropostasDoDisco } = projetoGit(t);
   const add = rodar(['propose', 'job', 'add', '--dataset', 'dsTransfereTarefasParadas', '--cron', '0 0/10 * * * ? *', '--description', 'tarefas', '--server', 'producao', '--motivo', 'agendar', '--json']);

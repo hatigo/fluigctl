@@ -9,9 +9,10 @@ import { registrar as registrarNoDiario, type Ator } from '../diario.js';
 import { ErroFluigctl } from '../errors.js';
 import { JOB_SINCRONIZACAO_DE_DATASET } from '../fluig/dataset-admin-rest.js';
 import type { PromptSenha } from '../guard.js';
-import { decidirProposta, digitalDoItem, lerProposta, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDeJob, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
+import { decidirProposta, digitalDoItem, lerProposta, validarItensDeMove, type ItemDeMove, type PedidoDeCopiaDeRegistros, type PedidoDeGrupo, type PedidoDeJob, type PedidoDeMoveEmLote, type PedidoDePublicacao, type PedidoDeSolicitacao, type PedidoDeVersao, type Proposta } from '../propostas.js';
 import { ProjectError, type openProject } from '../web/project.js';
 import type { serverSettings } from '../web/servers.js';
+import { executarMoveEmLote, simularMoveEmLote } from './mover-em-lote.js';
 
 /**
  * O que a pessoa decide sobre uma proposta, no diálogo do `fluig_approve`: recusar ou executar (simulando antes). É o único
@@ -109,6 +110,22 @@ export function decisoesDeProposta(settings: ReturnType<typeof serverSettings>, 
           r = await acoes.acao({ ...base, numero: pedido.numero, acao: pedido.acao, ...(pedido.para === undefined ? {} : { para: pedido.para }), ...(pedido.de === undefined ? {} : { de: pedido.de }), ...(pedido.comentario ? { comentario: pedido.comentario } : {}), ...(pedido.gestor ? { gestor: true } : {}) });
           const c = r['conferencia'] as { texto?: string } | undefined;
           if (!simular) r = { ...r, resumo: `${pedido.acao === 'mover' ? 'Movida' : pedido.acao === 'disparar' ? 'Job redisparado' : 'Cancelada'}${c?.texto ? `. ${c.texto}` : ''}` };
+        } else if (p.tipo === 'solicitacoes') {
+          const pedido = p.pedido as PedidoDeMoveEmLote;
+          const itens = validarItensDeMove(pedido.itens);
+          const mover = (item: ItemDeMove, sim: boolean) => acoes.acao({
+            server: p.servidor, revision, simular: sim, ...(!sim && acesso.server.prod ? { senha: acesso.password } : {}),
+            numero: item.numero, acao: 'mover', para: item.para, de: item.de, ...(pedido.comentario ? { comentario: pedido.comentario } : {}),
+          });
+          const producao = !!acesso.server.prod;
+          if (simular) {
+            r = { simulado: true, producao, acao: 'mover-lote', ...(await simularMoveEmLote(itens, mover)) };
+          } else {
+            const res = await executarMoveEmLote(itens, mover);
+            r = { simulado: false, producao, acao: 'mover-lote', ...res };
+            // Lote parcial fecha como "falhou" com a lista: não se aprova de novo às cegas, propõe-se só o que faltou.
+            if (res.movidas < itens.length) falhou = res.resumo;
+          }
         } else {
           const prompt: PromptSenha = async () => acesso.password;
           const o = { server: acesso.server, senha: acesso.password, prompt };

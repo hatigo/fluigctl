@@ -180,7 +180,8 @@ ${USO_JOB}
       --to no start escolhe a etapa de destino; --assignee escolhe o responsável dela (login, código,
       Pool:Group:<grupo> ou Pool:Role:<papel>); --no-send cria e deixa na atividade inicial.
       "Usuário destino não foi informado!" e "Papel selecionado não encontrado" saem com o mecanismo
-      da etapa e o que conferir
+      da etapa e o que conferir. Em produção um agente propõe: várias solicitações de uma vez num cartão só com
+      fluigctl propose request move-batch <número>:<de>:<para>... --server <nome> (veja propose)
 
 ${USO_CLONE}
 
@@ -473,7 +474,10 @@ async function comDiario(argv: string[]): Promise<void> {
         ? 'esta escrita em registros de formulário de produção é da pessoa: um agente não a executa. Para levar registros a produção, crie-os ou ajuste-os num servidor que não é produção e proponha a cópia: fluigctl propose form records copy --from <servidor de origem> --from-form <id|nome> --to ' +
           `${d.servidor ?? '<produção>'} --to-form <id|nome> [--key campo]  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Para mudar ou apagar um registro em produção, mostre o plano com --dry-run e entregue o comando exato para ela executar no terminal`
       : proposta
-        ? `esta escrita em produção é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config)`
+        ? `esta escrita em produção é da pessoa: um agente não a executa, propõe. Proponha com: ${proposta}  — e chame a ferramenta fluig_approve (MCP do fluigctl) com o id da proposta: a pessoa decide no diálogo. Sem o MCP do fluigctl conectado, pare e peça para ela conectar (fluigctl mcp config)` +
+          (d.comando === 'request move'
+            ? `. Várias solicitações para mover: UMA proposta (um cartão só) com fluigctl propose request move-batch <número>:<de>:<para> ... --server ${d.servidor ?? '<produção>'} (no MCP, fluig_propose acao=request_move_batch com itens [{numero, de, para}])`
+            : '')
         : 'esta escrita em produção é da pessoa: um agente não a executa (este comando não tem proposta no fluigctl propose). Mostre o plano (use --dry-run quando houver) e entregue o comando exato para ela executar no terminal';
     const erro = new ErroFluigctl(mensagem, 5, {
       ...(proposta ? { proposta } : {}),
