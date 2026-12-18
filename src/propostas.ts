@@ -15,7 +15,7 @@ import { arquivarArquivos, gravarJsonAtomico, limparPresenca, pastaDeEstado, pre
  * Por usuário, em `$XDG_STATE_HOME/fluigctl/propostas/<id>.json` (arquivo 0600, pasta 0700). É um trilho para agentes que cooperam, não uma
  * barreira: quem tem acesso ao shell do usuário tem acesso a esta pasta.
  */
-export type TipoDeProposta = 'publicar' | 'solicitacao' | 'grupo' | 'versao' | 'registros' | 'job';
+export type TipoDeProposta = 'publicar' | 'solicitacao' | 'solicitacoes' | 'grupo' | 'versao' | 'registros' | 'job';
 /**
  * `ajuste`: a pessoa não recusou, pediu uma mudança (o texto está em `resultado`) e espera uma proposta nova. Só versões antigas do
  * diálogo gravavam esse estado (o diálogo de hoje só aprova ou recusa); continua aqui para as propostas antigas guardadas.
@@ -42,6 +42,13 @@ export interface OpcoesDePublicacao {
 }
 export interface PedidoDePublicacao { itens: string[]; desde?: string; /** Item -> opções; sem entrada, o item segue o padrão. */ opcoes?: Record<string, OpcoesDePublicacao> }
 export interface PedidoDeSolicitacao { /** `disparar` é o fire-job: redispara o job da service task em `de` (ou na única em que a solicitação está). */ acao: 'mover' | 'cancelar' | 'disparar'; numero: number; para?: number; de?: number; comentario?: string; /** Move como gestor (`--as-manager`): tira de uma service task parada. */ gestor?: boolean }
+/**
+ * Mover várias solicitações com uma aprovação só (`propose request move-batch`). Cada item tem a etapa de origem esperada (`de`): se a
+ * solicitação já saiu dela, o item não move. `processo`, quando vem, também tem de bater. Cada item é um move comum, um depois do outro.
+ */
+export interface ItemDeMove { numero: number; de: number; para: number; processo?: string }
+export interface PedidoDeMoveEmLote { acao: 'mover'; itens: ItemDeMove[]; comentario?: string }
+export const MAX_ITENS_DO_LOTE = 200;
 export interface PedidoDeGrupo { acao: 'criar' | 'adicionar-membro'; grupo: string; descricao?: string; login?: string }
 export interface PedidoDeVersao { acao: 'liberar'; processId: string }
 /**
@@ -65,9 +72,28 @@ export interface PedidoDeCopiaDeRegistros {
   lidoEm: string;
   registros: Array<{ origem: number; campos: Record<string, string>; tabelas: Array<{ tableId: string; linhas: Array<Record<string, string>> }> }>;
 }
-export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeGrupo | PedidoDeVersao | PedidoDeCopiaDeRegistros | PedidoDeJob;
+export type PedidoDaProposta = PedidoDePublicacao | PedidoDeSolicitacao | PedidoDeMoveEmLote | PedidoDeGrupo | PedidoDeVersao | PedidoDeCopiaDeRegistros | PedidoDeJob;
 
 export const MAX_MOTIVO = 500;
+
+const inteiroPositivo = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 2_147_483_647;
+
+/** Confere os itens de um move em lote (ao propor e de novo ao executar, pois o arquivo da proposta pode ter sido mexido). */
+export function validarItensDeMove(itens: unknown): ItemDeMove[] {
+  if (!Array.isArray(itens) || itens.length === 0) throw new ErroFluigctl('o lote precisa de ao menos uma solicitação', 2);
+  if (itens.length > MAX_ITENS_DO_LOTE) throw new ErroFluigctl(`o lote tem ${itens.length} solicitações; o máximo é ${MAX_ITENS_DO_LOTE} por proposta`, 2);
+  const vistos = new Set<number>();
+  return itens.map((v, i) => {
+    const item = v as Partial<ItemDeMove> | null;
+    if (!item || typeof item !== 'object' || !inteiroPositivo(item.numero) || !inteiroPositivo(item.de) || !inteiroPositivo(item.para)) {
+      throw new ErroFluigctl(`item ${i + 1} do lote: informe número, etapa de origem (de) e de destino (para), inteiros positivos`, 2);
+    }
+    if (item.processo !== undefined && (typeof item.processo !== 'string' || !/^[\w.-]{1,100}$/.test(item.processo))) throw new ErroFluigctl(`solicitação ${item.numero}: processo inválido`, 2);
+    if (vistos.has(item.numero)) throw new ErroFluigctl(`a solicitação ${item.numero} aparece duas vezes no lote`, 2);
+    vistos.add(item.numero);
+    return { numero: item.numero, de: item.de, para: item.para, ...(item.processo ? { processo: item.processo } : {}) };
+  });
+}
 
 export interface Proposta {
   id: string;
@@ -105,7 +131,7 @@ function gravar(p: Proposta): void {
   gravarJsonAtomico(caminhoDe(p.id), p, { fsync: true, pastaSegura: 'das propostas' });
 }
 
-const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'grupo', 'versao', 'registros', 'job'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
+const valida = (v: unknown): v is Proposta => !!v && typeof v === 'object' && ID.test(String((v as Proposta).id)) && ['publicar', 'solicitacao', 'solicitacoes', 'grupo', 'versao', 'registros', 'job'].includes((v as Proposta).tipo) && ['pendente', 'executada', 'falhou', 'recusada', 'ajuste'].includes((v as Proposta).estado) && typeof (v as Proposta).servidor === 'string' && typeof (v as Proposta).titulo === 'string' && !!(v as Proposta).pedido && typeof (v as Proposta).pedido === 'object';
 
 export function lerProposta(id: string): Proposta | undefined {
   if (!ID.test(id)) return undefined;
@@ -284,6 +310,10 @@ export function comoPublicar(p: Proposta): string[] {
     const j = p.pedido as PedidoDeJob;
     if (j.acao === 'criar') return [`agendar a sincronização (jobType 23) de ${j.datasetId} com o cron "${j.cron}"${j.descricao ? `, descrição "${j.descricao}"` : ''}`];
     return [`apagar ${j.jobId === undefined ? `o único job de sincronização de ${j.datasetId}` : `o job "${j.jobId}"`}`];
+  }
+  if (p.tipo === 'solicitacoes') {
+    const l = p.pedido as PedidoDeMoveEmLote;
+    return [`mover ${l.itens.length} solicitação(ões), uma por vez, cada uma só se ainda estiver na etapa de origem; tarefa de pool é assumida antes; uma falha não para as outras${l.comentario ? `; comentário "${l.comentario}"` : ''}`];
   }
   if (p.tipo !== 'publicar') return [];
   const pedido = p.pedido as PedidoDePublicacao;

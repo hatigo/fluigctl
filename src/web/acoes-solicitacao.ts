@@ -115,7 +115,7 @@ export function acoesDeSolicitacao(settings: ReturnType<typeof serverSettings>, 
         let resposta: Record<string, unknown>;
         if (b['acao'] === 'mover') {
           const r: ResultadoMove = await (options.mover ?? moverSolicitacao)(o, numero, para!, {}, comentario || undefined, simular, de, undefined, gestor);
-          resposta = { acao: 'mover', de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: r.de.tarefas.find((t) => t.status === 0)?.responsavel ?? '' }, para, assumida: r.assumida, ...(r.pulouServiceTask ? { pulouServiceTask: true } : {}) };
+          resposta = { acao: 'mover', ...(r.processId ? { processId: r.processId } : {}), de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: r.de.tarefas.find((t) => t.status === 0)?.responsavel ?? '' }, para, assumida: r.assumida, ...(r.pulouServiceTask ? { pulouServiceTask: true } : {}) };
         } else if (b['acao'] === 'disparar') {
           const r = await (options.disparar ?? dispararJob)(o, numero, simular, de);
           resposta = { acao: 'disparar', de: { estado: r.de.estado, nome: r.de.nomeEstado, sequencia: r.de.sequencia, responsavel: 'System:Auto' } };

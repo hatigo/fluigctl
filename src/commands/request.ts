@@ -310,6 +310,7 @@ export async function abrirSolicitacao(
 
 export interface ResultadoMove {
   de: Movimento;
+  processId: string;
   assumida: boolean;
   /** Saiu de uma service task (System:Auto) como gestor: o script dela não rodou. */
   pulouServiceTask?: boolean;
@@ -331,7 +332,8 @@ export async function moverSolicitacao(
   let ativos = s.movimentos.filter((m) => m.ativo && tarefaAberta(m));
   if (deEstado !== undefined) ativos = ativos.filter((m) => m.estado === deEstado);
   if (ativos.length === 0) {
-    throw new ErroFluigctl(`a solicitação ${id} não tem tarefa aberta${deEstado !== undefined ? ` no estado ${deEstado}` : ''}`, 6);
+    const onde = s.movimentos.filter((m) => m.ativo).map((m) => `${m.estado} "${m.nomeEstado}"`).join(', ') || 'sem etapa ativa';
+    throw new ErroFluigctl(`a solicitação ${id} não tem tarefa aberta${deEstado !== undefined ? ` no estado ${deEstado}` : ''}: está em ${onde}`, 6);
   }
   if (ativos.length > 1) {
     throw new ErroFluigctl(
@@ -351,7 +353,7 @@ export async function moverSolicitacao(
   }
   const pool = responsavel.startsWith('Pool:');
   const pulou = automatica ? { pulouServiceTask: true } : {};
-  if (dryRun) return { de, assumida: pool, ...pulou };
+  if (dryRun) return { de, processId: s.processId, assumida: pool, ...pulou };
   await confirmProduction(o.server, o.senha, `movimentar a solicitação ${id} de ${de.estado} para ${para}${automatica ? ', como gestor, pulando a service task' : ''}`, o.prompt);
   const p = porta(o);
   if (pool) await p.assumir(id, de.thread);
@@ -366,7 +368,7 @@ export async function moverSolicitacao(
       ...(gestor ? { asManager: true, ...(automatica ? { assignee: 'System:Auto' } : {}) } : {}),
     }),
   );
-  return { de, assumida: pool, ...pulou };
+  return { de, processId: s.processId, assumida: pool, ...pulou };
 }
 
 /**
