@@ -217,7 +217,7 @@ export interface Job {
   nextExecution?: string;
   /** O nome do tipo, no idioma do servidor. */
   jobType?: string;
-  /** O número do tipo: é ele que run e delete pedem. */
+  /** O número do tipo: é ele que delete pede. */
   jobTypeInt: number;
 }
 
@@ -255,7 +255,7 @@ export async function adicionarJob(s: Sessao, j: { descricao: string; cron: stri
 
 export async function rodarJob(s: Sessao, j: Job): Promise<void> {
   exigir2xx(
-    await pedir(s, '/ecm/api/rest/ecm/jobscheduler/runJob', { method: 'POST', corpo: { jobId: j.jobId, jobType: j.jobTypeInt } }),
+    await pedir(s, '/ecm/api/rest/ecm/jobscheduler/runJob', { method: 'POST', corpo: [j.jobId] }),
     `disparar o job "${j.jobId}"`,
   );
 }
@@ -266,4 +266,30 @@ export async function apagarJob(s: Sessao, j: Job): Promise<void> {
     await pedir(s, '/ecm/api/rest/ecm/jobscheduler/deleteJob/', { method: 'DELETE', corpo: { toDelete: [{ jobId: j.jobId, jobType: j.jobTypeInt }] } }),
     `apagar o job "${j.jobId}"`,
   );
+}
+
+// A tela datasetsync envia o cadastro inteiro ao alterar serverOffline ou limpar o cache.
+export async function cadastroSync(s: Sessao, id: string) {
+  const qs = new URLSearchParams({ datasetIds: id });
+  const r = exigirJson<{ content?: DatasetAdmin[] }>(await pedir(s, `/api/public/ecm/dataset/editable?${qs}`), 'o cadastro para sincronização');
+  const d = Array.isArray(r?.content) && r.content.find(item => item?.datasetId === id);
+  if (!d || typeof d.serverOffline !== 'boolean') throw new ErroFluigctl(`Cadastro de sincronização indisponível para "${id}".`, 7);
+  return d;
+}
+
+export const ACOES_SYNC = ['sync', 'sync-enable', 'sync-disable', 'sync-reset'] as const;
+export type AcaoSync = typeof ACOES_SYNC[number];
+
+export async function enviarSync(s: Sessao, d: DatasetAdmin, acao: AcaoSync) {
+  const rota = acao === 'sync' ? 'datasetSync' : acao === 'sync-reset' ? 'resetCache' : 'updateServerSync';
+  const corpo = acao === 'sync' ? { datasetId: d.datasetId }
+    : acao === 'sync-reset' ? d : { ...d, serverOffline: acao === 'sync-enable' };
+  const r = await pedir(s, '/ecm/api/rest/ecm/dataset/' + rota, { method: 'POST', corpo });
+  exigir2xx(r, rota);
+  if ((r.texto.trim() && r.json === undefined) || r.json === false || (r.json as { content?: unknown } | null)?.content === false) {
+    throw new ErroFluigctl(`O servidor não confirmou ${rota}.`, 7);
+  }
+  if (rota === 'updateServerSync' && (await cadastroSync(s, d.datasetId)).serverOffline !== (acao === 'sync-enable')) {
+    throw new ErroFluigctl('O servidor não confirmou a alteração de serverOffline.', 7);
+  }
 }

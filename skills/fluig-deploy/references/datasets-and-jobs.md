@@ -11,6 +11,9 @@ fluigctl dataset history <id> --server <servidor> [--limit 3] [--version N] [--s
 fluigctl dataset draft-check <id> --server <servidor> [--json]
 fluigctl dataset restore <id> --version N --server <servidor> [--discard-draft] [--dry-run]
 fluigctl dataset enable|disable|delete <id> --server <servidor> [--dry-run]
+fluigctl dataset sync|sync-enable <id> --server <servidor> [--dry-run] [--json]
+fluigctl dataset sync-disable|sync-reset <id> --server <servidor> --clear-cache [--dry-run] [--json]
+fluigctl job reschedule [jobId] --dataset <id> --cron "<Quartz>" --server <servidor> [--description D] [--dry-run] [--json]
 fluigctl job ls --server <servidor> [--dataset <id>] [--json]
 fluigctl job run <jobId> | --dataset <id> --server <servidor> [--dry-run]
 fluigctl job add --dataset <id> --cron "<Quartz>" --server <servidor> [--description D] [--dry-run]
@@ -24,8 +27,11 @@ fluigctl job delete <jobId> | --dataset <id> --server <servidor> [--dry-run]
 - **"Is it scheduled?" is `dataset info`.** Scheduled means two things:
   "Sincronizar com o servidor" (`serverOffline`) on in the dataset AND a
   sync job (type 23) in the scheduler. `info` shows both and warns when one is
-  missing. `job add` creates only the job; `serverOffline` is switched on in
-  the screen `/portal/p/1/datasetsync?datasetId=<id>` — tell the human.
+  missing. Use `dataset sync-enable` to enable caching and `job add` for the first schedule.
+- Use `job reschedule` to change the schedule. It verifies the new job before removing the old one.
+  Both can run briefly. Check `job ls` before retrying a failed change.
+- Use `job delete` to stop scheduling and keep cached data. Both `sync-reset` and `sync-disable` erase cached data.
+  Use `dataset sync` to request a run now.
 - **Job ids have spaces** (`"datasetId:dsXThu Oct 29 15:58:15 BOT 2026"`):
   quote them, or use `--dataset <id>` when the dataset has one job. The job
   type the server needs comes from the listing; never guess it.
